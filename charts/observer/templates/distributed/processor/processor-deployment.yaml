@@ -31,28 +31,11 @@ spec:
       {{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
-      {{- if or .Values.nats.enabled .Values.postgresql.enabled }}
+      {{- if or (include "observer.natsReadiness.enabled" .) .Values.postgresql.enabled }}
       initContainers:
-      {{- if .Values.nats.enabled }}
-      - name: wait-for-nats
-        image: docker.io/busybox:1.36
-        imagePullPolicy: IfNotPresent
-        securityContext:
-          allowPrivilegeEscalation: false
-          capabilities:
-            drop:
-              - ALL
-          runAsNonRoot: true
-          runAsUser: 65534
-        command:
-        - /bin/sh
-        - -c
-        - |
-          set -e
-          until nc -z {{ include "observer.fullname" . }}-nats 4222; do
-            echo "Waiting for NATS..."
-            sleep 2
-          done
+      {{- if include "observer.natsReadiness.enabled" . }}
+        {{- include "observer.waitForNats" . | nindent 6 }}
+        {{- include "observer.waitForIngestion" . | nindent 6 }}
       {{- end }}
       {{- if .Values.postgresql.enabled }}
       - name: wait-for-postgres

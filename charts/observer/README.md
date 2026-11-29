@@ -147,6 +147,73 @@ requires updating the Secret and coordinating reporter configuration.
 
 When `postgres.migration.enabled=true`, install and upgrade runs include a dedicated migration hook job. The API and processor workloads do not run migrations themselves.
 
+### Dependency Startup Readiness
+
+Helm and Kubernetes do not guarantee dependency-ready Pod scheduling order.
+For bundled NATS without `runtime.existingSecret`, distributed workloads use
+init containers by default:
+
+1. Ingestion, API, and processor wait for NATS's JetStream server health check
+   and verify JetStream is available via `/jsz`.
+2. API and processor additionally wait for the ready ingestion Service.
+   Ingestion initializes the event stream before it becomes ready, avoiding
+   consumers starting before that stream exists.
+3. Processor retains its existing PostgreSQL wait.
+
+Pods may be scheduled concurrently, but application containers remain in `Init`
+until these checks pass. Each request has a timeout; failed checks log a waiting
+message and retry without restarting the init container. This is not a guarantee
+against database, schema, authentication, or later dependency failures.
+
+The bundled NATS ClusterIP Service exposes its monitoring port (8222 by default).
+Allow workload-to-NATS monitoring traffic and API/processor-to-ingestion traffic
+in operator-managed NetworkPolicies. Keep monitoring private; it is not an
+authenticated public API. Automatic gating requires enabled JetStream,
+monitoring, and the monitoring Service port.
+
+With external NATS or `runtime.existingSecret`, automatic gating is skipped:
+the Secret may point to a different broker. To opt in, provide the matching
+JetStream health endpoint:
+
+```yaml
+distributed:
+  natsReadiness:
+    enabled: true
+    healthUrl: "https://nats-monitor.example.internal/healthz?js-server-only=true"
+```
+
+The explicit endpoint must return HTTP 200 only when JetStream is ready; unlike
+automatic bundled checks, it is not supplemented with a `/jsz` request.
+Do not use `js-enabled-only=true`, which skips JetStream server-readiness checks.
+HTTPS verifies
+certificates using the init image's trust store; private CAs require a suitably
+configured image via `distributed.natsReadiness.image` (providing `/bin/sh`,
+`curl`, and `jq`). Do not embed credentials
+in this URL. Monitoring TLS requires an explicit URL rather than automatic
+HTTP endpoint discovery. Application startup retries for external brokers
+remain outside this feature.
+
+All three services must use the ingestion-created `NATS_STREAM`. The chart
+rejects visible stream-name mismatches while gating is enabled. Operators must
+also keep overrides from `extraEnvFrom` consistent; Helm cannot inspect those
+Secret/ConfigMap contents. Disable both NATS and ingestion gates with
+`distributed.natsReadiness.enabled=false` if streams are provisioned separately
+or the deployment cannot use this dependency chain.
+
+Use Helm waiting to report deployment readiness, not to order scheduling:
+
+```bash
+helm upgrade --install observer ./charts/observer \
+  --set distributed.ingestion.auth.existingSecret=observer-ingestion-auth \
+  --wait --timeout 10m
+```
+
+On timeout, Helm reports failure but resources may continue waiting unless
+rollback/cleanup options are used. For stuck Pods, inspect init-container logs
+(`kubectl logs <pod> -c wait-for-nats` or `-c wait-for-ingestion`) and check NATS
+health, ingestion readiness, DNS, image pulls, and NetworkPolicies. No new
+Kubernetes API permissions are needed.
+
 ### AIO Mode
 
 AIO mode runs Observer in a single container for development and evaluation.
@@ -193,6 +260,9 @@ helm install observer ./charts/observer -f ./charts/observer/values-aio-gateway.
 | `nats.enabled`                       | Deploy embedded NATS                                                         | `true`        |
 | `nats.config.merge.max_payload`      | Maximum message payload in bytes for bundled distributed NATS                | `16777216` (16 MiB) |
 | `externalNats.url`                   | External NATS URL when `nats.enabled=false` in distributed mode              | `""`          |
+| `distributed.natsReadiness.enabled`  | Enable NATS/ingestion startup gates when the endpoint is known               | `true`        |
+| `distributed.natsReadiness.healthUrl` | Explicit JetStream health URL for external or Secret-provided NATS          | `""`          |
+| `distributed.natsReadiness.image`    | Image with curl/jq for the NATS health-check init container                   | `docker.io/natsio/nats-box:0.17.0` |
 | `runtime.existingSecret`             | Existing Secret with `NATS_URL`, `POSTGRES_DSN`, and `MONGODB_URI`           | `""`          |
 | `postgres.migration.enabled`         | Run the dedicated migration hook job in distributed mode                     | `true`        |
 | `distributed.ingestion.service.type` | Service type for the distributed gRPC ingestion workload                     | `ClusterIP`   |

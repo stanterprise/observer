@@ -193,6 +193,7 @@ Validate distributed-mode configuration before rendering resources.
 {{- include "observer.validateNoManagedConnectionEnv" (dict "path" "distributed.processor.env" "env" (.Values.distributed.processor.env | default dict)) -}}
 {{- include "observer.validateNoManagedConnectionEnv" (dict "path" "extraEnv" "env" (.Values.extraEnv | default dict)) -}}
 {{- include "observer.validateNoManagedIngestionAuthEnv" (dict "path" "extraEnv" "env" (.Values.extraEnv | default dict)) -}}
+{{- include "observer.validateNatsReadiness" . -}}
 {{- end -}}
 {{- end }}
 
@@ -255,10 +256,131 @@ NATS connection URL
 */}}
 {{- define "observer.nats.url" -}}
 {{- if .Values.nats.enabled }}
-{{- printf "nats://%s-nats:4222" (include "observer.fullname" .) }}
+{{- printf "nats://%s:%s" (include "observer.nats.serviceName" .) (include "observer.nats.servicePort" (dict "root" . "protocol" "nats")) }}
 {{- else }}
 {{- required "externalNats.url is required when nats.enabled=false" .Values.externalNats.url }}
 {{- end }}
+{{- end }}
+
+{{- define "observer.nats.serviceName" -}}
+{{- $nats := .Subcharts.nats -}}
+{{- include "nats.defaultValues" $nats -}}
+{{- $nats.Values.service.name -}}
+{{- end }}
+
+{{- define "observer.nats.servicePort" -}}
+{{- $nats := .root.Subcharts.nats -}}
+{{- include "nats.defaultValues" $nats -}}
+{{- (index $nats.Values.service.ports .protocol).port | default ((index $nats.Values.config .protocol).port) -}}
+{{- end }}
+
+{{- define "observer.natsReadiness.enabled" -}}
+{{- if and .Values.distributed.natsReadiness.enabled (or .Values.distributed.natsReadiness.healthUrl (and .Values.nats.enabled (not .Values.runtime.existingSecret))) -}}
+true
+{{- end -}}
+{{- end }}
+
+{{- define "observer.natsReadiness.healthUrl" -}}
+{{- if .Values.distributed.natsReadiness.healthUrl -}}
+{{- .Values.distributed.natsReadiness.healthUrl -}}
+{{- else -}}
+{{- printf "http://%s:%s/healthz?js-server-only=true" (include "observer.nats.serviceName" .) (include "observer.nats.servicePort" (dict "root" . "protocol" "monitor")) -}}
+{{- end -}}
+{{- end }}
+
+{{- define "observer.validateNatsReadiness" -}}
+{{- if include "observer.natsReadiness.enabled" . -}}
+{{- if not .Values.distributed.natsReadiness.healthUrl -}}
+{{- if not (and .Values.nats.config.jetstream.enabled .Values.nats.config.monitor.enabled .Values.nats.service.enabled .Values.nats.service.ports.monitor.enabled) -}}
+{{- fail "automatic NATS readiness requires JetStream, monitoring, and the monitoring Service port to be enabled; set distributed.natsReadiness.healthUrl or disable readiness gating" -}}
+{{- end -}}
+{{- if .Values.nats.config.monitor.tls.enabled -}}
+{{- fail "automatic NATS readiness does not support monitoring TLS; set distributed.natsReadiness.healthUrl or disable readiness gating" -}}
+{{- end -}}
+{{- end -}}
+{{- $stream := .Values.extraEnv.NATS_STREAM | default (.Values.distributed.ingestion.env.NATS_STREAM | default "tests_events") | toString -}}
+{{- range $component := list "api" "processor" -}}
+{{- $consumerStream := $.Values.extraEnv.NATS_STREAM | default ((index $.Values.distributed $component).env.NATS_STREAM | default "tests_events") | toString -}}
+{{- if ne $consumerStream $stream -}}
+{{- fail (printf "NATS readiness gating requires distributed.%s.env.NATS_STREAM to match ingestion's stream" $component) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{- define "observer.waitForNats" -}}
+- name: wait-for-nats
+  image: {{ .Values.distributed.natsReadiness.image | quote }}
+  imagePullPolicy: IfNotPresent
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: [ALL]
+    runAsNonRoot: true
+    runAsUser: 65534
+  resources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
+    limits:
+      cpu: 100m
+      memory: 32Mi
+  env:
+  - name: NATS_HEALTH_URL
+    value: {{ include "observer.natsReadiness.healthUrl" . | quote }}
+  - name: NATS_JETSTREAM_URL
+    {{- if .Values.distributed.natsReadiness.healthUrl }}
+    value: ""
+    {{- else }}
+    value: {{ printf "http://%s:%s/jsz" (include "observer.nats.serviceName" .) (include "observer.nats.servicePort" (dict "root" . "protocol" "monitor")) | quote }}
+    {{- end }}
+  command:
+  - /bin/sh
+  - -c
+  - |
+    set -eu
+    healthy() {
+      status=$(curl --silent --output /dev/null --write-out '%{http_code}' --connect-timeout 2 --max-time 5 "$1") && [ "$status" = "200" ]
+    }
+    jetstream_enabled() {
+      [ -z "$NATS_JETSTREAM_URL" ] && return 0
+      body=$(curl --silent --fail --connect-timeout 2 --max-time 5 "$NATS_JETSTREAM_URL") &&
+        printf '%s' "$body" | jq -e 'type == "object" and has("server_id") and has("config") and .disabled != true' > /dev/null
+    }
+    until healthy "$NATS_HEALTH_URL" && jetstream_enabled; do
+      echo "Waiting for NATS JetStream readiness..."
+      sleep 2
+    done
+    echo "NATS JetStream is ready"
+{{- end }}
+
+{{- define "observer.waitForIngestion" -}}
+- name: wait-for-ingestion
+  image: docker.io/busybox:1.36
+  imagePullPolicy: IfNotPresent
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: [ALL]
+    runAsNonRoot: true
+    runAsUser: 65534
+  resources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
+    limits:
+      cpu: 100m
+      memory: 32Mi
+  command:
+  - /bin/sh
+  - -c
+  - |
+    set -eu
+    until nc -z -w 2 {{ include "observer.fullname" . }}-ingestion {{ .Values.distributed.ingestion.service.port }}; do
+      echo "Waiting for ready ingestion and its event stream..."
+      sleep 2
+    done
+    echo "Ingestion is ready"
 {{- end }}
 
 {{/*
