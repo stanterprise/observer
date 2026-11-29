@@ -40,6 +40,83 @@ assert_render_count() {
   fi
 }
 
+test_nats_readiness() {
+  local enabled disabled secret external explicit renamed component deployment init output option
+  enabled="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}")"
+  assert_render_count "NATS health waits" 'name: wait-for-nats' 3 "${enabled}"
+  assert_render_count "ingestion stream waits" 'name: wait-for-ingestion' 2 "${enabled}"
+  assert_render_count "JetStream health targets" 'http://observer-nats:8222/healthz?js-server-only=true' 3 "${enabled}"
+  assert_render_count "JetStream availability targets" 'value: "http://observer-nats:8222/jsz"' 3 "${enabled}"
+  local service
+  service="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" --show-only charts/nats/templates/service.yaml)"
+  assert_render_count "internal monitoring Service port" 'name: monitor' 1 "${service}"
+  if [[ "${service}" == *'type: LoadBalancer'* || "${service}" == *'type: NodePort'* ]]; then
+    echo "ERROR: NATS monitoring must not be publicly exposed by default"
+    exit 1
+  fi
+  for component in api processor ingestion; do
+    deployment="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" \
+      --show-only "templates/distributed/${component}/${component}-deployment.yaml")"
+    init="$(sed -n '/^      initContainers:/,/^      containers:/p' <<< "${deployment}")"
+    if [[ "${component}" == ingestion ]]; then
+      assert_render_count "ingestion must not wait on itself" 'name: wait-for-ingestion' 0 "${init}"
+    elif [[ "${init}" != *'name: wait-for-nats'*'name: wait-for-ingestion'* ]]; then
+      echo "ERROR: ${component} must wait for NATS before ingestion"
+      exit 1
+    fi
+    if [[ "${component}" == processor && "${init}" != *'name: wait-for-ingestion'*'name: wait-for-postgres'* ]]; then
+      echo "ERROR: processor must retain its PostgreSQL wait"
+      exit 1
+    fi
+  done
+  disabled="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" --set distributed.natsReadiness.enabled=false)"
+  secret="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" --set runtime.existingSecret=external-runtime)"
+  external="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" \
+    --set nats.enabled=false --set externalNats.url=nats://external.example.com:4222)"
+  for output in "${disabled}" "${secret}" "${external}"; do
+    assert_render_count "disabled or unknown-endpoint NATS waits" 'name: wait-for-nats' 0 "${output}"
+    assert_render_count "disabled or unknown-endpoint ingestion waits" 'name: wait-for-ingestion' 0 "${output}"
+    assert_render_count "preserved PostgreSQL wait" 'name: wait-for-postgres' 1 "${output}"
+  done
+  explicit="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" \
+    --set runtime.existingSecret=external-runtime --set nats.enabled=false \
+    --set externalNats.url=nats://external.example.com:4222 \
+    --set distributed.natsReadiness.healthUrl=https://health.example.com/healthz)"
+  assert_render_count "explicit endpoint NATS waits" 'name: wait-for-nats' 3 "${explicit}"
+  assert_render_count "explicit endpoint targets" 'value: "https://health.example.com/healthz"' 3 "${explicit}"
+  assert_render_count "explicit endpoint ingestion waits" 'name: wait-for-ingestion' 2 "${explicit}"
+
+  renamed="$(helm template readiness-test "${CHART_INPUT}" "${distributed_auth_args[@]}" \
+    --set fullnameOverride=custom-observer --set nats.service.name=custom-broker \
+    --set nats.config.nats.port=4322 --set nats.config.monitor.port=8322 \
+    --set distributed.ingestion.service.port=51051)"
+  assert_render_count "overridden runtime NATS URL" 'NATS_URL: "nats://custom-broker:4322"' 1 "${renamed}"
+  assert_render_count "overridden health target" 'http://custom-broker:8322/healthz?' 3 "${renamed}"
+  assert_render_count "overridden ingestion target" 'nc -z -w 2 custom-observer-ingestion 51051' 2 "${renamed}"
+  renamed="$(helm template readiness-test "${CHART_INPUT}" "${distributed_auth_args[@]}" \
+    --set nats.fullnameOverride=renamed-nats --set nats.service.ports.nats.port=4422 \
+    --set nats.service.ports.monitor.port=8422)"
+  assert_render_count "dependency naming and Service client port" 'NATS_URL: "nats://renamed-nats:4422"' 1 "${renamed}"
+  assert_render_count "dependency naming and Service monitoring port" 'http://renamed-nats:8422/healthz?' 3 "${renamed}"
+
+  for option in config.jetstream.enabled config.monitor.enabled service.enabled service.ports.monitor.enabled; do
+    assert_render_fails "invalid automatic readiness prerequisite ${option}" \
+      "automatic NATS readiness requires" "${distributed_auth_args[@]}" --set "nats.${option}=false"
+  done
+  assert_render_fails "unsupported automatic monitoring TLS" \
+    "automatic NATS readiness does not support monitoring TLS" \
+    "${distributed_auth_args[@]}" --set nats.config.monitor.tls.enabled=true
+  for component in api processor; do
+    assert_render_fails "mismatched ${component} stream" "NATS readiness gating requires" \
+      "${distributed_auth_args[@]}" --set "distributed.${component}.env.NATS_STREAM=other_stream"
+  done
+  helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" \
+    --set extraEnv.NATS_STREAM=shared_stream > /dev/null
+  helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" \
+    --set nats.config.monitor.enabled=false \
+    --set distributed.natsReadiness.healthUrl=https://health.example.com/healthz > /dev/null
+}
+
 render_matrix() {
   local chart_input="$1"
   local CHART_INPUT="$chart_input"
@@ -64,6 +141,12 @@ render_matrix() {
   helm template observer "${chart_input}" --values "${CHART_PATH}/values-aio.yaml" > /dev/null
   helm template observer "${chart_input}" --values "${CHART_PATH}/values-production.yaml" "${distributed_auth_args[@]}" > /dev/null
   helm template observer "${chart_input}" --values "${CHART_PATH}/values-aio-gateway.yaml" > /dev/null
+  test_nats_readiness
+  local production_readiness
+  production_readiness="$(helm template observer "${chart_input}" "${distributed_auth_args[@]}" \
+    --values "${CHART_PATH}/values-production.yaml")"
+  assert_render_count "production NATS waits" 'name: wait-for-nats' 3 "${production_readiness}"
+  assert_render_count "production ingestion waits" 'name: wait-for-ingestion' 2 "${production_readiness}"
 
   local nats_default_config
   local nats_production_config
@@ -160,6 +243,8 @@ render_matrix() {
     exit 1
   fi
   assert_render_count "AIO NATS subchart configuration" '"max_payload"' 0 "${aio_extensions}"
+  assert_render_count "AIO NATS waits" 'name: wait-for-nats' 0 "${aio_extensions}"
+  assert_render_count "AIO ingestion waits" 'name: wait-for-ingestion' 0 "${aio_extensions}"
   if ! grep -A 6 -F -e '- name: MONGO_PASSWORD' <<< "${distributed_extensions}" | grep -Fq -e 'key: mongodb-passwords'; then
     echo "ERROR: API and processor must use the MongoDB application-user password Secret"
     exit 1
