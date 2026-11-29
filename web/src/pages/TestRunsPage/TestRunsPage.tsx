@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { Link } from "react-router-dom";
 import { apiUrl, config } from "@/lib/config";
 import { Card, CardContent } from "@/components/Card";
@@ -15,7 +15,6 @@ import {
   Trash2,
   AlertCircle,
   Tag,
-  X,
   RefreshCw,
   AlertTriangle,
 } from "lucide-react";
@@ -26,6 +25,7 @@ import type { TestStatus } from "@/types/common";
 import Dialog from "@/components/Dialog";
 import { humanizeMilliseconds } from "@/utils/duration";
 import { PageTitle } from "@/components/PageTitle";
+import { MarkerChips, MarkerEditor, type MarkerMutationResult } from "@/components/Markers";
 
 export function TestRunsPage() {
   const pollIntervalMs = config.pollingIntervalMs;
@@ -37,12 +37,11 @@ export function TestRunsPage() {
   const [selectedRuns, setSelectedRuns] = useState<Set<string>>(new Set());
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [showMarkerDialog, setShowMarkerDialog] = useState(false);
-  const [markerValue, setMarkerValue] = useState("");
-  const [updatingMarker, setUpdatingMarker] = useState(false);
+  const markerRevision = useRef(0);
 
   const fetchRuns = useCallback(async (options?: { silent?: boolean }) => {
     const silent = options?.silent ?? false;
+    const revision = markerRevision.current;
     try {
       if (!silent) {
         setLoading(true);
@@ -62,9 +61,11 @@ export function TestRunsPage() {
         return bTime - aTime; // Descending order (newest first)
       });
 
+      if (revision !== markerRevision.current) return;
       setRuns(stats);
       setError(null);
     } catch (err) {
+      if (revision !== markerRevision.current) return;
       console.error("Error fetching runs:", err);
       setError(err instanceof Error ? err.message : "Failed to fetch runs");
     } finally {
@@ -147,80 +148,13 @@ export function TestRunsPage() {
     }
   };
 
-  const handleUpdateMarker = async (marker: string | null) => {
-    if (selectedRuns.size === 0) return;
-
-    setUpdatingMarker(true);
-    try {
-      const response = await fetch(apiUrl("/runs/marker"), {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          runIds: Array.from(selectedRuns),
-          marker: marker,
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error(`Failed to update marker: ${response.statusText}`);
-      }
-
-      const data = await response.json();
-      console.log(
-        `Updated marker for ${data.modified} of ${data.requested} runs`,
-      );
-
-      // Update runs in the list with new marker
-      setRuns((prev) =>
-        prev.map((run) => {
-          if (selectedRuns.has(run.id)) {
-            return {
-              ...run,
-              metadata: {
-                ...run.metadata,
-                MARKER: marker || undefined,
-              },
-            };
-          }
-          return run;
-        }),
-      );
-
-      setSelectedRuns(new Set());
-      setShowMarkerDialog(false);
-      setMarkerValue("");
-      setError(null);
-    } catch (err) {
-      console.error("Error updating marker:", err);
-      setError(err instanceof Error ? err.message : "Failed to update marker");
-    } finally {
-      setUpdatingMarker(false);
-    }
-  };
-
-  const handleSetMarker = () => {
-    setShowMarkerDialog(true);
-    // Pre-fill with existing marker if all selected runs have the same marker
-    const selectedRunsList = runs.filter((run) => selectedRuns.has(run.id));
-    if (selectedRunsList.length > 0) {
-      const firstMarker = selectedRunsList[0].metadata?.MARKER as
-        | string
-        | undefined;
-      const allSame = selectedRunsList.every(
-        (run) => run.metadata?.MARKER === firstMarker,
-      );
-      if (allSame && firstMarker) {
-        setMarkerValue(firstMarker);
-      } else {
-        setMarkerValue("");
-      }
-    }
-  };
-
-  const handleRemoveMarker = async () => {
-    await handleUpdateMarker(null);
+  const handleMarkersUpdated = (result: MarkerMutationResult) => {
+    markerRevision.current++;
+    const byID = new Map(result.runs.map((run) => [run.runId, run.markers]));
+    setRuns((previous) => previous.map((run) => {
+      const markers = byID.get(run.id);
+      return markers === undefined ? run : { ...run, markers };
+    }));
   };
 
   if (loading) {
@@ -268,22 +202,7 @@ export function TestRunsPage() {
         <div className="flex gap-2">
           {selectedRuns.size > 0 && (
             <>
-              <button
-                onClick={handleSetMarker}
-                className="px-4 py-2 bg-(--stitch-primary) text-white rounded-md hover:brightness-105 transition-colors flex items-center gap-2"
-                disabled={updatingMarker}
-              >
-                <Tag className="h-4 w-4" />
-                Set Marker
-              </button>
-              <button
-                onClick={handleRemoveMarker}
-                className="px-4 py-2 bg-(--stitch-surface-low) text-(--stitch-on-surface) rounded-md hover:bg-(--stitch-surface-card) transition-colors flex items-center gap-2"
-                disabled={updatingMarker}
-              >
-                <X className="h-4 w-4" />
-                Remove Marker
-              </button>
+              <MarkerEditor runs={runs.filter((run) => selectedRuns.has(run.id))} onUpdated={handleMarkersUpdated} />
               <button
                 onClick={() => setShowDeleteConfirm(true)}
                 className="px-4 py-2 bg-(--status-failure) text-white rounded-md hover:brightness-105 transition-colors flex items-center gap-2"
@@ -345,46 +264,6 @@ export function TestRunsPage() {
           confirmVariant="danger"
           showCloseButton
           disabled={deleting}
-        />
-      )}
-
-      {/* Marker Dialog */}
-      {showMarkerDialog && (
-        <Dialog
-          title="Set Marker for Test Runs"
-          text={`Set a marker for ${selectedRuns.size} test run${
-            selectedRuns.size !== 1 ? "s" : ""
-          }. Markers help organize and filter runs.`}
-          icon={<Tag className="h-5 w-5" />}
-          input={{
-            label: "Marker Value",
-            value: markerValue,
-            onChange: setMarkerValue,
-            placeholder: "e.g., release-1.0, nightly, staging",
-            required: true,
-            autoFocus: true,
-          }}
-          onConfirm={() => handleUpdateMarker(markerValue || null)}
-          onCancel={() => {
-            setShowMarkerDialog(false);
-            setMarkerValue("");
-          }}
-          onSuccessButtonContent={
-            updatingMarker ? (
-              <>
-                <div className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full" />
-                Updating...
-              </>
-            ) : (
-              <>
-                <Tag className="h-4 w-4" />
-                Set Marker
-              </>
-            )
-          }
-          confirmVariant="secondary"
-          showCloseButton
-          disabled={updatingMarker}
         />
       )}
 
@@ -466,11 +345,11 @@ export function TestRunsPage() {
                     </th>
                     <th
                       scope="col"
-                      className="px-6 py-3 text-left text-xs font-medium text-(--stitch-on-surface-muted) uppercase tracking-wider w-56"
+                      className="px-6 py-3 text-left text-xs font-medium text-(--stitch-on-surface-muted) uppercase tracking-wider min-w-72 w-72"
                     >
                       <div className="flex items-center">
                         <Tag className="h-4 w-4 mr-1 text-(--stitch-primary)" />
-                        Marker
+                        Markers
                       </div>
                     </th>
                     <th
@@ -543,22 +422,8 @@ export function TestRunsPage() {
                             {run.name || run.id}
                           </Link>
                         </td>
-                        <td className="px-6 py-4 whitespace-normal wrap-break-word max-w-56">
-                          {run.metadata?.MARKER ? (
-                            <Link
-                              to={`/marker/${encodeURIComponent(
-                                run.metadata.MARKER as string,
-                              )}/stats`}
-                              className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-(--stitch-primary-soft) text-(--stitch-primary) hover:bg-(--stitch-primary-soft) transition-colors"
-                            >
-                              <Tag className="h-3 w-3 mr-1" />
-                              {run.metadata.MARKER as string}
-                            </Link>
-                          ) : (
-                            <span className="text-(--stitch-on-surface-muted) text-sm italic">
-                              No marker
-                            </span>
-                          )}
+                        <td className="px-6 py-4 whitespace-normal wrap-break-word min-w-72 max-w-72">
+                          <MarkerChips markers={run.markers} />
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">
                           <Badge status={runCompletionStatus} />

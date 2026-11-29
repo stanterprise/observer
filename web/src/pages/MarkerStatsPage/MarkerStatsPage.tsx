@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useSearchParams, Link } from "react-router-dom";
 import { apiUrl } from "@/lib/config";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/Card";
 import { PageTitle } from "@/components/PageTitle";
@@ -41,7 +41,8 @@ interface RunStat {
 }
 
 interface MarkerStatsResponse {
-  marker: string;
+  key: string;
+  value: string | null;
   runs: RunStat[];
 }
 
@@ -61,22 +62,30 @@ type AggregateStats = {
 };
 
 export function MarkerStatsPage() {
-  const { markerValue } = useParams<{ markerValue: string }>();
+  const [searchParams] = useSearchParams();
+  const markerKey = searchParams.get("key");
+  const markerValueParam = searchParams.get("value");
+  const markerValue = markerKey ? `${markerKey}${markerValueParam ? ` = ${markerValueParam}` : ""}` : "";
   const [statsData, setStatsData] = useState<MarkerStatsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (markerValue) {
-      fetchMarkerStats(markerValue);
+    if (markerKey) {
+      const query = new URLSearchParams({ key: markerKey });
+      if (markerValueParam !== null) query.set("value", markerValueParam);
+      fetchMarkerStats(query.toString());
+    } else {
+      setError("Marker key is required");
+      setLoading(false);
     }
-  }, [markerValue]);
+  }, [markerKey, markerValueParam]);
 
   const fetchMarkerStats = async (marker: string) => {
     try {
       setLoading(true);
       const response = await fetch(
-        apiUrl(`/marker/${encodeURIComponent(marker)}/stats`),
+        apiUrl(`/markers/stats?${marker}`),
       );
       if (!response.ok) {
         throw new Error(`Failed to fetch marker stats: ${response.statusText}`);
@@ -274,7 +283,7 @@ export function MarkerStatsPage() {
   return (
     <div className="space-y-6">
       <PageTitle
-        title={`Marker Statistics · ${statsData.marker || markerValue || "Unknown marker"}`}
+        title={`Marker Statistics · ${markerValue}`}
       />
       {/* Header */}
       <div className="flex items-center justify-between">
@@ -294,7 +303,7 @@ export function MarkerStatsPage() {
               </h1>
             </div>
             <p className="text-sm text-(--stitch-on-surface-muted) mt-1">
-              Historical performance data for runs with MARKER = "{markerValue}"
+              Historical performance data for {markerValueParam === null ? "any Marker with key" : "Marker"} "{markerValue}"
             </p>
           </div>
         </div>
@@ -303,7 +312,7 @@ export function MarkerStatsPage() {
       {/* Marker Value Card */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Marker Value</CardTitle>
+          <CardTitle className="text-lg">Marker Classification</CardTitle>
         </CardHeader>
         <CardContent>
           <p className="font-mono text-sm text-(--stitch-on-surface) break-all">

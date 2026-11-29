@@ -34,7 +34,7 @@ function App() {
           <Route path="markers" element={<MarkerBrowsePage />} />
           <Route path="style-guide" element={<StyleGuidePage />} />
           <Route
-            path="marker/:markerValue/stats"
+            path="markers/stats"
             element={<MarkerStatsPage />}
           />
         </Route>

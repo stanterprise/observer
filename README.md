@@ -239,6 +239,24 @@ mongodb+srv://[user:pass@]host/database[?options]
 
 PostgreSQL is the authoritative store for durable run data and API queries. MongoDB is limited to transient in-flight step buffering (`live_step_buffers`). Deployment-specific connection and storage configuration is documented in the [deployment guide](DEPLOYMENT.md).
 
+## Run Markers
+
+Markers are lightweight, case-sensitive classifications, not arbitrary metadata.
+Use the existing reporter string, for example
+`OBSERVER_MARKER='nightly,product=listings,build=00123'`. Observer parses it into
+standalone and key-value Markers without reporter or protobuf changes. The
+current wire contract carries this string in run-start `metadata["MARKER"]`
+(lowercase `marker` is a fallback).
+
+Run list/detail responses expose `markers: [{key, value}]`. Use **Manage Markers**
+on a run or selected runs to add or remove individual assignments without
+re-executing tests. Ingestion initializes only newly created run IDs; retries,
+later shards, and same-ID reruns never replace manually edited collections.
+
+See the [Marker contract and migration guide](docs/markers.md) for syntax,
+structured REST operations, historical-name preservation, preflight SQL, and
+breaking REST/ownership limitations.
+
 ## WebSocket Real-Time Events
 
 The API service exposes a WebSocket endpoint at `/ws` for real-time test event streaming.

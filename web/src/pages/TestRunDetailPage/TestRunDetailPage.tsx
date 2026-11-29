@@ -1,10 +1,11 @@
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { useParams, Link } from "react-router-dom";
 import { config } from "@/lib/config";
 import { Card, CardContent } from "@/components/Card";
 import { PageTitle } from "@/components/PageTitle";
 import { useRefresh } from "@/lib/refresh";
-import { fetchRunDetailData } from "@/lib/runDetail";
+import { fetchRunDetailData, invalidateRunDetailRequest } from "@/lib/runDetail";
+import { MarkerChips, MarkerEditor } from "@/components/Markers";
 import {
   ArrowLeft,
   Clock,
@@ -40,6 +41,7 @@ export function TestRunDetailPage() {
   const { autoRefreshEnabled } = useRefresh();
   const { runId } = useParams<{ runId: string }>();
   const [runDetail, setRunDetail] = useState<TestRun | null>(null);
+  const markerRevision = useRef(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [hiddenSuiteTypes, setHiddenSuiteTypes] = useState<Set<string>>(
@@ -57,6 +59,7 @@ export function TestRunDetailPage() {
     async (id: string, options?: FetchRunDetailOptions) => {
       const silent = options?.silent ?? false;
       const shouldIgnore = options?.shouldIgnore ?? (() => false);
+      const revision = markerRevision.current;
 
       try {
         if (!silent) {
@@ -64,14 +67,14 @@ export function TestRunDetailPage() {
         }
         const data = await fetchRunDetailData(id);
 
-        if (shouldIgnore()) {
+        if (shouldIgnore() || revision !== markerRevision.current) {
           return;
         }
 
         setRunDetail(data);
         setError(null);
       } catch (err) {
-        if (shouldIgnore()) {
+        if (shouldIgnore() || revision !== markerRevision.current) {
           return;
         }
 
@@ -414,6 +417,15 @@ export function TestRunDetailPage() {
   return (
     <div className="space-y-6 pb-8 animate-in fade-in duration-300">
       <PageTitle title={`Test Run · ${runDetail.name || runDetail.id}`} />
+      <div className="flex flex-wrap items-start justify-between gap-4 rounded bg-(--stitch-surface-low) p-4">
+        <MarkerChips markers={runDetail.markers} />
+        <MarkerEditor runs={[runDetail]} onUpdated={(result) => {
+          markerRevision.current++;
+          invalidateRunDetailRequest(runDetail.id);
+          const updated = result.runs.find((run) => run.runId === runDetail.id);
+          if (updated) setRunDetail((current) => current ? { ...current, markers: updated.markers } : current);
+        }} />
+      </div>
       {/* Header with improved visual design */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-4">

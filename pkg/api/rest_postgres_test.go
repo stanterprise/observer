@@ -25,6 +25,13 @@ func TestPostgresHandleMarkers(t *testing.T) {
 		m.TestRun{ID: "run-3", Name: "Run 3", Metadata: map[string]interface{}{"MARKER": "nightly"}, CreatedAt: now.Add(2 * time.Minute), UpdatedAt: now.Add(2 * time.Minute)},
 		m.TestRun{ID: "run-4", Name: "Run 4", Metadata: map[string]interface{}{"environment": "staging"}, CreatedAt: now.Add(3 * time.Minute), UpdatedAt: now.Add(3 * time.Minute)},
 	)
+	if err := db.Omit("Run").Create(&[]m.RunMarker{
+		{RunID: "run-1", Key: "release-1.0"},
+		{RunID: "run-2", Key: "release-1.0"},
+		{RunID: "run-3", Key: "nightly"},
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/markers", nil)
 	rec := httptest.NewRecorder()
@@ -36,8 +43,8 @@ func TestPostgresHandleMarkers(t *testing.T) {
 
 	var response struct {
 		Markers []struct {
-			Marker string `json:"marker"`
-			Count  int64  `json:"count"`
+			Key   string `json:"key"`
+			Count int64  `json:"count"`
 		} `json:"markers"`
 		Count int `json:"count"`
 	}
@@ -50,7 +57,7 @@ func TestPostgresHandleMarkers(t *testing.T) {
 	if len(response.Markers) != 2 {
 		t.Fatalf("expected 2 marker rows, got %d", len(response.Markers))
 	}
-	if response.Markers[0].Marker != "release-1.0" || response.Markers[0].Count != 2 {
+	if response.Markers[0].Key != "release-1.0" || response.Markers[0].Count != 2 {
 		t.Fatalf("unexpected first marker row: %+v", response.Markers[0])
 	}
 }
@@ -469,6 +476,7 @@ func setupPostgresHandler(t *testing.T) (*PostgresHandler, *gorm.DB) {
 func modelsForPostgresHandlerTests() []interface{} {
 	return []interface{}{
 		&m.TestRun{},
+		&m.RunMarker{},
 		&m.RunExecution{},
 		&m.Suite{},
 		&m.Test{},

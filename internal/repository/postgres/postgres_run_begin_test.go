@@ -213,6 +213,7 @@ func newSQLitePostgresRepository(t *testing.T) *PostgresRepository {
 func modelsForSQLiteMigration() []interface{} {
 	return []interface{}{
 		&m.TestRun{},
+		&m.RunMarker{},
 		&m.RunExecution{},
 		&m.Suite{},
 		&m.Test{},

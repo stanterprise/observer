@@ -1,12 +1,18 @@
 import type { Test } from "./testCase";
 import type { TestSuite } from "./testSuite";
 
+export interface Marker {
+  key: string;
+  value: string;
+}
+
 export interface TestRun {
   id: string;
   name: string;
   description?: string;
   status?: string;
   metadata?: Record<string, unknown>;
+  markers: Marker[];
   duration?: number; // Duration in nanoseconds
   totalTests?: number;
   initiatedBy?: string;

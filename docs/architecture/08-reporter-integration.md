@@ -28,6 +28,25 @@ The reporter supports retries with exponential backoff, attachment handling, sha
 - Attachments are handled by the reporter and stored through the configured local or S3-compatible storage driver.
 - Earlier design notes specified 64–256 KB attachment chunks and a local spillover queue when the broker is offline. Those details are not guaranteed by the current reporter contract.
 
+## Marker Strings
+
+Keep `OBSERVER_MARKER` and the reporter's Marker string unchanged; no
+reporter-side parsing or protobuf changes are needed. The pinned protobuf
+currently carries run-start metadata rather than a dedicated Marker field.
+Observer reads uppercase `MARKER`, or lowercase `marker` only if uppercase is
+absent. An explicitly empty uppercase string takes precedence.
+
+For example, `nightly,product=listings,product=search,build=00123` produces four
+Markers. Commas separate entries; the first equals sign separates key/value.
+Whitespace is trimmed, empty tokens are ignored, empty values are standalone,
+and duplicate pairs are removed. Malformed entries are skipped with diagnostics
+without rejecting valid execution results.
+
+Initialization is creation-only: all shards should send consistent Marker
+strings, because later shards and same-ID reruns cannot change a collection.
+See the [complete contract](../markers.md), including historical delimiter
+compatibility and structured REST/UI edits.
+
 ## Legacy Configuration
 
 Early examples used `OBSERVER_ENDPOINT`, `OBSERVER_TOKEN`, or an `endpoint` option. These are not current reporter settings; use `grpcAddress` and the `STANTERPRISE_*` environment variables documented in the public guide.

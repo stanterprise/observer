@@ -7,6 +7,7 @@ PostgreSQL is the source of truth for durable run data and API reads. Current mo
 | Table            | Purpose                                                                                |
 | ---------------- | -------------------------------------------------------------------------------------- |
 | `runs`           | Logical test-run executions                                                            |
+| `run_markers`    | Standalone and key-value classifications associated with logical runs                  |
 | `run_executions` | Individual executions and shard metadata                                               |
 | `suites`         | Test suite hierarchy                                                                   |
 | `tests`          | Individual logical test cases                                                          |
@@ -41,6 +42,11 @@ PostgreSQL is the source of truth for durable run data and API reads. Current mo
 
 ## Indexes
 
+- `run_markers(run_id)` and fixed-width `md5(key), md5(value)` lookup indexes.
+  Digests only narrow candidates; complete case-sensitive text pairs determine
+  identity. Insert guards serialize on the owning run and prevent duplicates
+  without imposing B-tree entry-size limits on Marker text. Associations are
+  immutable; edits are individual remove/add operations.
 - `tests(run_id)`
 - `runs(status, started_at)` (the former `runs(branch, created_at)` example is not a current index)
 - `attachments(test_id)`
@@ -52,4 +58,7 @@ MongoDB stores transient live step data in the `live_step_buffers` collection. I
 
 ## Migrations
 
-Migrations are checked-in SQL files applied by the repository migration runner (`cmd/migrate`). The schema is not managed by `golang-migrate` or Atlas.
+Migrations are checked-in SQL files embedded and applied by the repository's
+golang-migrate runner (`cmd/migrate`). Local AutoMigrate does not install the
+Marker SQL guards or digest indexes; use SQL migrations for production and
+integration validation. See [Marker migration guidance](../markers.md).

@@ -21,6 +21,9 @@ func (r *PostgresRepository) buildRuns(ctx context.Context, runIDs []string, inc
 	if len(runs) == 0 {
 		return []*m.TestRun{}, nil
 	}
+	if err := hydrateRunMarkers(r.db.WithContext(ctx), runs); err != nil {
+		return nil, err
+	}
 
 	var suites []*m.Suite
 	if err := r.db.WithContext(ctx).

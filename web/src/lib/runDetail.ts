@@ -5,6 +5,10 @@ import type { TestSuite } from "@/types/testSuite";
 
 const inFlightRunDetailRequests = new Map<string, Promise<TestRun>>();
 
+export function invalidateRunDetailRequest(id: string): void {
+  inFlightRunDetailRequests.delete(id);
+}
+
 export async function fetchRunDetailData(id: string): Promise<TestRun> {
   const existingRequest = inFlightRunDetailRequests.get(id);
   if (existingRequest) {
@@ -20,7 +24,7 @@ export async function fetchRunDetailData(id: string): Promise<TestRun> {
       return normalizeRunDetail(await response.json());
     })
     .finally(() => {
-      inFlightRunDetailRequests.delete(id);
+      if (inFlightRunDetailRequests.get(id) === request) inFlightRunDetailRequests.delete(id);
     });
 
   inFlightRunDetailRequests.set(id, request);

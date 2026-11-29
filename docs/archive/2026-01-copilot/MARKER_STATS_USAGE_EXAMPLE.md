@@ -1,5 +1,8 @@
 # MARKER Statistics Feature - Usage Example
 
+> Historical examples. Follow the [normalized Marker contract](../../markers.md)
+> for current string syntax, structured APIs, and statistics routes.
+
 ## Quick Example
 
 This example shows how to use the MARKER-based historical statistics feature to track test runs across different releases or environments.

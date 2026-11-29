@@ -9,13 +9,21 @@ import (
 )
 
 func (r *PostgresRepository) GetAllRunStats(ctx context.Context, limit int64, offset int64) ([]m.RunStat, error) {
+	return r.GetFilteredRunStats(ctx, ListRunsFilter{}, limit, offset)
+}
+
+func (r *PostgresRepository) GetFilteredRunStats(ctx context.Context, filter ListRunsFilter, limit int64, offset int64) ([]m.RunStat, error) {
 	if err := r.ensureDB(); err != nil {
 		return nil, err
 	}
 
 	var stats []m.RunStat
-	if err := r.db.
-		WithContext(ctx).
+	query := r.db.WithContext(ctx)
+	if filter.MarkerKey != "" {
+		membership := markerPredicate(r.db.WithContext(ctx).Model(&m.RunMarker{}).Select("run_id"), filter.MarkerKey, filter.MarkerValue)
+		query = query.Where("run_stats.run_id IN (?)", membership)
+	}
+	if err := query.
 		Order(clause.OrderBy{Columns: []clause.OrderByColumn{
 			{
 				Column: clause.Column{Name: "created_at"},
@@ -31,16 +39,16 @@ func (r *PostgresRepository) GetAllRunStats(ctx context.Context, limit int64, of
 	return stats, nil
 }
 
-func (r *PostgresRepository) GetRunStatsByMarker(ctx context.Context, marker string) ([]m.RunStat, error) {
+func (r *PostgresRepository) GetRunStatsByMarker(ctx context.Context, key string, value *string) ([]m.RunStat, error) {
 	if err := r.ensureDB(); err != nil {
 		return nil, err
 	}
 
-	var stats []m.RunStat
+	stats := []m.RunStat{}
+	membership := markerPredicate(r.db.WithContext(ctx).Model(&m.RunMarker{}).Select("run_id"), key, value)
 	if err := r.db.
 		WithContext(ctx).
-		Joins("JOIN runs ON runs.id = run_stats.run_id").
-		Where("TRIM(runs.metadata ->> 'MARKER') = ?", marker).
+		Where("run_stats.run_id IN (?)", membership).
 		Order(clause.OrderBy{Columns: []clause.OrderByColumn{
 			{
 				Column: clause.Column{Name: "created_at"},

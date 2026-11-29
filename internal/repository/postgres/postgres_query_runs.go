@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"fmt"
-	"sort"
 
 	m "github.com/stanterprise/observer/internal/models"
 	"github.com/stanterprise/observer/internal/repository"
@@ -35,6 +34,9 @@ func (r *PostgresRepository) ListRuns(ctx context.Context, filter ListRunsFilter
 	var runs []*m.TestRun
 	if err := query.Order("created_at desc").Offset(int(offset)).Limit(int(limit)).Find(&runs).Error; err != nil {
 		return nil, 0, fmt.Errorf("list runs: %w", err)
+	}
+	if err := hydrateRunMarkers(r.db.WithContext(ctx), runs); err != nil {
+		return nil, 0, err
 	}
 
 	return runs, total, nil
@@ -97,31 +99,12 @@ func (r *PostgresRepository) GetUniqueMarkers(ctx context.Context) ([]*MarkerInf
 		return nil, err
 	}
 
-	var runs []m.TestRun
-	if err := r.db.WithContext(ctx).Find(&runs).Error; err != nil {
-		return nil, fmt.Errorf("list runs for markers: %w", err)
+	markers := make([]*MarkerInfo, 0)
+	if err := r.db.WithContext(ctx).Model(&m.RunMarker{}).
+		Select("key, value, COUNT(DISTINCT run_id) AS count").
+		Group("key, value").Order("count DESC, key, value").Scan(&markers).Error; err != nil {
+		return nil, fmt.Errorf("list markers: %w", err)
 	}
-
-	counts := map[string]int64{}
-	for _, run := range runs {
-		marker, ok := markerFromMetadata(run.Metadata)
-		if !ok {
-			continue
-		}
-		counts[marker]++
-	}
-
-	markers := make([]*MarkerInfo, 0, len(counts))
-	for marker, count := range counts {
-		markers = append(markers, &MarkerInfo{Marker: marker, Count: count})
-	}
-
-	sort.Slice(markers, func(i, j int) bool {
-		if markers[i].Count == markers[j].Count {
-			return markers[i].Marker < markers[j].Marker
-		}
-		return markers[i].Count > markers[j].Count
-	})
 
 	return markers, nil
 }
@@ -136,22 +119,12 @@ func (r *PostgresRepository) applyRunListFilter(ctx context.Context, query *gorm
 	if filter.ProjectName != "" {
 		query = query.Where("project_name = ?", filter.ProjectName)
 	}
-	if filter.Marker != "" {
-		var runs []m.TestRun
-		if err := query.Session(&gorm.Session{}).WithContext(ctx).Find(&runs).Error; err != nil {
-			return nil, fmt.Errorf("list runs for marker filter: %w", err)
-		}
-		ids := make([]string, 0)
-		for _, run := range runs {
-			if marker, ok := markerFromMetadata(run.Metadata); ok && marker == filter.Marker {
-				ids = append(ids, run.ID)
-			}
-		}
-		if len(ids) == 0 {
-			query = query.Where("1 = 0")
-		} else {
-			query = query.Where("id IN ?", ids)
-		}
+	if filter.MarkerKey == "" && filter.MarkerValue != nil {
+		return nil, fmt.Errorf("marker key is required with marker value")
+	}
+	if filter.MarkerKey != "" {
+		membership := markerPredicate(r.db.WithContext(ctx).Model(&m.RunMarker{}).Select("run_id"), filter.MarkerKey, filter.MarkerValue)
+		query = query.Where("runs.id IN (?)", membership)
 	}
 	return query, nil
 }
