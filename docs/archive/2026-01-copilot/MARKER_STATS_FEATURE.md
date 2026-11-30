@@ -1,5 +1,8 @@
 # MARKER-Based Historical Statistics Page
 
+> Historical scalar-Marker documentation. The API shapes and routes below are
+> superseded by the [normalized Marker contract](../../markers.md).
+
 ## Overview
 
 This document describes the implementation of a new feature that allows users to view historical statistics for test runs filtered by a specific `MARKER` metadata value.

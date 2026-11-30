@@ -6,7 +6,8 @@ type ListRunsFilter struct {
 	RunID       string
 	Status      string
 	ProjectName string
-	Marker      string
+	MarkerKey   string
+	MarkerValue *string
 }
 
 type TestTrendItem struct {
@@ -20,6 +21,7 @@ type TestTrendItem struct {
 }
 
 type MarkerInfo struct {
-	Marker string `json:"marker"`
-	Count  int64  `json:"count"`
+	Key   string `json:"key"`
+	Value string `json:"value"`
+	Count int64  `json:"count"`
 }

@@ -1,26 +1,10 @@
 package postgres
 
 import (
-	"fmt"
 	"strings"
 
 	m "github.com/stanterprise/observer/internal/models"
 )
-
-func markerFromMetadata(metadata map[string]interface{}) (string, bool) {
-	if metadata == nil {
-		return "", false
-	}
-	value, ok := metadata["MARKER"]
-	if !ok || value == nil {
-		return "", false
-	}
-	marker := strings.TrimSpace(fmt.Sprint(value))
-	if marker == "" || marker == "<nil>" {
-		return "", false
-	}
-	return marker, true
-}
 
 func testExternalID(test m.Test) string {
 	if test.ExternalTestID != "" {

@@ -28,7 +28,7 @@ func (r *PostgresRepository) GetRunMetadataByIDs(ctx context.Context, runIDs []s
 
 	byRunID := make(map[string]map[string]interface{}, len(runs))
 	for _, run := range runs {
-		byRunID[run.ID] = run.Metadata
+		byRunID[run.ID] = publicRunMetadata(run.Metadata)
 	}
 
 	return byRunID, nil

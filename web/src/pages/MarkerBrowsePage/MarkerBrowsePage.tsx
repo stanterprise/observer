@@ -4,9 +4,11 @@ import { apiUrl } from "@/lib/config";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/Card";
 import { Tag, AlertCircle, TrendingUp, ArrowRight } from "lucide-react";
 import { PageTitle } from "@/components/PageTitle";
+import { MarkerLabel } from "@/components/Markers";
+import { markerIdentity, markerStatsLink } from "@/lib/markers";
+import type { Marker } from "@/types/testRun";
 
-interface MarkerInfo {
-  marker: string;
+interface MarkerInfo extends Marker {
   count: number;
 }
 
@@ -92,8 +94,7 @@ export function MarkerBrowsePage() {
       </div>
 
       <p className="text-(--stitch-on-surface-muted)">
-        Browse test runs organized by marker values. Markers are used to group
-        and track test runs across different environments, releases, or builds.
+        Browse lightweight standalone and key-value classifications attached to test runs.
       </p>
 
       {/* Summary Card */}
@@ -109,16 +110,15 @@ export function MarkerBrowsePage() {
             <div className="text-center py-8 text-(--stitch-on-surface-muted)">
               <p className="mb-2">No markers found.</p>
               <p className="text-sm">
-                Markers are created when test runs include a MARKER field in
-                their metadata.
+                Specify OBSERVER_MARKER in your reporter or add Markers to existing runs.
               </p>
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4">
               {markers.map((markerInfo) => (
                 <Link
-                  key={markerInfo.marker}
-                  to={`/marker/${encodeURIComponent(markerInfo.marker)}/stats`}
+                  key={markerIdentity(markerInfo)}
+                  to={markerStatsLink(markerInfo)}
                   className="group"
                 >
                   <Card className="hover:shadow-lg transition-shadow duration-200 border-2 border-transparent group-hover:border-(--status-running-border)">
@@ -129,7 +129,7 @@ export function MarkerBrowsePage() {
                             <Tag className="h-5 w-5 text-(--stitch-primary) group-hover:text-(--stitch-primary)" />
                             <div>
                               <h3 className="font-mono text-lg font-semibold text-(--stitch-on-surface) group-hover:text-(--stitch-primary) break-all">
-                                {markerInfo.marker}
+                                <MarkerLabel marker={markerInfo} />
                               </h3>
                               <p className="text-sm text-(--stitch-on-surface-muted) mt-1">
                                 {markerInfo.count} test run

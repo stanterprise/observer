@@ -68,7 +68,8 @@ func upsertRunExecutionStart(tx *gorm.DB, execution *m.RunExecution, now time.Ti
 	}
 	stored.UpdatedAt = now
 
-	if err := tx.Save(stored).Error; err != nil {
+	if err := tx.Model(&m.RunExecution{}).Where("run_id = ? AND id = ?", stored.RunID, stored.ID).
+		Select("*").Omit("id", "run_id").Updates(stored).Error; err != nil {
 		return fmt.Errorf("update run execution: %w", err)
 	}
 	return nil
@@ -136,7 +137,8 @@ func upsertRunExecutionEnd(tx *gorm.DB, execution *m.RunExecution, now time.Time
 	}
 	stored.UpdatedAt = now
 
-	if err := tx.Save(stored).Error; err != nil {
+	if err := tx.Model(&m.RunExecution{}).Where("run_id = ? AND id = ?", stored.RunID, stored.ID).
+		Select("*").Omit("id", "run_id").Updates(stored).Error; err != nil {
 		return fmt.Errorf("update finalized run execution: %w", err)
 	}
 	return nil

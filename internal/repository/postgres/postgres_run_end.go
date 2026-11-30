@@ -9,6 +9,7 @@ import (
 	"github.com/stanterprise/observer/internal/repository"
 	"github.com/stanterprise/proto-go/testsystem/v1/events"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 func (r *PostgresRepository) HandleRunEnd(ctx context.Context, event *events.TestRunEndEventRequest) error {
@@ -30,6 +31,10 @@ func (r *PostgresRepository) HandleRunEnd(ctx context.Context, event *events.Tes
 
 	now := time.Now()
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var parent m.TestRun
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", runFields.ID).First(&parent).Error; err != nil && err != gorm.ErrRecordNotFound {
+			return fmt.Errorf("lock run for run end %s: %w", runFields.ID, err)
+		}
 		if err := upsertRunExecutionEnd(tx, execution, now); err != nil {
 			return err
 		}

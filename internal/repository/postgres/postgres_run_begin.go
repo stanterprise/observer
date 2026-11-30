@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/stanterprise/observer/internal/markers"
 	m "github.com/stanterprise/observer/internal/models"
 	"github.com/stanterprise/observer/internal/repository"
 	"github.com/stanterprise/proto-go/testsystem/v1/events"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // HandleRunStart handles the ReportRunStartEventRequest by creating or updating the TestRun and associated RunExecution, Suites, and Tests.
@@ -31,6 +33,16 @@ func (r *PostgresRepository) HandleRunStart(ctx context.Context, req *events.Rep
 	if err := r.ensureDB(); err != nil {
 		return err
 	}
+	input, present := req.Metadata["MARKER"]
+	if !present {
+		input = req.Metadata["marker"]
+	}
+	parsed, diagnostics := markers.Parse(input)
+	for _, diagnostic := range diagnostics {
+		r.logger.Warn("skipping invalid marker", "run_id", testRun.ID, "token", diagnostic.Token, "reason", diagnostic.Reason)
+	}
+	testRun.Markers = parsed
+	testRun.Metadata = publicRunMetadata(testRun.Metadata)
 
 	now := time.Now()
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -76,24 +88,28 @@ func (r *PostgresRepository) HandleRunStart(ctx context.Context, req *events.Rep
 }
 
 func upsertRunStart(tx *gorm.DB, run *m.TestRun, now time.Time) error {
-	var existing m.TestRun
-	err := tx.Where("id = ?", run.ID).First(&existing).Error
-	if err != nil {
-		if err != gorm.ErrRecordNotFound {
-			return fmt.Errorf("load existing run start %s: %w", run.ID, err)
-		}
-
-		create := *run
-		if create.Status == "" {
-			create.Status = "RUNNING"
-		}
-		create.CreatedAt = now
-		create.UpdatedAt = now
-		if err := tx.Create(&create).Error; err != nil {
-			return fmt.Errorf("create run start %s: %w", run.ID, err)
+	create := *run
+	if create.Status == "" {
+		create.Status = "RUNNING"
+	}
+	create.CreatedAt = now
+	create.UpdatedAt = now
+	result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoNothing: true}).Create(&create)
+	if result.Error != nil {
+		return fmt.Errorf("create run start %s: %w", run.ID, result.Error)
+	}
+	if result.RowsAffected > 0 {
+		for _, marker := range run.Markers {
+			if _, err := insertRunMarker(tx, run.ID, marker); err != nil {
+				return err
+			}
 		}
 		*run = create
 		return nil
+	}
+	var existing m.TestRun
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", run.ID).First(&existing).Error; err != nil {
+		return fmt.Errorf("load existing run start %s: %w", run.ID, err)
 	}
 
 	merged := mergeRuns(existing, *run)

@@ -3,12 +3,15 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/stanterprise/observer/internal/markers"
 	m "github.com/stanterprise/observer/internal/models"
+	"github.com/stanterprise/observer/internal/repository"
 	pgRepo "github.com/stanterprise/observer/internal/repository/postgres"
 )
 
@@ -37,9 +40,10 @@ func (h *PostgresHandler) RegisterRoutes(r chi.Router) {
 	r.Get("/api/runs/{runId}", h.handleRunDetail)
 	r.Get("/api/runs/{runId}/tests/{testId}", h.handleTestDetailByRunAndTest)
 	r.Delete("/api/runs/delete", h.handleDeleteRuns)
-	r.Put("/api/runs/marker", h.handleUpdateMarker)
+	r.Post("/api/runs/markers", h.handleUpdateMarker)
+	r.Delete("/api/runs/markers", h.handleUpdateMarker)
 	r.Get("/api/markers", h.handleMarkers)
-	r.Get("/api/marker/{markerValue}/stats", h.handleMarkerStats)
+	r.Get("/api/markers/stats", h.handleMarkerStats)
 }
 
 func (h *PostgresHandler) handleTests(w http.ResponseWriter, r *http.Request) {
@@ -47,6 +51,16 @@ func (h *PostgresHandler) handleTests(w http.ResponseWriter, r *http.Request) {
 		RunID:       r.URL.Query().Get("runId"),
 		Status:      r.URL.Query().Get("status"),
 		ProjectName: r.URL.Query().Get("project"),
+		MarkerKey:   r.URL.Query().Get("markerKey"),
+	}
+	if r.URL.Query().Has("markerValue") {
+		value := r.URL.Query().Get("markerValue")
+		filter.MarkerValue = &value
+	}
+	if filter.MarkerValue != nil && filter.MarkerKey == "" {
+		h.logger.Warn("marker value without key")
+		h.badRequest(w, "markerKey is required with markerValue")
+		return
 	}
 	limit, offset := parseLimitOffset(r, 20)
 	docs, total, err := h.repo.GetRuns(r.Context(), filter, limit, offset, false)
@@ -81,7 +95,16 @@ func (h *PostgresHandler) handleRuns(w http.ResponseWriter, r *http.Request) {
 	}
 
 	limit, offset := parseLimitOffset(r, 50)
-	stats, err := h.repo.GetAllRunStats(r.Context(), limit, offset)
+	filter := pgRepo.ListRunsFilter{MarkerKey: r.URL.Query().Get("markerKey")}
+	if r.URL.Query().Has("markerValue") {
+		value := r.URL.Query().Get("markerValue")
+		filter.MarkerValue = &value
+	}
+	if filter.MarkerValue != nil && filter.MarkerKey == "" {
+		h.badRequest(w, "markerKey is required with markerValue")
+		return
+	}
+	stats, err := h.repo.GetFilteredRunStats(r.Context(), filter, limit, offset)
 	if err != nil {
 		h.logger.Error("failed to fetch run stats from postgres", "error", err)
 		h.internalError(w)
@@ -96,6 +119,12 @@ func (h *PostgresHandler) handleRuns(w http.ResponseWriter, r *http.Request) {
 	metadataByRunID, err := h.repo.GetRunMetadataByIDs(r.Context(), runIDs)
 	if err != nil {
 		h.logger.Error("failed to fetch run metadata from postgres", "error", err)
+		h.internalError(w)
+		return
+	}
+	markersByRunID, err := h.repo.GetRunMarkersByIDs(r.Context(), runIDs)
+	if err != nil {
+		h.logger.Error("failed to fetch run markers", "error", err)
 		h.internalError(w)
 		return
 	}
@@ -135,6 +164,7 @@ func (h *PostgresHandler) handleRuns(w http.ResponseWriter, r *http.Request) {
 			"totalTests": stat.Total,
 			"status":     runStatus,
 			"metadata":   metadata,
+			"markers":    markersByRunID[stat.RunID],
 			"statistics": stat,
 		})
 	}
@@ -286,22 +316,37 @@ func (h *PostgresHandler) handleMarkerStats(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	markerValue := routeParamOrPath(r, "markerValue", "/api/marker/", "/stats")
-	if markerValue == "" {
-		h.badRequest(w, "Marker value required")
+	key := r.URL.Query().Get("key")
+	if key == "" {
+		h.badRequest(w, "Marker key required")
+		return
+	}
+	var value *string
+	if r.URL.Query().Has("value") {
+		v := r.URL.Query().Get("value")
+		value = &v
+	}
+	queryMarker := markers.Marker{Key: key}
+	if value != nil {
+		queryMarker.Value = *value
+	}
+	if _, err := markers.Normalize(queryMarker); err != nil {
+		h.logger.Warn("invalid marker statistics query", "reason", err.Error())
+		h.badRequest(w, err.Error())
 		return
 	}
 
-	stats, err := h.repo.GetRunStatsByMarker(r.Context(), markerValue)
+	stats, err := h.repo.GetRunStatsByMarker(r.Context(), key, value)
 	if err != nil {
-		h.logger.Error("failed to fetch marker stats from postgres", "marker", markerValue, "error", err)
+		h.logger.Error("failed to fetch marker stats from postgres", "error", err)
 		h.internalError(w)
 		return
 	}
 
 	h.writeJSON(w, map[string]interface{}{
-		"marker": markerValue,
-		"runs":   stats,
+		"key":   key,
+		"value": value,
+		"runs":  stats,
 	})
 }
 
@@ -338,17 +383,27 @@ func (h *PostgresHandler) handleDeleteRuns(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *PostgresHandler) handleUpdateMarker(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPut && r.Method != http.MethodPost {
+	if r.Method != http.MethodDelete && r.Method != http.MethodPost {
 		h.methodNotAllowed(w)
 		return
 	}
 
 	var req struct {
 		RunIDs []string `json:"runIds"`
-		Marker *string  `json:"marker"`
+		Marker *struct {
+			Key   *string `json:"key"`
+			Value *string `json:"value"`
+		} `json:"marker"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil {
 		h.logger.Error("failed to decode marker update request", "error", err)
+		h.badRequest(w, "Invalid request body")
+		return
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		h.logger.Warn("invalid trailing marker request data")
 		h.badRequest(w, "Invalid request body")
 		return
 	}
@@ -357,30 +412,37 @@ func (h *PostgresHandler) handleUpdateMarker(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	var modified int64
-	var err error
-	if req.Marker == nil || *req.Marker == "" {
-		modified, err = h.repo.RemoveRunsMarker(r.Context(), req.RunIDs)
-	} else {
-		modified, err = h.repo.UpdateRunsMarker(r.Context(), req.RunIDs, *req.Marker)
+	for _, id := range req.RunIDs {
+		if err := repository.ValidateRunID(id); err != nil {
+			h.logger.Warn("invalid marker mutation run ID")
+			h.badRequest(w, "Invalid run ID")
+			return
+		}
 	}
+	if req.Marker == nil || req.Marker.Key == nil || req.Marker.Value == nil {
+		h.logger.Warn("invalid structured marker request")
+		h.badRequest(w, "Marker key and value must be strings")
+		return
+	}
+	marker := markers.Marker{Key: *req.Marker.Key, Value: *req.Marker.Value}
+	normalized, err := markers.Normalize(marker)
+	if err != nil {
+		h.logger.Warn("invalid marker", "reason", err.Error())
+		h.badRequest(w, err.Error())
+		return
+	}
+	add := r.Method == http.MethodPost
+	if add {
+		marker = normalized
+	}
+	result, err := h.repo.MutateRunsMarker(r.Context(), req.RunIDs, marker, add)
 	if err != nil {
 		h.logger.Error("failed to update markers in postgres", "runIds", req.RunIDs, "error", err)
 		h.internalError(w)
 		return
 	}
 
-	response := map[string]interface{}{
-		"modified":  modified,
-		"requested": len(req.RunIDs),
-	}
-	if req.Marker != nil && *req.Marker != "" {
-		response["marker"] = *req.Marker
-	} else {
-		response["action"] = "removed"
-	}
-
-	h.writeJSON(w, response)
+	h.writeJSON(w, result)
 }
 
 func (h *PostgresHandler) writeJSON(w http.ResponseWriter, payload interface{}) {

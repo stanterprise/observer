@@ -39,6 +39,9 @@ func (r *PostgresRepository) DeleteRuns(ctx context.Context, runIDs []string) (i
 		if err := tx.Where("run_id IN ?", runIDs).Delete(&m.RunExecution{}).Error; err != nil {
 			return fmt.Errorf("delete run executions: %w", err)
 		}
+		if err := tx.Where("run_id IN ?", runIDs).Delete(&m.RunMarker{}).Error; err != nil {
+			return fmt.Errorf("delete run markers: %w", err)
+		}
 
 		result := tx.Where("id IN ?", runIDs).Delete(&m.TestRun{})
 		if result.Error != nil {
@@ -52,62 +55,4 @@ func (r *PostgresRepository) DeleteRuns(ctx context.Context, runIDs []string) (i
 	}
 
 	return deletedRuns, nil
-}
-
-func (r *PostgresRepository) UpdateRunsMarker(ctx context.Context, runIDs []string, marker string) (int64, error) {
-	if err := r.ensureDB(); err != nil {
-		return 0, err
-	}
-	if marker == "" {
-		return 0, fmt.Errorf("marker value cannot be empty")
-	}
-
-	var runs []m.TestRun
-	if err := r.db.WithContext(ctx).Where("id IN ?", runIDs).Find(&runs).Error; err != nil {
-		return 0, fmt.Errorf("load runs for marker update: %w", err)
-	}
-
-	var modified int64
-	for _, run := range runs {
-		metadata := cloneMetadata(run.Metadata)
-		if metadata == nil {
-			metadata = map[string]interface{}{}
-		}
-		metadata["MARKER"] = marker
-		if err := r.db.WithContext(ctx).Model(&m.TestRun{}).Where("id = ?", run.ID).Updates(map[string]interface{}{"metadata": metadata}).Error; err != nil {
-			return modified, fmt.Errorf("update run marker %s: %w", run.ID, err)
-		}
-		modified++
-	}
-
-	return modified, nil
-}
-
-func (r *PostgresRepository) RemoveRunsMarker(ctx context.Context, runIDs []string) (int64, error) {
-	if err := r.ensureDB(); err != nil {
-		return 0, err
-	}
-
-	var runs []m.TestRun
-	if err := r.db.WithContext(ctx).Where("id IN ?", runIDs).Find(&runs).Error; err != nil {
-		return 0, fmt.Errorf("load runs for marker removal: %w", err)
-	}
-
-	var modified int64
-	for _, run := range runs {
-		metadata := cloneMetadata(run.Metadata)
-		if metadata == nil {
-			continue
-		}
-		if _, exists := metadata["MARKER"]; !exists {
-			continue
-		}
-		delete(metadata, "MARKER")
-		if err := r.db.WithContext(ctx).Model(&m.TestRun{}).Where("id = ?", run.ID).Updates(map[string]interface{}{"metadata": metadata}).Error; err != nil {
-			return modified, fmt.Errorf("remove run marker %s: %w", run.ID, err)
-		}
-		modified++
-	}
-
-	return modified, nil
 }

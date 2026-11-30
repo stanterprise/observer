@@ -3,6 +3,8 @@ package models
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/stanterprise/observer/internal/markers"
 )
 
 type (
@@ -59,6 +61,7 @@ type TestRun struct {
 	EndTime     *time.Time             `gorm:"column:finished_at" json:"endTime,omitempty"`
 	CreatedAt   time.Time              `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
 	UpdatedAt   time.Time              `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
+	Markers     []markers.Marker       `gorm:"-" json:"markers"`
 
 	Executions []*RunExecution `gorm:"foreignKey:RunID;references:ID" json:"executions,omitempty"`
 	Suites     []*Suite        `gorm:"foreignKey:RunID;references:ID" json:"suites,omitempty"`
@@ -67,6 +70,18 @@ type TestRun struct {
 
 func (TestRun) TableName() string {
 	return "runs"
+}
+
+type RunMarker struct {
+	ID    int64   `gorm:"primaryKey;autoIncrement" json:"-"`
+	RunID string  `gorm:"type:text;not null;index:idx_run_markers_run_id" json:"-"`
+	Key   string  `gorm:"type:text;not null"`
+	Value string  `gorm:"type:text;not null;default:''"`
+	Run   TestRun `gorm:"foreignKey:RunID;references:ID;constraint:OnDelete:CASCADE" json:"-"`
+}
+
+func (RunMarker) TableName() string {
+	return "run_markers"
 }
 
 // RunExecution maps to the PostgreSQL run_executions table and captures
@@ -235,6 +250,7 @@ func (RunStat) TableName() string {
 func ModelsForMigration() []interface{} {
 	return []interface{}{
 		&TestRun{},
+		&RunMarker{},
 		&RunExecution{},
 		&Suite{},
 		&Test{},
