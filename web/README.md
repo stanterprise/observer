@@ -48,6 +48,14 @@ npm run build
 
 The built files will be in the `dist/` directory.
 
+### Checking Marker Trends Tooltips
+
+On a marker's statistics page, hover over different runs in each chart (pass
+rate, status distribution, and duration). Each tooltip must show that run's
+counts, duration, and timestamp, including when runs share a name or the first
+eight characters of their IDs. Charts use full run IDs as category keys; axis
+labels still show run names and tooltips show shortened IDs.
+
 ## Environment Variables
 
 Configure API and WebSocket endpoints via environment variables:

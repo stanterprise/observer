@@ -172,7 +172,7 @@ export function MarkerStatsPage() {
           run.total > 0 ? ((run.passed / run.total) * 100).toFixed(1) : 0;
         return {
           name: run.name || `Run ${index + 1}`,
-          runId: run.runId.substring(0, 8),
+          runId: run.runId,
           passed: run.passed,
           flaky: run.flaky,
           failed: run.failed,
@@ -279,6 +279,9 @@ export function MarkerStatsPage() {
   const runs = statsData.runs || [];
   const aggregateStats = calculateAggregateStats(runs);
   const passRate = calculatePassRate(runs);
+  const timelineData = prepareTimelineData(runs);
+  const formatRunName = (runId: string) =>
+    timelineData.find((run) => run.runId === runId)?.name || runId;
 
   return (
     <div className="space-y-6">
@@ -398,7 +401,7 @@ export function MarkerStatsPage() {
             <div className="w-full h-80">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart
-                  data={prepareTimelineData(runs)}
+                  data={timelineData}
                   margin={{ top: 5, right: 30, left: 20, bottom: 5 }}
                 >
                   <CartesianGrid
@@ -406,7 +409,8 @@ export function MarkerStatsPage() {
                     className="stroke-gray-200"
                   />
                   <XAxis
-                    dataKey="name"
+                    dataKey="runId"
+                    tickFormatter={formatRunName}
                     tick={{ fontSize: 12 }}
                     className="text-(--stitch-on-surface-muted)"
                   />
@@ -452,7 +456,7 @@ export function MarkerStatsPage() {
             <div className="w-full h-80">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart
-                  data={prepareTimelineData(runs)}
+                  data={timelineData}
                   margin={{ top: 5, right: 30, left: 20, bottom: 5 }}
                 >
                   <CartesianGrid
@@ -460,7 +464,8 @@ export function MarkerStatsPage() {
                     className="stroke-gray-200"
                   />
                   <XAxis
-                    dataKey="name"
+                    dataKey="runId"
+                    tickFormatter={formatRunName}
                     tick={{ fontSize: 12 }}
                     className="text-(--stitch-on-surface-muted)"
                   />
@@ -541,7 +546,7 @@ export function MarkerStatsPage() {
             <div className="w-full h-80">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart
-                  data={prepareTimelineData(runs)}
+                  data={timelineData}
                   margin={{ top: 5, right: 30, left: 20, bottom: 5 }}
                 >
                   <CartesianGrid
@@ -549,7 +554,8 @@ export function MarkerStatsPage() {
                     className="stroke-gray-200"
                   />
                   <XAxis
-                    dataKey="name"
+                    dataKey="runId"
+                    tickFormatter={formatRunName}
                     tick={{ fontSize: 12 }}
                     className="text-(--stitch-on-surface-muted)"
                   />
