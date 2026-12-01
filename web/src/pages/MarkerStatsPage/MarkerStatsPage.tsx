@@ -195,7 +195,7 @@ export function MarkerStatsPage() {
             {data.name}
           </p>
           <p className="text-sm text-(--stitch-on-surface-muted)">
-            Run ID: {data.runId.substring(0, 8)}
+            Run ID: {data.runId}
           </p>
           <p className="text-sm text-(--status-success)">
             Passed: {data.passed}
