@@ -74,6 +74,27 @@ GraphQL (`/api/graphql`, `/api/playground`), Prometheus metrics (`/metrics`), an
 | `/api/runs/stats`                  | GET    | List run statistics                      |
 | `/api/runs/{runId}`                | GET    | Get run statistics and tests             |
 | `/api/runs/{runId}/tests/{testId}` | GET    | Get a test within a run                  |
+| `/api/attachments/{storageKey}`    | GET    | Retrieve an attachment or redirect to its signed storage URL |
+
+Attachment storage keys may contain slashes and other URL-sensitive characters.
+Encode the key when building the URL (for example,
+`/api/attachments/attachments%2Fobject.txt`). The API decodes the key once before
+looking up its PostgreSQL metadata and requesting the stored object.
+
+New external uploads use
+`<run_id>/<test_id>/<zero-based-attempt>/<step_id>/<sha256>.<mime-extension>`.
+Test-level attachments use `_test` for the step directory. Scope components are
+escaped so embedded slashes cannot change the directory layout. Original names
+are retained as display metadata in PostgreSQL, not in object keys or new S3
+object metadata. Existing flat UUID object keys remain readable.
+Test and step events use their reported retry index. Standalone failure/error
+events have no retry index in the current protocol and retain the existing
+attempt-0 behavior.
+
+Text attachments support `?preview=1` for a bounded 4 KiB snippet and
+`?preview=full` for full text up to 16 MiB. These JSON responses are served
+through the API, avoiding browser CORS requirements on the storage bucket.
+The UI displays text safely as text, with **Show all** and **Show less** controls.
 
 **Query Parameters for `/api/tests`:**
 

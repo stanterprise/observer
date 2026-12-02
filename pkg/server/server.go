@@ -22,6 +22,8 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+const maxGRPCRecvMsgSize = 40 * 1024 * 1024
+
 type EventServer struct {
 	observer.UnimplementedTestEventCollectorServer
 	logger    *slog.Logger
@@ -378,7 +380,7 @@ func newGRPCServer(logger *slog.Logger, key string) *grpc.Server {
 		streamInterceptors = append(streamInterceptors, ingestionAuthStreamInterceptor(key))
 	}
 	return grpc.NewServer(
-		grpc.MaxRecvMsgSize(16*1024*1024),
+		grpc.MaxRecvMsgSize(maxGRPCRecvMsgSize),
 		grpc.ChainUnaryInterceptor(unaryInterceptors...),
 		grpc.ChainStreamInterceptor(streamInterceptors...),
 	)

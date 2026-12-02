@@ -73,6 +73,7 @@ export interface Step {
   duration?: number; // Duration in nanoseconds
   type?: string;
   steps?: Step[];
+  attachments?: Record<string, unknown>[];
   metadata?: Record<string, string>;
   tags?: string[];
   parentStepId?: string;

@@ -14,7 +14,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/google/uuid"
 )
 
 // S3Driver implements storage.Driver for S3-compatible storage
@@ -96,25 +95,16 @@ func NewS3Driver(cfg Config, logger *slog.Logger) (*S3Driver, error) {
 }
 
 // Upload stores an attachment to S3
-func (d *S3Driver) Upload(ctx context.Context, name, mimeType string, content io.Reader) (*AttachmentMetadata, error) {
-	// Generate unique ID
-	id := uuid.New().String()
-
-	// Extract file extension from name
-	ext := path.Ext(name)
-	if ext == "" {
-		ext = inferExtensionFromMimeType(mimeType)
-	}
-
-	// Storage key format: attachments/{id}{ext}
-	// Note: S3 uses a prefix for organization, local driver stores flat
-	storageKey := fmt.Sprintf("attachments/%s%s", id, ext)
-
+func (d *S3Driver) Upload(ctx context.Context, scope AttachmentScope, name, mimeType string, content io.Reader) (*AttachmentMetadata, error) {
 	contentBytes, err := io.ReadAll(content)
 	if err != nil {
 		return nil, fmt.Errorf("read S3 upload content: %w", err)
 	}
 	size := int64(len(contentBytes))
+	storageKey, id, err := attachmentStorageKey(scope, contentBytes, mimeType)
+	if err != nil {
+		return nil, err
+	}
 
 	// Upload to S3 using a seekable reader so S3-compatible backends like MinIO
 	// can compute checksums without TLS-specific streaming constraints.
@@ -125,8 +115,7 @@ func (d *S3Driver) Upload(ctx context.Context, name, mimeType string, content io
 		Body:        bytes.NewReader(contentBytes),
 		ContentType: aws.String(mimeType),
 		Metadata: map[string]string{
-			"original-name": name,
-			"uploaded-at":   uploadedAt.Format(time.RFC3339),
+			"uploaded-at": uploadedAt.Format(time.RFC3339),
 		},
 	})
 	if err != nil {
@@ -144,14 +133,13 @@ func (d *S3Driver) Upload(ctx context.Context, name, mimeType string, content io
 
 	d.logger.Info("attachment uploaded to S3",
 		"id", id,
-		"name", name,
 		"size", size,
 		"storage_key", storageKey,
 		"bucket", d.bucket)
 
 	return &AttachmentMetadata{
 		ID:         id,
-		Name:       name,
+		Name:       DisplayName(name),
 		MimeType:   mimeType,
 		Size:       size,
 		StorageKey: storageKey,

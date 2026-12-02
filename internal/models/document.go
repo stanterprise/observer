@@ -49,23 +49,24 @@ type LiveStepBufferDocument struct {
 
 // StepDocument represents a test step embedded within a test or parent step.
 type StepDocument struct {
-	ID            string                 `bson:"id" json:"id"`
-	RunID         string                 `bson:"run_id,omitempty" json:"runId,omitempty"`
-	ExecutionID   string                 `bson:"execution_id,omitempty" json:"executionId,omitempty"`
-	TestCaseRunID string                 `bson:"test_case_run_id,omitempty" json:"testCaseRunId,omitempty"`
-	ParentStepID  string                 `bson:"parent_step_id,omitempty" json:"parentStepId,omitempty"`
-	Title         string                 `bson:"title,omitempty" json:"title,omitempty"`
-	Description   string                 `bson:"description,omitempty" json:"description,omitempty"`
-	StartTime     *time.Time             `bson:"start_time,omitempty" json:"startTime,omitempty"`
-	Duration      *int64                 `bson:"duration,omitempty" json:"duration,omitempty"`
-	Type          string                 `bson:"type,omitempty" json:"type,omitempty"`
-	Metadata      map[string]interface{} `bson:"metadata,omitempty" json:"metadata,omitempty"`
-	Tags          []string               `bson:"tags,omitempty" json:"tags,omitempty"`
-	WorkerIndex   string                 `bson:"worker_index,omitempty" json:"workerIndex,omitempty"`
-	Status        string                 `bson:"status,omitempty" json:"status,omitempty"`
-	Category      string                 `bson:"category,omitempty" json:"category,omitempty"`
-	Location      string                 `bson:"location,omitempty" json:"location,omitempty"`
-	RetryIndex    int32                  `bson:"retry_index,omitempty" json:"retryIndex,omitempty"`
+	ID            string                   `bson:"id" json:"id"`
+	RunID         string                   `bson:"run_id,omitempty" json:"runId,omitempty"`
+	ExecutionID   string                   `bson:"execution_id,omitempty" json:"executionId,omitempty"`
+	TestCaseRunID string                   `bson:"test_case_run_id,omitempty" json:"testCaseRunId,omitempty"`
+	ParentStepID  string                   `bson:"parent_step_id,omitempty" json:"parentStepId,omitempty"`
+	Title         string                   `bson:"title,omitempty" json:"title,omitempty"`
+	Description   string                   `bson:"description,omitempty" json:"description,omitempty"`
+	StartTime     *time.Time               `bson:"start_time,omitempty" json:"startTime,omitempty"`
+	Duration      *int64                   `bson:"duration,omitempty" json:"duration,omitempty"`
+	Type          string                   `bson:"type,omitempty" json:"type,omitempty"`
+	Metadata      map[string]interface{}   `bson:"metadata,omitempty" json:"metadata,omitempty"`
+	Tags          []string                 `bson:"tags,omitempty" json:"tags,omitempty"`
+	WorkerIndex   string                   `bson:"worker_index,omitempty" json:"workerIndex,omitempty"`
+	Status        string                   `bson:"status,omitempty" json:"status,omitempty"`
+	Category      string                   `bson:"category,omitempty" json:"category,omitempty"`
+	Location      string                   `bson:"location,omitempty" json:"location,omitempty"`
+	RetryIndex    int32                    `bson:"retry_index,omitempty" json:"retryIndex,omitempty"`
+	Attachments   []map[string]interface{} `bson:"attachments,omitempty" json:"attachments,omitempty"`
 
 	// Error fields
 	Error     string    `bson:"error,omitempty" json:"error,omitempty"`   // Single error message

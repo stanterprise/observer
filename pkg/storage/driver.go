@@ -2,11 +2,18 @@ package storage
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
+	"net/url"
 	"os"
+	"path"
+	"strconv"
+	"strings"
 	"time"
+	"unicode"
 )
 
 // noopWriter implements io.Writer but drops logs when no logger provided.
@@ -16,8 +23,8 @@ func (n *noopWriter) Write(p []byte) (int, error) { return len(p), nil }
 
 // AttachmentMetadata contains metadata about a stored attachment
 type AttachmentMetadata struct {
-	ID         string    // Unique identifier (UUID)
-	Name       string    // Original filename
+	ID         string    // Content SHA-256 for new uploads; UUID for legacy objects
+	Name       string    // Sanitized display filename
 	MimeType   string    // MIME type
 	Size       int64     // Size in bytes
 	StorageKey string    // Storage backend key
@@ -28,7 +35,7 @@ type AttachmentMetadata struct {
 // Driver defines the interface for attachment storage backends
 type Driver interface {
 	// Upload stores an attachment and returns metadata
-	Upload(ctx context.Context, name, mimeType string, content io.Reader) (*AttachmentMetadata, error)
+	Upload(ctx context.Context, scope AttachmentScope, name, mimeType string, content io.Reader) (*AttachmentMetadata, error)
 
 	// Download retrieves an attachment by storage key
 	Download(ctx context.Context, storageKey string) (io.ReadCloser, error)
@@ -47,6 +54,51 @@ type Driver interface {
 
 	// Close cleans up resources
 	Close() error
+}
+
+type AttachmentScope struct {
+	RunID        string
+	TestID       string
+	AttemptIndex int32
+	StepID       string
+}
+
+func attachmentStorageKey(scope AttachmentScope, content []byte, mimeType string) (string, string, error) {
+	if scope.AttemptIndex < 0 {
+		return "", "", fmt.Errorf("attachment attempt index must be non-negative")
+	}
+	stepID := scope.StepID
+	if stepID == "" {
+		stepID = "_test"
+	}
+	segments := []string{scope.RunID, scope.TestID, strconv.FormatInt(int64(scope.AttemptIndex), 10), stepID}
+	for i, segment := range segments {
+		if segment == "" || segment == "." || segment == ".." || strings.ContainsRune(segment, 0) {
+			return "", "", fmt.Errorf("invalid attachment scope segment %d", i)
+		}
+		segments[i] = url.PathEscape(segment)
+	}
+	id := fmt.Sprintf("%x", sha256.Sum256(content))
+	mediaType, _, err := mime.ParseMediaType(mimeType)
+	if err != nil {
+		return "", "", fmt.Errorf("invalid attachment MIME type: %w", err)
+	}
+	return strings.Join(segments, "/") + "/" + id + inferExtensionFromMimeType(mediaType), id, nil
+}
+
+// DisplayName retains a filename for display, never for constructing an object key.
+func DisplayName(name string) string {
+	name = path.Base(strings.ReplaceAll(name, "\\", "/"))
+	name = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, name)
+	if name == "" || name == "." || name == ".." || name == "/" {
+		return "Attachment"
+	}
+	return name
 }
 
 // Config holds storage driver configuration

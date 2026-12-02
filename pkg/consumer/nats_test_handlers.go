@@ -10,6 +10,7 @@ import (
 	"time"
 
 	m "github.com/stanterprise/observer/internal/models"
+	"github.com/stanterprise/observer/pkg/storage"
 	"github.com/stanterprise/proto-go/testsystem/v1/common"
 	events "github.com/stanterprise/proto-go/testsystem/v1/events"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -54,7 +55,7 @@ func (c *NATSConsumer) handleTestBegin(ctx context.Context, data json.RawMessage
 	// Convert attachments
 	attachments := make([]map[string]interface{}, 0, len(req.TestCase.Attachments))
 	for _, att := range req.TestCase.Attachments {
-		attMap, err := c.processAttachment(ctx, att)
+		attMap, err := c.processAttachment(ctx, att, storage.AttachmentScope{RunID: req.TestCase.RunId, TestID: req.TestCase.Id, AttemptIndex: req.TestCase.RetryIndex})
 		if err != nil {
 			c.logger.Error("failed to process attachment", "error", err)
 			continue
@@ -121,7 +122,7 @@ func (c *NATSConsumer) handleTestEnd(ctx context.Context, data json.RawMessage) 
 	// Convert attachments
 	attachments := make([]map[string]interface{}, 0, len(req.TestCase.Attachments))
 	for _, att := range req.TestCase.Attachments {
-		attMap, err := c.processAttachment(ctx, att)
+		attMap, err := c.processAttachment(ctx, att, storage.AttachmentScope{RunID: req.TestCase.RunId, TestID: req.TestCase.Id, AttemptIndex: req.TestCase.RetryIndex})
 		if err != nil {
 			c.logger.Error("failed to process attachment", "error", err)
 			continue
@@ -206,7 +207,7 @@ func (c *NATSConsumer) handleTestFailure(ctx context.Context, data json.RawMessa
 	// Convert attachments to map slice
 	attachments := make([]map[string]interface{}, 0, len(req.Attachments))
 	for _, att := range req.Attachments {
-		attMap, err := c.processAttachment(ctx, att)
+		attMap, err := c.processAttachment(ctx, att, storage.AttachmentScope{RunID: req.RunId, TestID: req.TestId})
 		if err != nil {
 			c.logger.Error("failed to process attachment", "error", err)
 			continue
@@ -263,7 +264,7 @@ func (c *NATSConsumer) handleTestError(ctx context.Context, data json.RawMessage
 	// Convert attachments to map slice
 	attachments := make([]map[string]interface{}, 0, len(req.Attachments))
 	for _, att := range req.Attachments {
-		attMap, err := c.processAttachment(ctx, att)
+		attMap, err := c.processAttachment(ctx, att, storage.AttachmentScope{RunID: req.RunId, TestID: req.TestId})
 		if err != nil {
 			c.logger.Error("failed to process attachment", "error", err)
 			continue
@@ -295,9 +296,12 @@ func (c *NATSConsumer) handleTestError(ctx context.Context, data json.RawMessage
 // - < 100KB: Store inline as base64 content
 // - >= 100KB: Store in external storage (if configured)
 // Falls back to inline storage if external storage is not configured.
-func (c *NATSConsumer) processAttachment(ctx context.Context, att *common.Attachment) (map[string]interface{}, error) {
+func (c *NATSConsumer) processAttachment(ctx context.Context, att *common.Attachment, scope storage.AttachmentScope) (map[string]interface{}, error) {
+	if att == nil {
+		return nil, fmt.Errorf("attachment is required")
+	}
 	attMap := make(map[string]interface{})
-	attMap["name"] = att.Name
+	attMap["name"] = storage.DisplayName(att.Name)
 	attMap["mime_type"] = att.MimeType
 
 	// Handle attachment content
@@ -313,11 +317,10 @@ func (c *NATSConsumer) processAttachment(ctx context.Context, att *common.Attach
 		} else if c.storageDriver != nil {
 			// Large attachments: store in external storage
 			reader := bytes.NewReader(content)
-			metadata, err := c.storageDriver.Upload(ctx, att.Name, att.MimeType, reader)
+			metadata, err := c.storageDriver.Upload(ctx, scope, att.Name, att.MimeType, reader)
 			if err != nil {
 				// Log error but don't fail the event processing
 				c.logger.Error("storage upload failed, falling back to inline",
-					"name", att.Name,
 					"size", len(content),
 					"error", err)
 				attMap["content"] = base64.StdEncoding.EncodeToString(content)
@@ -331,7 +334,6 @@ func (c *NATSConsumer) processAttachment(ctx context.Context, att *common.Attach
 				attMap["storage"] = c.storageDriver.Name()
 				attMap["uploaded_at"] = metadata.UploadedAt
 				c.logger.Info("attachment stored externally",
-					"name", att.Name,
 					"size", metadata.Size,
 					"storage", c.storageDriver.Name())
 			}

@@ -66,7 +66,7 @@ func TestLocalDriver_Upload(t *testing.T) {
 			ctx := context.Background()
 			reader := bytes.NewReader(tt.content)
 
-			metadata, err := driver.Upload(ctx, tt.filename, tt.mimeType, reader)
+			metadata, err := driver.Upload(ctx, AttachmentScope{RunID: "run-1", TestID: "test-1"}, tt.filename, tt.mimeType, reader)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("Upload() error = %v, wantErr %v", err, tt.wantErr)
 				return
@@ -139,7 +139,7 @@ func TestLocalDriver_Download(t *testing.T) {
 	// Upload a file first
 	testContent := []byte("test content for download")
 	uploadReader := bytes.NewReader(testContent)
-	metadata, err := driver.Upload(ctx, "test.txt", "text/plain", uploadReader)
+	metadata, err := driver.Upload(ctx, AttachmentScope{RunID: "run-1", TestID: "test-1"}, "test.txt", "text/plain", uploadReader)
 	if err != nil {
 		t.Fatalf("failed to upload: %v", err)
 	}
@@ -196,7 +196,7 @@ func TestLocalDriver_GetMetadata(t *testing.T) {
 	// Upload a file first
 	testContent := []byte("test content for metadata")
 	uploadReader := bytes.NewReader(testContent)
-	uploadMetadata, err := driver.Upload(ctx, "test.txt", "text/plain", uploadReader)
+	uploadMetadata, err := driver.Upload(ctx, AttachmentScope{RunID: "run-1", TestID: "test-1"}, "test.txt", "text/plain", uploadReader)
 	if err != nil {
 		t.Fatalf("failed to upload: %v", err)
 	}
@@ -250,7 +250,7 @@ func TestLocalDriver_Delete(t *testing.T) {
 	// Upload a file first
 	testContent := []byte("test content for deletion")
 	uploadReader := bytes.NewReader(testContent)
-	metadata, err := driver.Upload(ctx, "test.txt", "text/plain", uploadReader)
+	metadata, err := driver.Upload(ctx, AttachmentScope{RunID: "run-1", TestID: "test-1"}, "test.txt", "text/plain", uploadReader)
 	if err != nil {
 		t.Fatalf("failed to upload: %v", err)
 	}
