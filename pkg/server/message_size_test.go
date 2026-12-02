@@ -20,7 +20,7 @@ import (
 )
 
 func TestGRPCServerReceiveMessageSize(t *testing.T) {
-	const limit = 16 * 1024 * 1024
+	const limit = maxGRPCRecvMsgSize
 
 	for _, mode := range []struct {
 		name string

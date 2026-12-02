@@ -157,12 +157,12 @@ render_matrix() {
     --values "${CHART_PATH}/values-production.yaml" \
     --show-only charts/nats/templates/config-map.yaml)"
   nats_override_config="$(helm template observer "${chart_input}" "${distributed_auth_args[@]}" \
-    --set nats.config.merge.max_payload=25165824 \
+    --set nats.config.merge.max_payload=67108864 \
     --show-only charts/nats/templates/config-map.yaml)"
-  assert_render_count "default NATS maximum payload" '"max_payload": 16777216,' 1 "${nats_default_config}"
-  assert_render_count "production NATS maximum payload" '"max_payload": 16777216,' 1 "${nats_production_config}"
-  assert_render_count "overridden NATS maximum payload" '"max_payload": 25165824,' 1 "${nats_override_config}"
-  assert_render_count "default NATS maximum payload after override" '"max_payload": 16777216,' 0 "${nats_override_config}"
+  assert_render_count "default NATS maximum payload" '"max_payload": 50331648,' 1 "${nats_default_config}"
+  assert_render_count "production NATS maximum payload" '"max_payload": 50331648,' 1 "${nats_production_config}"
+  assert_render_count "overridden NATS maximum payload" '"max_payload": 67108864,' 1 "${nats_override_config}"
+  assert_render_count "default NATS maximum payload after override" '"max_payload": 50331648,' 0 "${nats_override_config}"
 
   helm template observer "${chart_input}" \
     "${distributed_auth_args[@]}" \

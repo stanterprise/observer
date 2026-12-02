@@ -158,14 +158,15 @@ make docker-buildx-aio      # Fast cached builds
 - `make nats-down` – Stop NATS container
 - `make nats-logs` – Tail NATS logs
 
-The bundled NATS server defaults to a 16 MiB message payload limit.
+The bundled NATS server defaults to a 48 MiB message payload limit.
 Docker Compose and the AIO image use [nats-server.conf](nats-server.conf);
 the distributed Helm deployment exposes
 [`nats.config.merge.max_payload`](charts/observer/README.md#nats-payload-limit).
-External NATS servers must be configured separately. The ingestion server also
-accepts serialized protobuf messages up to 16 MiB over gRPC. NATS counts the
-JSON-encoded event including its envelope, so encoding overhead can cause an
-accepted gRPC message to exceed the NATS payload limit.
+External NATS servers must be configured separately. The ingestion server
+accepts serialized protobuf messages up to 40 MiB over gRPC. Protobuf JSON
+base64-encodes attachment bytes, so an attachment payload of up to 30 MiB can
+produce an event near 40 MiB; the 48 MiB NATS limit leaves room for event
+metadata and the envelope.
 
 ### Testing & Quality
 

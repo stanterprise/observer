@@ -258,7 +258,7 @@ helm install observer ./charts/observer -f ./charts/observer/values-aio-gateway.
 | `mongodb.enabled`                    | Deploy embedded MongoDB                                                      | `true`        |
 | `externalDatabase.host`              | External MongoDB host when `mongodb.enabled=false` in distributed mode       | `""`          |
 | `nats.enabled`                       | Deploy embedded NATS                                                         | `true`        |
-| `nats.config.merge.max_payload`      | Maximum message payload in bytes for bundled distributed NATS                | `16777216` (16 MiB) |
+| `nats.config.merge.max_payload`      | Maximum message payload in bytes for bundled distributed NATS                | `50331648` (48 MiB) |
 | `externalNats.url`                   | External NATS URL when `nats.enabled=false` in distributed mode              | `""`          |
 | `distributed.natsReadiness.enabled`  | Enable NATS/ingestion startup gates when the endpoint is known               | `true`        |
 | `distributed.natsReadiness.healthUrl` | Explicit JetStream health URL for external or Secret-provided NATS          | `""`          |
@@ -276,24 +276,25 @@ For shared or production environments, pin `image.tag` to an immutable image tag
 
 ### NATS Payload Limit
 
-The bundled distributed NATS server accepts messages up to 16 MiB by default.
+The bundled distributed NATS server accepts messages up to 48 MiB by default.
 Override the limit in bytes with `nats.config.merge.max_payload`, for example:
 
 ```bash
 helm upgrade observer ./charts/observer \
   --set distributed.ingestion.auth.existingSecret=observer-ingestion-auth \
-  --set nats.config.merge.max_payload=25165824
+  --set nats.config.merge.max_payload=67108864
 ```
 
 This value configures only the distributed NATS subchart. External NATS servers
-must be configured separately. The AIO image uses the same 16 MiB default from
+must be configured separately. The AIO image uses the same 48 MiB default from
 its bundled [NATS configuration](../../nats-server.conf); changing the AIO
 limit requires mounting a replacement configuration. NATS warns that payloads
 larger than 8 MiB may affect performance. JetStream stream and storage limits
-are independent. The ingestion server's separate gRPC receive limit is 16 MiB
+are independent. The ingestion server's separate gRPC receive limit is 40 MiB
 per serialized protobuf message in both deployment modes; the NATS Helm value
-does not control it. NATS counts the JSON-encoded event including its envelope,
-so encoding overhead can cause an accepted gRPC message to exceed the NATS limit.
+does not control it. Protobuf JSON base64-encodes attachment bytes, so a 30 MiB
+attachment payload can produce an event near 40 MiB; the 48 MiB NATS limit
+leaves room for event metadata and the envelope.
 
 ## Service And Exposure Contract
 

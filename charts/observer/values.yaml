@@ -286,8 +286,8 @@ nats:
   # Use external NATS by setting enabled: false and configuring externalNats
   config:
     merge:
-      # Maximum NATS message payload in bytes (16 MiB).
-      max_payload: 16777216
+      # Maximum NATS message payload in bytes (48 MiB).
+      max_payload: 50331648
     jetstream:
       enabled: true
       fileStore:
