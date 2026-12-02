@@ -101,9 +101,9 @@ func TestPostgresTextAttachmentPreview(t *testing.T) {
 
 func TestPostgresStepAttachmentDownload(t *testing.T) {
 	handler, db := setupPostgresHandler(t)
-	key := "run-1/test-1/1/step-2/hash.txt"
+	key := "run-1/test-1/1/step-2/hash.png"
 	steps := stepPayload(t, []*m.StepDocument{{ID: "step-1", Steps: []*m.StepDocument{{
-		ID: "step-2", Attachments: []map[string]interface{}{{"storage": "s3", "storage_key": key}},
+		ID: "step-2", Attachments: []map[string]interface{}{{"storage": "s3", "storage_key": key, "mime_type": "image/png"}},
 	}}}})
 	seedAttempts(t, db, m.TestAttempt{ID: "attempt-1", RunID: "run-1", TestID: "test-1", Steps: steps})
 	driver := &signedAttachmentDriver{}
@@ -113,6 +113,81 @@ func TestPostgresStepAttachmentDownload(t *testing.T) {
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/attachments/"+url.PathEscape(key), nil))
 	if rec.Code != http.StatusTemporaryRedirect || driver.storageKey != key {
 		t.Fatalf("nested step attachment lookup failed: status=%d key=%q", rec.Code, driver.storageKey)
+	}
+}
+
+func TestPostgresAttachmentDeliveryHeaders(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		storageType     string
+		mimeType        string
+		fileExt         string
+		content         string
+		wantContentType string
+		wantDisposition string
+	}{
+		{
+			name:            "inline HTML is downloaded as opaque bytes",
+			storageType:     "inline",
+			mimeType:        "text/html",
+			fileExt:         "html",
+			content:         "<script>alert(1)</script>",
+			wantContentType: "application/octet-stream",
+			wantDisposition: "attachment; filename=payload.html",
+		},
+		{
+			name:            "S3 SVG is proxied as opaque bytes",
+			storageType:     "s3",
+			mimeType:        "image/svg+xml",
+			fileExt:         "svg",
+			content:         "<svg onload=\"alert(1)\"></svg>",
+			wantContentType: "application/octet-stream",
+			wantDisposition: "attachment; filename=payload.svg",
+		},
+		{
+			name:            "inline PNG remains displayable",
+			storageType:     "inline",
+			mimeType:        "image/png",
+			fileExt:         "png",
+			content:         "png-bytes",
+			wantContentType: "image/png",
+			wantDisposition: "inline; filename=payload.png",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler, db := setupPostgresHandler(t)
+			key := "run-1/test-1/0/_test/payload." + tc.fileExt
+			seedAttempts(t, db, m.TestAttempt{
+				ID: "attempt-1", RunID: "run-1", TestID: "test-1",
+				Attachments: []map[string]interface{}{{
+					"name":    "payload." + tc.fileExt,
+					"storage": tc.storageType, "storage_key": key,
+					"mime_type": tc.mimeType, "content": tc.content,
+				}},
+			})
+			driver := &signedAttachmentDriver{content: []byte(tc.content)}
+			router := chi.NewRouter()
+			NewPostgresAttachmentHandler(handler.repo, driver, nil).RegisterRoutes(router)
+			req := httptest.NewRequest(http.MethodGet, "/api/attachments/"+url.PathEscape(key), nil)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
+			}
+			if got := rec.Header().Get("Content-Type"); got != tc.wantContentType {
+				t.Errorf("Content-Type = %q, want %q", got, tc.wantContentType)
+			}
+			if got := rec.Header().Get("Content-Disposition"); got != tc.wantDisposition {
+				t.Errorf("Content-Disposition = %q, want %q", got, tc.wantDisposition)
+			}
+			if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+				t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
+			}
+			if rec.Body.String() != tc.content {
+				t.Errorf("body = %q, want %q", rec.Body.String(), tc.content)
+			}
+		})
 	}
 }
 
@@ -137,7 +212,7 @@ func TestPostgresAttachmentDownloadStorageKey(t *testing.T) {
 			seedAttempts(t, db, m.TestAttempt{
 				ID: "attempt-1", RunID: "run-1", TestID: "test-1",
 				Attachments: []map[string]interface{}{{
-					"name": "object.txt", "storage": "s3", "storage_key": tc.storageKey,
+					"name": "object.png", "storage": "s3", "storage_key": tc.storageKey, "mime_type": "image/png",
 				}},
 			})
 			driver := &signedAttachmentDriver{}

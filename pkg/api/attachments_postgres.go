@@ -38,6 +38,7 @@ func (h *PostgresAttachmentHandler) handleAttachment(w http.ResponseWriter, r *h
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 
 	// URL.Path is already decoded; chi's wildcard can retain escaped slashes.
 	storageKey, ok := strings.CutPrefix(r.URL.Path, "/api/attachments/")
@@ -70,7 +71,7 @@ func (h *PostgresAttachmentHandler) handleAttachment(w http.ResponseWriter, r *h
 			http.Error(w, "Storage driver not configured", http.StatusInternalServerError)
 			return
 		}
-		if storageType == "s3" {
+		if storageType == "s3" && isSafeInlineImage(attachment) {
 			if signedURL, err := h.storageDriver.GetSignedURL(r.Context(), storageKey, 15*time.Minute); err == nil {
 				http.Redirect(w, r, signedURL, http.StatusTemporaryRedirect)
 				return
@@ -175,14 +176,7 @@ func handleInlineAttachment(w http.ResponseWriter, logger *slog.Logger, attachme
 		}
 	}
 
-	if mimeType, ok := attachment["mime_type"].(string); ok && mimeType != "" {
-		w.Header().Set("Content-Type", mimeType)
-	} else {
-		w.Header().Set("Content-Type", "application/octet-stream")
-	}
-	if name, ok := attachment["name"].(string); ok && name != "" {
-		w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": storage.DisplayName(name)}))
-	}
+	setAttachmentResponseHeaders(w, attachment)
 
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(contentBytes)
@@ -197,11 +191,7 @@ func handleProxyAttachment(w http.ResponseWriter, r *http.Request, storageDriver
 	}
 	defer reader.Close()
 
-	if mimeType, ok := attachment["mime_type"].(string); ok && mimeType != "" {
-		w.Header().Set("Content-Type", mimeType)
-	} else {
-		w.Header().Set("Content-Type", "application/octet-stream")
-	}
+	setAttachmentResponseHeaders(w, attachment)
 	if rawSize, ok := attachment["size"]; ok {
 		var size int64
 		switch v := rawSize.(type) {
@@ -218,12 +208,53 @@ func handleProxyAttachment(w http.ResponseWriter, r *http.Request, storageDriver
 			w.Header().Set("Content-Length", fmt.Sprintf("%d", size))
 		}
 	}
-	if name, ok := attachment["name"].(string); ok && name != "" {
-		w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": storage.DisplayName(name)}))
-	}
-
 	w.WriteHeader(http.StatusOK)
 	if _, err := io.Copy(w, reader); err != nil {
 		logger.Error("failed to stream attachment", "storage_key", storageKey, "error", err)
+	}
+}
+
+func setAttachmentResponseHeaders(w http.ResponseWriter, attachment map[string]interface{}) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+
+	mimeType, _ := attachment["mime_type"].(string)
+	mediaType, _, err := mime.ParseMediaType(mimeType)
+	if err != nil || mediaType == "" {
+		mediaType = "application/octet-stream"
+	}
+
+	disposition := "attachment"
+	if isSafeInlineImage(attachment) {
+		disposition = "inline"
+	} else {
+		mediaType = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", mediaType)
+
+	name, _ := attachment["name"].(string)
+	if name == "" {
+		w.Header().Set("Content-Disposition", disposition)
+		return
+	}
+	contentDisposition := mime.FormatMediaType(disposition, map[string]string{
+		"filename": storage.DisplayName(name),
+	})
+	if contentDisposition == "" {
+		contentDisposition = disposition
+	}
+	w.Header().Set("Content-Disposition", contentDisposition)
+}
+
+func isSafeInlineImage(attachment map[string]interface{}) bool {
+	mimeType, _ := attachment["mime_type"].(string)
+	mediaType, _, err := mime.ParseMediaType(mimeType)
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(mediaType) {
+	case "image/avif", "image/bmp", "image/gif", "image/jpeg", "image/png", "image/webp":
+		return true
+	default:
+		return false
 	}
 }
