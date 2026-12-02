@@ -202,10 +202,10 @@ func TestPostgresAttachmentDownloadStorageKey(t *testing.T) {
 		storageKey string
 		path       string
 	}{
-		{"encoded slash", "attachments/object.txt", "attachments%2Fobject.txt"},
-		{"literal slash", "attachments/object.txt", "attachments/object.txt"},
-		{"special characters", "attachments/a+b %.txt", url.PathEscape("attachments/a+b %.txt")},
-		{"literal percent escape", "attachments/literal%2F.txt", url.PathEscape("attachments/literal%2F.txt")},
+		{"encoded slash", "run-1/test-1/0/_test/object.txt", "run-1%2Ftest-1%2F0%2F_test%2Fobject.txt"},
+		{"literal slash", "run-1/test-1/0/_test/object.txt", "run-1/test-1/0/_test/object.txt"},
+		{"special characters", "run-1/test-1/0/_test/a+b %.txt", url.PathEscape("run-1/test-1/0/_test/a+b %.txt")},
+		{"literal percent escape", "run-1/test-1/0/_test/literal%2F.txt", url.PathEscape("run-1/test-1/0/_test/literal%2F.txt")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			handler, db := setupPostgresHandler(t)

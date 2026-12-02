@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 
 	m "github.com/stanterprise/observer/internal/models"
@@ -32,6 +33,11 @@ func (r *PostgresRepository) FindAttachmentByStorageKey(ctx context.Context, sto
 		if attachment != nil || err != nil {
 			return attachment, err
 		}
+		return nil, nil
+	}
+
+	if !isLegacyAttachmentStorageKey(storageKey) {
+		return nil, nil
 	}
 
 	// Legacy keys carry no scope, so narrow candidates in SQL; loading every attempt
@@ -71,6 +77,12 @@ func scopedAttachmentOwner(storageKey string) (string, string, bool) {
 		return "", "", false
 	}
 	return runID, testID, true
+}
+
+var legacyAttachmentStorageKeyPattern = regexp.MustCompile(`^attachments/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?:\.[A-Za-z0-9][A-Za-z0-9._+-]*)?$`)
+
+func isLegacyAttachmentStorageKey(storageKey string) bool {
+	return legacyAttachmentStorageKeyPattern.MatchString(storageKey)
 }
 
 func findAttachmentInAttempts(attempts []m.TestAttempt, storageKey string) (map[string]interface{}, error) {

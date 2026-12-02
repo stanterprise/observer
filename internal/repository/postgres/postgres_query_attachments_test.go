@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	m "github.com/stanterprise/observer/internal/models"
+	"gorm.io/gorm"
 )
 
 func TestFindAttachmentByStorageKeyFiltersCandidates(t *testing.T) {
@@ -28,7 +29,7 @@ func TestFindAttachmentByStorageKeyFiltersCandidates(t *testing.T) {
 		},
 		{
 			ID: "a-legacy", RunID: "run-2", TestID: "test-3",
-			Attachments: []map[string]interface{}{{"storage_key": "attachments/legacy_1.txt", "storage": "inline"}},
+			Attachments: []map[string]interface{}{{"storage_key": "attachments/550e8400-e29b-41d4-a716-446655440000.txt", "storage": "inline"}},
 		},
 	}
 	for i := range attempts {
@@ -47,7 +48,7 @@ func TestFindAttachmentByStorageKeyFiltersCandidates(t *testing.T) {
 		t.Fatalf("failure lookup = %v, %v", got, err)
 	}
 
-	got, err = repo.FindAttachmentByStorageKey(ctx, "attachments/legacy_1.txt")
+	got, err = repo.FindAttachmentByStorageKey(ctx, "attachments/550e8400-e29b-41d4-a716-446655440000.txt")
 	if err != nil || got == nil || got["storage"] != "inline" {
 		t.Fatalf("legacy lookup = %v, %v", got, err)
 	}
@@ -55,6 +56,39 @@ func TestFindAttachmentByStorageKeyFiltersCandidates(t *testing.T) {
 	got, err = repo.FindAttachmentByStorageKey(ctx, "run-1/test-%/0/_test/missing.png")
 	if err != nil || got != nil {
 		t.Fatalf("missing lookup = %v, %v", got, err)
+	}
+}
+
+func TestFindAttachmentByStorageKeySkipsFallbackForScopedMiss(t *testing.T) {
+	repo := newSQLitePostgresRepository(t)
+	ctx := context.Background()
+
+	var attemptQueries int
+	if err := repo.db.Callback().Query().After("gorm:query").Register(
+		"test:count_attachment_lookup_queries",
+		func(db *gorm.DB) {
+			if db.Statement.Table == "test_attempts" {
+				attemptQueries++
+			}
+		},
+	); err != nil {
+		t.Fatalf("register query callback: %v", err)
+	}
+
+	got, err := repo.FindAttachmentByStorageKey(ctx, "run-1/test-1/0/_test/missing.png")
+	if err != nil || got != nil {
+		t.Fatalf("scoped miss = %v, %v", got, err)
+	}
+	if attemptQueries != 1 {
+		t.Fatalf("attempt queries after scoped miss = %d, want 1 scoped query", attemptQueries)
+	}
+
+	got, err = repo.FindAttachmentByStorageKey(ctx, "attachments/not-a-uuid.txt")
+	if err != nil || got != nil {
+		t.Fatalf("invalid legacy key = %v, %v", got, err)
+	}
+	if attemptQueries != 1 {
+		t.Fatalf("attempt queries after invalid legacy key = %d, want no additional query", attemptQueries)
 	}
 }
 
