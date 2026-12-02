@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -10,8 +11,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 // LocalDriver implements storage.Driver for local filesystem storage
@@ -53,34 +52,34 @@ func NewLocalDriver(cfg Config, logger *slog.Logger) (*LocalDriver, error) {
 }
 
 // Upload stores an attachment to the local filesystem
-func (d *LocalDriver) Upload(ctx context.Context, name, mimeType string, content io.Reader) (*AttachmentMetadata, error) {
+func (d *LocalDriver) Upload(ctx context.Context, scope AttachmentScope, name, mimeType string, content io.Reader) (*AttachmentMetadata, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	// Generate unique ID
-	id := uuid.New().String()
-
-	// Extract file extension from name
-	ext := filepath.Ext(name)
-	if ext == "" {
-		ext = inferExtensionFromMimeType(mimeType)
+	contentBytes, err := io.ReadAll(content)
+	if err != nil {
+		return nil, fmt.Errorf("read local upload content: %w", err)
 	}
-
-	// Storage key format: {id}{ext}
-	storageKey := id + ext
+	storageKey, id, err := attachmentStorageKey(scope, contentBytes, mimeType)
+	if err != nil {
+		return nil, err
+	}
 
 	// Full file path
 	filePath := filepath.Join(d.basePath, storageKey)
+	if err := os.MkdirAll(filepath.Dir(filePath), 0755); err != nil {
+		return nil, fmt.Errorf("create attachment directory: %w", err)
+	}
 
 	// Create temporary file for atomic write
-	tmpPath := filePath + ".tmp"
-	tmpFile, err := os.Create(tmpPath)
+	tmpFile, err := os.CreateTemp(filepath.Dir(filePath), ".attachment-*")
 	if err != nil {
 		return nil, fmt.Errorf("create temp file: %w", err)
 	}
+	tmpPath := tmpFile.Name()
 
 	// Copy content to temp file
-	size, err := io.Copy(tmpFile, content)
+	size, err := io.Copy(tmpFile, bytes.NewReader(contentBytes))
 	if err != nil {
 		tmpFile.Close()
 		os.Remove(tmpPath)
@@ -103,13 +102,12 @@ func (d *LocalDriver) Upload(ctx context.Context, name, mimeType string, content
 
 	d.logger.Info("attachment uploaded",
 		"id", id,
-		"name", name,
 		"size", size,
 		"storage_key", storageKey)
 
 	return &AttachmentMetadata{
 		ID:         id,
-		Name:       name,
+		Name:       DisplayName(name),
 		MimeType:   mimeType,
 		Size:       size,
 		StorageKey: storageKey,
@@ -152,7 +150,7 @@ func (d *LocalDriver) GetMetadata(ctx context.Context, storageKey string) (*Atta
 	}
 
 	// Extract ID from storage key (filename without extension)
-	id := strings.TrimSuffix(storageKey, filepath.Ext(storageKey))
+	id := strings.TrimSuffix(filepath.Base(storageKey), filepath.Ext(storageKey))
 	storageURI := fmt.Sprintf("%s/%s", d.baseURL, storageKey)
 
 	return &AttachmentMetadata{
@@ -213,6 +211,10 @@ func inferExtensionFromMimeType(mimeType string) string {
 		return ".webp"
 	case "text/plain":
 		return ".txt"
+	case "text/csv":
+		return ".csv"
+	case "text/xml", "application/xml":
+		return ".xml"
 	case "text/html":
 		return ".html"
 	case "application/json":

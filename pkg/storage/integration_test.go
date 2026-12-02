@@ -41,7 +41,7 @@ func TestStorageIntegration(t *testing.T) {
 		// 1. Upload a small attachment (should be inline in production)
 		smallContent := []byte("This is a small attachment")
 		smallReader := bytes.NewReader(smallContent)
-		smallMeta, err := driver.Upload(ctx, "small.txt", "text/plain", smallReader)
+		smallMeta, err := driver.Upload(ctx, storage.AttachmentScope{RunID: "run-1", TestID: "test-1"}, "small.txt", "text/plain", smallReader)
 		if err != nil {
 			t.Fatalf("failed to upload small attachment: %v", err)
 		}
@@ -55,7 +55,7 @@ func TestStorageIntegration(t *testing.T) {
 			largeContent[i] = byte(i % 256)
 		}
 		largeReader := bytes.NewReader(largeContent)
-		largeMeta, err := driver.Upload(ctx, "screenshot.png", "image/png", largeReader)
+		largeMeta, err := driver.Upload(ctx, storage.AttachmentScope{RunID: "run-1", TestID: "test-1"}, "screenshot.png", "image/png", largeReader)
 		if err != nil {
 			t.Fatalf("failed to upload large attachment: %v", err)
 		}

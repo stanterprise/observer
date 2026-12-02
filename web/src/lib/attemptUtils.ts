@@ -85,13 +85,16 @@ export function getTestErrors(test: Test): any[] {
  * @returns Attachments from current attempt or legacy field
  */
 export function getTestAttachments(test: Test): Record<string, any>[] {
-  if (test.attempts && test.retryIndex !== undefined) {
-    const currentAttempt = test.attempts[test.retryIndex];
-    if (currentAttempt?.attachments) {
-      return currentAttempt.attachments;
+  const currentAttempt = getCurrentAttempt(test);
+  const attachments = [...(currentAttempt?.attachments || test.attachments || [])];
+  const collectSteps = (steps: Step[]) => {
+    for (const step of steps) {
+      attachments.push(...(step.attachments || []));
+      collectSteps(step.steps || []);
     }
-  }
-  return test.attachments || [];
+  };
+  collectSteps(currentAttempt?.steps || test.steps || []);
+  return attachments;
 }
 
 /**

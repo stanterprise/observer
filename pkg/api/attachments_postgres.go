@@ -2,10 +2,13 @@ package api
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -36,8 +39,9 @@ func (h *PostgresAttachmentHandler) handleAttachment(w http.ResponseWriter, r *h
 		return
 	}
 
-	storageKey := routeParamOrPath(r, "*", "/api/attachments/", "")
-	if storageKey == "" {
+	// URL.Path is already decoded; chi's wildcard can retain escaped slashes.
+	storageKey, ok := strings.CutPrefix(r.URL.Path, "/api/attachments/")
+	if !ok || storageKey == "" {
 		http.Error(w, "Storage key is required", http.StatusBadRequest)
 		return
 	}
@@ -50,6 +54,10 @@ func (h *PostgresAttachmentHandler) handleAttachment(w http.ResponseWriter, r *h
 	}
 	if attachment == nil {
 		http.Error(w, "Attachment not found", http.StatusNotFound)
+		return
+	}
+	if preview := r.URL.Query().Get("preview"); preview != "" {
+		h.handleTextPreview(w, r, storageKey, attachment, preview)
 		return
 	}
 
@@ -80,6 +88,76 @@ func (h *PostgresAttachmentHandler) handleAttachment(w http.ResponseWriter, r *h
 	}
 }
 
+func (h *PostgresAttachmentHandler) handleTextPreview(w http.ResponseWriter, r *http.Request, storageKey string, attachment map[string]interface{}, mode string) {
+	if mode != "1" && mode != "full" {
+		http.Error(w, "Invalid preview mode", http.StatusBadRequest)
+		return
+	}
+	mimeType, _ := attachment["mime_type"].(string)
+	mediaType, _, err := mime.ParseMediaType(mimeType)
+	if err != nil || !(strings.HasPrefix(mediaType, "text/") || mediaType == "application/json" || mediaType == "application/xml" || strings.HasSuffix(mediaType, "+json") || strings.HasSuffix(mediaType, "+xml")) {
+		http.Error(w, "Text preview is not supported for this attachment", http.StatusUnsupportedMediaType)
+		return
+	}
+
+	var reader io.ReadCloser
+	switch attachment["storage"] {
+	case "inline":
+		content, _ := attachment["content"].(string)
+		if attachment["content_encoding"] == "base64" {
+			decoded, err := base64.StdEncoding.DecodeString(content)
+			if err != nil {
+				h.logger.Error("failed to decode text attachment", "storage_key", storageKey, "error", err)
+				http.Error(w, "Failed to retrieve attachment", http.StatusInternalServerError)
+				return
+			}
+			content = string(decoded)
+		}
+		reader = io.NopCloser(strings.NewReader(content))
+	case "local", "s3":
+		if h.storageDriver == nil {
+			http.Error(w, "Storage driver not configured", http.StatusInternalServerError)
+			return
+		}
+		reader, err = h.storageDriver.Download(r.Context(), storageKey)
+		if err != nil {
+			h.logger.Error("failed to download text attachment", "storage_key", storageKey, "error", err)
+			http.Error(w, "Failed to retrieve attachment", http.StatusBadGateway)
+			return
+		}
+	default:
+		http.Error(w, "Text preview is not supported for this storage type", http.StatusUnsupportedMediaType)
+		return
+	}
+	defer reader.Close()
+
+	limit := 4096
+	if mode == "full" {
+		limit = 16 * 1024 * 1024
+	}
+	content, err := io.ReadAll(io.LimitReader(reader, int64(limit+1)))
+	if err != nil {
+		h.logger.Error("failed to read text attachment", "storage_key", storageKey, "error", err)
+		http.Error(w, "Failed to retrieve attachment", http.StatusBadGateway)
+		return
+	}
+	truncated := len(content) > limit
+	if mode == "full" && truncated {
+		http.Error(w, "Attachment exceeds the 16 MiB text viewing limit; use Open to download it", http.StatusRequestEntityTooLarge)
+		return
+	}
+	if truncated {
+		content = content[:limit]
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(struct {
+		Text      string `json:"text"`
+		Truncated bool   `json:"truncated"`
+	}{Text: string(content), Truncated: truncated}); err != nil {
+		h.logger.Error("failed to write text preview", "storage_key", storageKey, "error", err)
+	}
+}
+
 func handleInlineAttachment(w http.ResponseWriter, logger *slog.Logger, attachment map[string]interface{}) {
 	content, ok := attachment["content"].(string)
 	if !ok || content == "" {
@@ -103,7 +181,7 @@ func handleInlineAttachment(w http.ResponseWriter, logger *slog.Logger, attachme
 		w.Header().Set("Content-Type", "application/octet-stream")
 	}
 	if name, ok := attachment["name"].(string); ok && name != "" {
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="%s"`, name))
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": storage.DisplayName(name)}))
 	}
 
 	w.WriteHeader(http.StatusOK)
@@ -141,7 +219,7 @@ func handleProxyAttachment(w http.ResponseWriter, r *http.Request, storageDriver
 		}
 	}
 	if name, ok := attachment["name"].(string); ok && name != "" {
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="%s"`, name))
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": storage.DisplayName(name)}))
 	}
 
 	w.WriteHeader(http.StatusOK)

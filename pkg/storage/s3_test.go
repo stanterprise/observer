@@ -78,7 +78,7 @@ func TestS3Driver_Integration(t *testing.T) {
 		testContent := []byte("test content for S3")
 		reader := bytes.NewReader(testContent)
 
-		metadata, err := driver.Upload(ctx, "test.txt", "text/plain", reader)
+		metadata, err := driver.Upload(ctx, AttachmentScope{RunID: "run-1", TestID: "test-1"}, "test.txt", "text/plain", reader)
 		if err != nil {
 			t.Fatalf("Upload() error = %v", err)
 		}
@@ -92,8 +92,8 @@ func TestS3Driver_Integration(t *testing.T) {
 		if metadata.StorageKey == "" {
 			t.Error("StorageKey is empty")
 		}
-		if !strings.HasPrefix(metadata.StorageKey, "attachments/") {
-			t.Errorf("StorageKey should start with 'attachments/', got %v", metadata.StorageKey)
+		if !strings.HasPrefix(metadata.StorageKey, "run-1/test-1/0/_test/") {
+			t.Errorf("StorageKey has incorrect scope, got %v", metadata.StorageKey)
 		}
 
 		// Test Download

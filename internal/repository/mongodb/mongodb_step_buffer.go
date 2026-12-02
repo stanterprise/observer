@@ -151,7 +151,7 @@ func (r *MongoRepository) UpsertStepBegin(ctx context.Context, runID, executionI
 	return nil
 }
 
-func (r *MongoRepository) UpsertStepEnd(ctx context.Context, runID, executionID string, stepID string, testID string, retryIndex int32, status string, metadata map[string]interface{}, errorMsg string, errors []string, duration *int64) error {
+func (r *MongoRepository) UpsertStepEnd(ctx context.Context, runID, executionID string, stepID string, testID string, retryIndex int32, status string, metadata map[string]interface{}, errorMsg string, errors []string, duration *int64, attachments []map[string]interface{}) error {
 	if err := repository.ValidateRunID(runID); err != nil {
 		return err
 	}
@@ -196,6 +196,9 @@ func (r *MongoRepository) UpsertStepEnd(ctx context.Context, runID, executionID 
 	}
 	if duration != nil {
 		step.Duration = duration
+	}
+	if len(attachments) > 0 {
+		step.Attachments = attachments
 	}
 
 	buffer.Status = activeStepBufferStatusActive
@@ -388,6 +391,9 @@ func mergeStepDocument(target, source *m.StepDocument) {
 	}
 	if len(source.Tags) > 0 {
 		target.Tags = append([]string(nil), source.Tags...)
+	}
+	if len(source.Attachments) > 0 {
+		target.Attachments = source.Attachments
 	}
 	if source.WorkerIndex != "" {
 		target.WorkerIndex = source.WorkerIndex

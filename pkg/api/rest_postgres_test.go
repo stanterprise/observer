@@ -3,18 +3,162 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	m "github.com/stanterprise/observer/internal/models"
 	pgRepo "github.com/stanterprise/observer/internal/repository/postgres"
+	"github.com/stanterprise/observer/pkg/storage"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
+
+type signedAttachmentDriver struct {
+	storage.Driver
+	storageKey    string
+	content       []byte
+	downloadError error
+}
+
+func (d *signedAttachmentDriver) Download(_ context.Context, storageKey string) (io.ReadCloser, error) {
+	d.storageKey = storageKey
+	if d.downloadError != nil {
+		return nil, d.downloadError
+	}
+	return io.NopCloser(bytes.NewReader(d.content)), nil
+}
+
+func TestPostgresTextAttachmentPreview(t *testing.T) {
+	content := strings.Repeat("Observer <script>alert('text only')</script>\n", 4000)
+	for _, tc := range []struct {
+		name          string
+		storage       string
+		mimeType      string
+		mode          string
+		content       string
+		wantStatus    int
+		wantLength    int
+		truncated     bool
+		downloadError error
+	}{
+		{"s3 snippet", "s3", "text/plain", "1", content, 200, 4096, true, nil},
+		{"s3 full", "s3", "text/plain", "full", content, 200, len(content), false, nil},
+		{"inline snippet", "inline", "application/json", "1", content, 200, 4096, true, nil},
+		{"inline full", "inline", "text/plain", "full", content, 200, len(content), false, nil},
+		{"image refused", "s3", "image/png", "1", content, 415, 0, false, nil},
+		{"invalid mode", "s3", "text/plain", "invalid", content, 400, 0, false, nil},
+		{"download failure", "s3", "text/plain", "1", content, 502, 0, false, errors.New("storage unavailable")},
+		{"oversized full", "s3", "text/plain", "full", strings.Repeat("x", 16*1024*1024+1), 413, 0, false, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler, db := setupPostgresHandler(t)
+			key := "run-1/test-1/0/_test/hash.txt"
+			seedAttempts(t, db, m.TestAttempt{
+				ID: "attempt-1", RunID: "run-1", TestID: "test-1",
+				Attachments: []map[string]interface{}{{
+					"name": "file.txt", "storage": tc.storage, "storage_key": key,
+					"mime_type": tc.mimeType, "content_encoding": "base64",
+					"content": base64.StdEncoding.EncodeToString([]byte(tc.content)),
+				}},
+			})
+			driver := &signedAttachmentDriver{content: []byte(tc.content), downloadError: tc.downloadError}
+			router := chi.NewRouter()
+			NewPostgresAttachmentHandler(handler.repo, driver, nil).RegisterRoutes(router)
+			req := httptest.NewRequest(http.MethodGet, "/api/attachments/"+url.PathEscape(key)+"?preview="+tc.mode, nil)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d; body = %s", rec.Code, tc.wantStatus, rec.Body.String())
+			}
+			if rec.Code == http.StatusOK {
+				var response struct {
+					Text      string `json:"text"`
+					Truncated bool   `json:"truncated"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+					t.Fatal(err)
+				}
+				if response.Text != tc.content[:tc.wantLength] || response.Truncated != tc.truncated {
+					t.Fatalf("incorrect preview: %d bytes, truncated=%v", len(response.Text), response.Truncated)
+				}
+				if rec.Header().Get("Content-Type") != "application/json" || rec.Header().Get("Location") != "" {
+					t.Fatal("preview was not served as same-origin JSON")
+				}
+			}
+		})
+	}
+}
+
+func TestPostgresStepAttachmentDownload(t *testing.T) {
+	handler, db := setupPostgresHandler(t)
+	key := "run-1/test-1/1/step-2/hash.txt"
+	steps := stepPayload(t, []*m.StepDocument{{ID: "step-1", Steps: []*m.StepDocument{{
+		ID: "step-2", Attachments: []map[string]interface{}{{"storage": "s3", "storage_key": key}},
+	}}}})
+	seedAttempts(t, db, m.TestAttempt{ID: "attempt-1", RunID: "run-1", TestID: "test-1", Steps: steps})
+	driver := &signedAttachmentDriver{}
+	router := chi.NewRouter()
+	NewPostgresAttachmentHandler(handler.repo, driver, nil).RegisterRoutes(router)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/attachments/"+url.PathEscape(key), nil))
+	if rec.Code != http.StatusTemporaryRedirect || driver.storageKey != key {
+		t.Fatalf("nested step attachment lookup failed: status=%d key=%q", rec.Code, driver.storageKey)
+	}
+}
+
+func (d *signedAttachmentDriver) GetSignedURL(_ context.Context, storageKey string, _ time.Duration) (string, error) {
+	d.storageKey = storageKey
+	return "https://storage.example/download", nil
+}
+
+func TestPostgresAttachmentDownloadStorageKey(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		storageKey string
+		path       string
+	}{
+		{"encoded slash", "attachments/object.txt", "attachments%2Fobject.txt"},
+		{"literal slash", "attachments/object.txt", "attachments/object.txt"},
+		{"special characters", "attachments/a+b %.txt", url.PathEscape("attachments/a+b %.txt")},
+		{"literal percent escape", "attachments/literal%2F.txt", url.PathEscape("attachments/literal%2F.txt")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler, db := setupPostgresHandler(t)
+			seedAttempts(t, db, m.TestAttempt{
+				ID: "attempt-1", RunID: "run-1", TestID: "test-1",
+				Attachments: []map[string]interface{}{{
+					"name": "object.txt", "storage": "s3", "storage_key": tc.storageKey,
+				}},
+			})
+			driver := &signedAttachmentDriver{}
+			router := chi.NewRouter()
+			NewPostgresAttachmentHandler(handler.repo, driver, nil).RegisterRoutes(router)
+			req := httptest.NewRequest(http.MethodGet, "/api/attachments/"+tc.path, nil)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusTemporaryRedirect {
+				t.Fatalf("status = %d, want 307; body = %s", rec.Code, rec.Body.String())
+			}
+			if driver.storageKey != tc.storageKey {
+				t.Fatalf("signed key = %q, want %q", driver.storageKey, tc.storageKey)
+			}
+			if got := rec.Header().Get("Location"); got != "https://storage.example/download" {
+				t.Fatalf("redirect = %q, want signed URL", got)
+			}
+		})
+	}
+}
 
 func TestPostgresHandleMarkers(t *testing.T) {
 	handler, db := setupPostgresHandler(t)

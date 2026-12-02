@@ -9,6 +9,7 @@ import (
 	"time"
 
 	m "github.com/stanterprise/observer/internal/models"
+	"github.com/stanterprise/observer/pkg/storage"
 	"github.com/stanterprise/proto-go/testsystem/v1/common"
 	"github.com/stanterprise/proto-go/testsystem/v1/events"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -68,6 +69,16 @@ func (c *NATSConsumer) handleStepBegin(ctx context.Context, data json.RawMessage
 		Error:       req.Step.Error,
 		Errors:      req.Step.Errors,
 	}
+	for _, att := range req.Step.Attachments {
+		attachment, err := c.processAttachment(ctx, att, storage.AttachmentScope{
+			RunID: req.Step.RunId, TestID: extractTestID(req.Step.TestCaseId, req.Step.RunId),
+			AttemptIndex: req.Step.RetryIndex, StepID: req.Step.Id,
+		})
+		if err != nil {
+			return fmt.Errorf("process step begin attachment: %w", err)
+		}
+		step.Attachments = append(step.Attachments, attachment)
+	}
 
 	if req.Step.Duration != nil {
 		nanos := req.Step.Duration.AsDuration().Nanoseconds()
@@ -122,7 +133,15 @@ func (c *NATSConsumer) handleStepEnd(ctx context.Context, data json.RawMessage) 
 	}
 
 	// Extract step attachments from metadata if present
-	stepAttachments := c.extractStepAttachments(ctx, req.Step.Metadata)
+	scope := storage.AttachmentScope{RunID: runID, TestID: testID, AttemptIndex: retryIndex, StepID: req.Step.Id}
+	stepAttachments := c.extractStepAttachments(ctx, req.Step.Metadata, scope)
+	for _, att := range req.Step.Attachments {
+		attachment, err := c.processAttachment(ctx, att, scope)
+		if err != nil {
+			return fmt.Errorf("process step end attachment: %w", err)
+		}
+		stepAttachments = append(stepAttachments, attachment)
+	}
 
 	errorMsg := req.Step.Error
 	errors := req.Step.Errors
@@ -134,13 +153,9 @@ func (c *NATSConsumer) handleStepEnd(ctx context.Context, data json.RawMessage) 
 	}
 
 	if c.bufferRepo != nil {
-		if err := c.bufferRepo.UpsertStepEnd(ctx, runID, executionID, req.Step.Id, testID, retryIndex, statusToString(req.Step.Status), metadata, errorMsg, errors, duration); err != nil {
+		if err := c.bufferRepo.UpsertStepEnd(ctx, runID, executionID, req.Step.Id, testID, retryIndex, statusToString(req.Step.Status), metadata, errorMsg, errors, duration, stepAttachments); err != nil {
 			return err
 		}
-	}
-
-	if len(stepAttachments) > 0 {
-		// TODO: Implement Postgres AppendTestAttachments if needed, or remove if not required.
 	}
 
 	return nil
@@ -155,7 +170,7 @@ type stepAttachmentPayload struct {
 	URI         string `json:"uri"`
 }
 
-func (c *NATSConsumer) extractStepAttachments(ctx context.Context, metadata map[string]string) []map[string]interface{} {
+func (c *NATSConsumer) extractStepAttachments(ctx context.Context, metadata map[string]string, scope storage.AttachmentScope) []map[string]interface{} {
 	keys := []string{"attachments", "attachments_json", "step.attachments", "pw:attachments"}
 	var raw string
 	for _, key := range keys {
@@ -192,8 +207,10 @@ func (c *NATSConsumer) extractStepAttachments(ctx context.Context, metadata map[
 				MimeType: mimeType,
 				Payload:  &common.Attachment_Uri{Uri: payload.URI},
 			}
-			if attMap, err := c.processAttachment(ctx, att); err == nil {
+			if attMap, err := c.processAttachment(ctx, att, scope); err == nil {
 				attachments = append(attachments, attMap)
+			} else {
+				c.logger.Warn("failed to process step attachment", "error", err)
 			}
 			continue
 		}
@@ -220,7 +237,7 @@ func (c *NATSConsumer) extractStepAttachments(ctx context.Context, metadata map[
 			MimeType: mimeType,
 			Payload:  &common.Attachment_Content{Content: content},
 		}
-		attMap, err := c.processAttachment(ctx, att)
+		attMap, err := c.processAttachment(ctx, att, scope)
 		if err != nil {
 			c.logger.Warn("failed to process step attachment", "error", err)
 			continue

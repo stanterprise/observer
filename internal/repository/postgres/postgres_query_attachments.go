@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	m "github.com/stanterprise/observer/internal/models"
@@ -24,6 +25,15 @@ func (r *PostgresRepository) FindAttachmentByStorageKey(ctx context.Context, sto
 		if attachment := findAttachmentInMaps(attempt.Attachments, storageKey); attachment != nil {
 			return attachment, nil
 		}
+		if attempt.Steps != nil {
+			var steps []*m.StepDocument
+			if err := json.Unmarshal(*attempt.Steps, &steps); err != nil {
+				return nil, fmt.Errorf("decode steps for attachment lookup: %w", err)
+			}
+			if attachment := findAttachmentInSteps(steps, storageKey); attachment != nil {
+				return attachment, nil
+			}
+		}
 		for _, failure := range attempt.Failures {
 			if attachment := findAttachmentInMaps(failure.Attachments, storageKey); attachment != nil {
 				return attachment, nil
@@ -37,4 +47,19 @@ func (r *PostgresRepository) FindAttachmentByStorageKey(ctx context.Context, sto
 	}
 
 	return nil, nil
+}
+
+func findAttachmentInSteps(steps []*m.StepDocument, storageKey string) map[string]interface{} {
+	for _, step := range steps {
+		if step == nil {
+			continue
+		}
+		if attachment := findAttachmentInMaps(step.Attachments, storageKey); attachment != nil {
+			return attachment
+		}
+		if attachment := findAttachmentInSteps(step.Steps, storageKey); attachment != nil {
+			return attachment
+		}
+	}
+	return nil
 }
