@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/stanterprise/observer/internal/markers"
@@ -44,6 +45,16 @@ func (r *PostgresRepository) HandleRunStart(ctx context.Context, req *events.Rep
 	testRun.Markers = parsed
 	testRun.Metadata = publicRunMetadata(testRun.Metadata)
 
+	// Tests are written in primary-key order, the lock order shared with the one-statement upserts
+	// (see postgres_merge.go): concurrent run.start redeliveries lock the same rows in the same
+	// order, so they cannot deadlock each other.
+	sort.SliceStable(testCases, func(i, j int) bool {
+		if testCases[i] == nil || testCases[j] == nil {
+			return testCases[i] == nil && testCases[j] != nil
+		}
+		return testCases[i].ID < testCases[j].ID
+	})
+
 	now := time.Now()
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := upsertRunStart(tx, testRun, now); err != nil {
@@ -52,38 +63,50 @@ func (r *PostgresRepository) HandleRunStart(ctx context.Context, req *events.Rep
 		if err := upsertRunExecutionStart(tx, runExecution, now); err != nil {
 			return err
 		}
-		for _, suite := range testSuites {
-			if suite == nil {
-				continue
-			}
-			if err := upsertRunStartSuite(tx, suite, now); err != nil {
+		if isPostgres(tx) {
+			// Chunked multi-row upserts: the statement count follows the number of chunks, not the
+			// number of planned tests (see postgres_run_begin_bulk.go).
+			if err := upsertRunStartPlan(tx, testSuites, testCases, now); err != nil {
 				return err
 			}
-		}
-		for _, test := range testCases {
-			if test == nil {
-				continue
-			}
-			if err := upsertRelationalTest(tx, test, now); err != nil {
-				return err
-			}
-		}
-		if err := ensureRunStats(tx, testRun, now); err != nil {
+		} else if err := upsertRunStartPlanPerRow(tx, testSuites, testCases, now); err != nil {
 			return err
 		}
-		if _, err := r.collectRunStats(ctx, tx, testRun.ID); err != nil {
+		// Same locking discipline as RecomputeRunStats: the run's advisory lock is taken before the
+		// tests rows are read, so a concurrent recompute can never overwrite these numbers with a
+		// staler snapshot.
+		if err := r.recomputeRunStatsInTx(ctx, tx, testRun.ID, now); err != nil {
 			return err
 		}
-		if err := refreshLogicalRunAggregate(tx, testRun.ID, now); err != nil {
-			return err
-		}
-		return nil
+		return refreshLogicalRunAggregate(tx, testRun.ID, now)
 	})
 	if err != nil {
 		return err
 	}
 
-	r.logger.Info("run start persisted", "run_id", testRun.ID, "execution_id", runExecution.ID)
+	r.logger.Debug("run start persisted", "run_id", testRun.ID, "execution_id", runExecution.ID)
+	return nil
+}
+
+// upsertRunStartPlanPerRow is the portable per-row path (SQLite in unit tests): the multi-row
+// upserts need PostgreSQL. Tests are already sorted by primary key by the caller.
+func upsertRunStartPlanPerRow(tx *gorm.DB, suites []*m.Suite, tests []*m.Test, now time.Time) error {
+	for _, suite := range suites {
+		if suite == nil {
+			continue
+		}
+		if err := upsertRunStartSuite(tx, suite, now); err != nil {
+			return err
+		}
+	}
+	for _, test := range tests {
+		if test == nil {
+			continue
+		}
+		if err := upsertRelationalTest(tx, test, now); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -108,9 +131,18 @@ func upsertRunStart(tx *gorm.DB, run *m.TestRun, now time.Time) error {
 		return nil
 	}
 	var existing m.TestRun
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", run.ID).First(&existing).Error; err != nil {
+	// FOR NO KEY UPDATE serialises the run-level writers of this run but, unlike FOR UPDATE, does not
+	// conflict with the KEY SHARE locks that foreign keys take on the run row while suites, tests and
+	// attempts are inserted concurrently.
+	if err := tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).Where("id = ?", run.ID).First(&existing).Error; err != nil {
 		return fmt.Errorf("load existing run start %s: %w", run.ID, err)
 	}
+
+	// A run row that still has the placeholder status was created by an event that arrived before
+	// run.start (see runPlaceholderStatus): this run.start is the run's first real creation, so its
+	// markers are initialised now. insertRunMarker is idempotent, a redelivered run.start adds nothing.
+	initMarkers := existing.Status == runPlaceholderStatus
+	incomingMarkers := run.Markers
 
 	merged := mergeRuns(existing, *run)
 	if merged.Status == "" {
@@ -119,6 +151,13 @@ func upsertRunStart(tx *gorm.DB, run *m.TestRun, now time.Time) error {
 	merged.UpdatedAt = now
 	if err := tx.Save(&merged).Error; err != nil {
 		return fmt.Errorf("update run start %s: %w", run.ID, err)
+	}
+	if initMarkers {
+		for _, marker := range incomingMarkers {
+			if _, err := insertRunMarker(tx, run.ID, marker); err != nil {
+				return err
+			}
+		}
 	}
 	*run = merged
 	return nil
@@ -154,12 +193,18 @@ func ensureRunStats(tx *gorm.DB, run *m.TestRun, now time.Time) error {
 	}
 
 	shouldSave := false
-	if stats.Name == "" {
+	switch {
+	case stats.Name == "":
 		if run.Name != "" {
 			stats.Name = run.Name
 		} else {
 			stats.Name = run.ID
 		}
+		shouldSave = true
+	case stats.Name == run.ID && run.Name != "" && run.Name != run.ID:
+		// The stats row was created while the run was still a placeholder (a test event arrived
+		// before run.start) and therefore carries the defaulted name; take the real name over.
+		stats.Name = run.Name
 		shouldSave = true
 	}
 	if stats.CreatedAt.IsZero() {
@@ -186,9 +231,9 @@ func mergeRuns(existing, incoming m.TestRun) m.TestRun {
 	if incoming.Name != "" {
 		merged.Name = incoming.Name
 	}
-	if incoming.Status != "" {
-		merged.Status = incoming.Status
-	}
+	// Forward-only (see the rank table in postgres_merge.go): a redelivered run.start cannot move a
+	// finished run back to RUNNING. The run's status is re-derived from its executions afterwards.
+	merged.Status = forwardStatus(existing.Status, incoming.Status)
 	if len(incoming.Metadata) > 0 {
 		merged.Metadata = mergeRunStartMetadata(existing.Metadata, incoming.Metadata)
 	}

@@ -77,6 +77,11 @@ func TestExtractRunID(t *testing.T) {
 			wantID: "",
 		},
 		{
+			name:   "mistyped nested field does not hide the run id",
+			data:   `{"suite":"x","step":{"run_id":"run-after-typo"}}`,
+			wantID: "run-after-typo",
+		},
+		{
 			name:   "heartbeat with no run_id returns empty string",
 			data:   `{"source_id":"worker-1"}`,
 			wantID: "",
@@ -88,42 +93,6 @@ func TestExtractRunID(t *testing.T) {
 			got := extractRunID(json.RawMessage(tt.data))
 			if got != tt.wantID {
 				t.Errorf("extractRunID(%q) = %q, want %q", tt.data, got, tt.wantID)
-			}
-		})
-	}
-}
-
-func TestExtractTestID(t *testing.T) {
-	tests := []struct {
-		name          string
-		testCaseRunID string
-		runID         string
-		want          string
-	}{
-		{
-			name:          "strips run prefix when present",
-			testCaseRunID: "run-123-test-456",
-			runID:         "run-123",
-			want:          "test-456",
-		},
-		{
-			name:          "returns raw id when no prefix present",
-			testCaseRunID: "test-456",
-			runID:         "run-123",
-			want:          "test-456",
-		},
-		{
-			name:          "returns raw id when run id empty",
-			testCaseRunID: "run-123-test-456",
-			runID:         "",
-			want:          "run-123-test-456",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := extractTestID(tt.testCaseRunID, tt.runID); got != tt.want {
-				t.Fatalf("extractTestID(%q, %q) = %q, want %q", tt.testCaseRunID, tt.runID, got, tt.want)
 			}
 		})
 	}

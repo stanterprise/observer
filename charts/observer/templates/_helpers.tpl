@@ -155,6 +155,270 @@ Prevent distributed settings from overriding the ingestion authentication bounda
 {{- end }}
 
 {{/*
+Convert a duration built from h/m/s components ("25s", "1m30s", "2h") into whole seconds.
+Only the units accepted by the goDurationHms schema definition are understood.
+*/}}
+{{- define "observer.durationSeconds" -}}
+{{- $total := 0 -}}
+{{- range $part := regexFindAll "[0-9]+[hms]" (toString .) -1 -}}
+{{- $last := int (sub (len $part) 1) -}}
+{{- $amount := atoi (substr 0 $last $part) -}}
+{{- $unit := substr $last (len $part) $part -}}
+{{- if eq $unit "h" -}}
+{{- $total = add $total (mul $amount 3600) -}}
+{{- else if eq $unit "m" -}}
+{{- $total = add $total (mul $amount 60) -}}
+{{- else -}}
+{{- $total = add $total $amount -}}
+{{- end -}}
+{{- end -}}
+{{- $total -}}
+{{- end }}
+
+{{/*
+Metrics/health port (METRICS_PORT) of a distributed workload.
+Takes the workload values (distributed.processor or distributed.ingestion).
+*/}}
+{{- define "observer.metricsPort" -}}
+{{- ((.metrics | default dict).port | default 9090) | int -}}
+{{- end }}
+
+{{/*
+Renders "true" when the workload's metrics Service is enabled (takes the workload values).
+*/}}
+{{- define "observer.metricsServiceEnabled" -}}
+{{- $service := (.metrics | default dict).service | default dict -}}
+{{- if $service.enabled -}}true{{- end -}}
+{{- end }}
+
+{{/*
+Renders "true" when the workload's ServiceMonitor is enabled (takes the workload values).
+*/}}
+{{- define "observer.serviceMonitorEnabled" -}}
+{{- $serviceMonitor := (.metrics | default dict).serviceMonitor | default dict -}}
+{{- if $serviceMonitor.enabled -}}true{{- end -}}
+{{- end }}
+
+{{/*
+Renders "true" when the optional KEDA ScaledObject replaces the processor HPA.
+*/}}
+{{- define "observer.processor.kedaEnabled" -}}
+{{- $keda := .Values.distributed.processor.keda | default dict -}}
+{{- if $keda.enabled -}}true{{- end -}}
+{{- end }}
+
+{{/*
+Effective partition counts. An unset value falls back to the application default (64).
+*/}}
+{{- define "observer.processor.partitions" -}}
+{{- $nats := .Values.distributed.processor.nats | default dict -}}
+{{- if kindIs "invalid" $nats.partitions -}}64{{- else -}}{{- int $nats.partitions -}}{{- end -}}
+{{- end }}
+
+{{- define "observer.ingestion.partitions" -}}
+{{- $nats := .Values.distributed.ingestion.nats | default dict -}}
+{{- if kindIs "invalid" $nats.partitions -}}64{{- else -}}{{- int $nats.partitions -}}{{- end -}}
+{{- end }}
+
+{{/*
+Renders "true" while the processor also drains the legacy (pre-partition) consumer.
+An unset value falls back to the chart default (true).
+*/}}
+{{- define "observer.processor.legacyDrain" -}}
+{{- $nats := .Values.distributed.processor.nats | default dict -}}
+{{- if or (kindIs "invalid" $nats.legacyDrain) $nats.legacyDrain -}}true{{- end -}}
+{{- end }}
+
+{{/*
+Processor terminationGracePeriodSeconds: the explicit override, otherwise the drain
+timeout (PROCESSOR_SHUTDOWN_TIMEOUT) in seconds plus 15 seconds for connection teardown.
+*/}}
+{{- define "observer.processor.terminationGracePeriodSeconds" -}}
+{{- $processor := .Values.distributed.processor -}}
+{{- if $processor.terminationGracePeriodSeconds -}}
+{{- int $processor.terminationGracePeriodSeconds -}}
+{{- else -}}
+{{- add (int (include "observer.durationSeconds" ($processor.shutdownTimeout | default "25s"))) 15 -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Pod annotations for a workload: the global podAnnotations plus, when enabled, the
+prometheus.io/* scrape annotations. User-supplied podAnnotations win over the generated
+keys, and every key is rendered exactly once.
+Takes: root (chart context) and metrics (the workload's metrics values).
+*/}}
+{{- define "observer.podAnnotations" -}}
+{{- $annotations := deepCopy (.root.Values.podAnnotations | default dict) -}}
+{{- $metrics := .metrics | default dict -}}
+{{- if $metrics.scrapeAnnotations -}}
+{{- $scrape := dict "prometheus.io/scrape" "true" "prometheus.io/port" (include "observer.metricsPort" (dict "metrics" $metrics)) "prometheus.io/path" "/metrics" -}}
+{{- $annotations = merge $annotations $scrape -}}
+{{- end -}}
+{{- if $annotations -}}
+{{- toYaml $annotations -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Render env entries derived from chart values.
+Takes: items (a list of [name, value, "int"|"str"]), env and extraEnv (the user env maps).
+An entry is skipped when its value is unset or empty (0 and false are rendered) or when the
+user already sets the variable in env or extraEnv: the user entry wins and a name is never
+rendered twice. Integer values are converted so large numbers never render as 1e+06.
+The output has no leading or trailing newline.
+*/}}
+{{- define "observer.renderTuningEnv" -}}
+{{- $env := .env | default dict -}}
+{{- $extraEnv := .extraEnv | default dict -}}
+{{- range $item := .items -}}
+{{- $name := index $item 0 -}}
+{{- $raw := index $item 1 -}}
+{{- if and (not (kindIs "invalid" $raw)) (ne (toString $raw) "") (not (hasKey $env $name)) (not (hasKey $extraEnv $name)) }}
+- name: {{ $name }}
+  {{- if eq (index $item 2) "int" }}
+  value: {{ int64 $raw | quote }}
+  {{- else }}
+  value: {{ $raw | quote }}
+  {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/*
+Processor tuning environment (see distributed.processor in values.yaml).
+*/}}
+{{- define "observer.processor.tuningEnv" -}}
+{{- $processor := .Values.distributed.processor -}}
+{{- $nats := $processor.nats | default dict -}}
+{{- $postgres := $processor.postgres | default dict -}}
+{{- $mongodb := $processor.mongodb | default dict -}}
+{{- $otlp := $processor.otlp | default dict -}}
+{{- $items := list
+  (list "NATS_PARTITIONS" $nats.partitions "int")
+  (list "PROCESSOR_WORKERS" $processor.workers "int")
+  (list "NATS_ACK_WAIT" $nats.ackWait "str")
+  (list "NATS_NAK_SCHEDULE" $nats.nakSchedule "str")
+  (list "NATS_LEGACY_DRAIN" $nats.legacyDrain "str")
+  (list "PROCESSOR_SHUTDOWN_TIMEOUT" $processor.shutdownTimeout "str")
+  (list "STATS_DEBOUNCE" $processor.statsDebounce "str")
+  (list "RUN_END_BARRIER_TIMEOUT" $processor.runEndBarrierTimeout "str")
+  (list "HEAVY_FLUSH_CONCURRENCY" $processor.heavyFlushConcurrency "int")
+  (list "POSTGRES_MAX_OPEN_CONNS" $postgres.maxOpenConns "int")
+  (list "POSTGRES_MAX_IDLE_CONNS" $postgres.maxIdleConns "int")
+  (list "POSTGRES_CONN_MAX_LIFETIME" $postgres.connMaxLifetime "str")
+  (list "MONGODB_MAX_POOL_SIZE" $mongodb.maxPoolSize "int")
+  (list "MONGODB_MIN_POOL_SIZE" $mongodb.minPoolSize "int")
+  (list "MONGO_STEP_BUFFER_TTL" $mongodb.stepBufferTTL "str")
+  (list "METRICS_PORT" (include "observer.metricsPort" $processor) "int")
+  (list "OTEL_EXPORTER_OTLP_ENDPOINT" $otlp.endpoint "str")
+-}}
+{{- include "observer.renderTuningEnv" (dict "items" $items "env" $processor.env "extraEnv" .Values.extraEnv) -}}
+{{- end }}
+
+{{/*
+Ingestion tuning environment (see distributed.ingestion in values.yaml).
+*/}}
+{{- define "observer.ingestion.tuningEnv" -}}
+{{- $ingestion := .Values.distributed.ingestion -}}
+{{- $nats := $ingestion.nats | default dict -}}
+{{- $otlp := $ingestion.otlp | default dict -}}
+{{- $items := list
+  (list "NATS_PARTITIONS" $nats.partitions "int")
+  (list "METRICS_PORT" (include "observer.metricsPort" $ingestion) "int")
+  (list "OTEL_EXPORTER_OTLP_ENDPOINT" $otlp.endpoint "str")
+-}}
+{{- include "observer.renderTuningEnv" (dict "items" $items "env" $ingestion.env "extraEnv" .Values.extraEnv) -}}
+{{- end }}
+
+{{/*
+Reject variables the chart derives ports, probes, the grace period and rollout checks
+from; they must be set through the structured values.
+Takes: path (for the message), env (the user env map) and managed (variable -> value key).
+*/}}
+{{- define "observer.validateNoManagedTuningEnv" -}}
+{{- $path := .path -}}
+{{- $env := .env | default dict -}}
+{{- range $key, $hint := .managed -}}
+{{- if hasKey $env $key -}}
+{{- fail (printf "%s.%s is managed by the chart; set %s instead" $path $key $hint) -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Validate processor/ingestion tuning, rollout, telemetry and autoscaling values that
+values.schema.json cannot express.
+*/}}
+{{- define "observer.validateTuning" -}}
+{{- $processor := .Values.distributed.processor -}}
+{{- $ingestion := .Values.distributed.ingestion -}}
+{{- $managedProcessor := dict "NATS_PARTITIONS" "distributed.processor.nats.partitions" "NATS_LEGACY_DRAIN" "distributed.processor.nats.legacyDrain" "METRICS_PORT" "distributed.processor.metrics.port" "PROCESSOR_SHUTDOWN_TIMEOUT" "distributed.processor.shutdownTimeout" -}}
+{{- $managedIngestion := dict "NATS_PARTITIONS" "distributed.ingestion.nats.partitions" "METRICS_PORT" "distributed.ingestion.metrics.port" -}}
+{{- $managedGlobal := dict "NATS_PARTITIONS" "distributed.processor.nats.partitions and distributed.ingestion.nats.partitions" "NATS_LEGACY_DRAIN" "distributed.processor.nats.legacyDrain" "METRICS_PORT" "distributed.processor.metrics.port and distributed.ingestion.metrics.port" "PROCESSOR_SHUTDOWN_TIMEOUT" "distributed.processor.shutdownTimeout" -}}
+{{- include "observer.validateNoManagedTuningEnv" (dict "path" "distributed.processor.env" "env" $processor.env "managed" $managedProcessor) -}}
+{{- include "observer.validateNoManagedTuningEnv" (dict "path" "distributed.ingestion.env" "env" $ingestion.env "managed" $managedIngestion) -}}
+{{- include "observer.validateNoManagedTuningEnv" (dict "path" "extraEnv" "env" .Values.extraEnv "managed" $managedGlobal) -}}
+
+{{- /* Rollout safety: ingestion may publish to partitions only when the processor consumes them. */ -}}
+{{- $processorPartitions := include "observer.processor.partitions" . | int -}}
+{{- $ingestionPartitions := include "observer.ingestion.partitions" . | int -}}
+{{- if and (ne $ingestionPartitions 0) (ne $ingestionPartitions $processorPartitions) -}}
+{{- fail (printf "distributed.ingestion.nats.partitions (%d) must be 0 (legacy subjects) or equal to distributed.processor.nats.partitions (%d); otherwise ingestion publishes to partition subjects the processor does not consume" $ingestionPartitions $processorPartitions) -}}
+{{- end -}}
+{{- if and (eq $ingestionPartitions 0) (not (include "observer.processor.legacyDrain" .)) -}}
+{{- fail "distributed.processor.nats.legacyDrain=false requires distributed.ingestion.nats.partitions > 0; while ingestion publishes to the legacy subjects nothing else consumes them" -}}
+{{- end -}}
+
+{{- /* Graceful shutdown: the pod must live at least as long as the drain. */ -}}
+{{- $shutdownSeconds := include "observer.durationSeconds" ($processor.shutdownTimeout | default "25s") | int -}}
+{{- if lt $shutdownSeconds 1 -}}
+{{- fail "distributed.processor.shutdownTimeout must be at least 1s" -}}
+{{- end -}}
+{{- if and $processor.terminationGracePeriodSeconds (lt (int $processor.terminationGracePeriodSeconds) $shutdownSeconds) -}}
+{{- fail (printf "distributed.processor.terminationGracePeriodSeconds (%d) must be at least distributed.processor.shutdownTimeout (%d seconds); the derived default is the shutdown timeout plus 15 seconds" (int $processor.terminationGracePeriodSeconds) $shutdownSeconds) -}}
+{{- end -}}
+
+{{- /* Connection pools. */ -}}
+{{- $postgres := $processor.postgres | default dict -}}
+{{- if and (not (kindIs "invalid" $postgres.maxIdleConns)) (not (kindIs "invalid" $postgres.maxOpenConns)) (gt (int $postgres.maxIdleConns) (int $postgres.maxOpenConns)) -}}
+{{- fail (printf "distributed.processor.postgres.maxIdleConns (%d) must not exceed distributed.processor.postgres.maxOpenConns (%d)" (int $postgres.maxIdleConns) (int $postgres.maxOpenConns)) -}}
+{{- end -}}
+{{- $mongodb := $processor.mongodb | default dict -}}
+{{- if and (not (kindIs "invalid" $mongodb.minPoolSize)) (not (kindIs "invalid" $mongodb.maxPoolSize)) (gt (int $mongodb.minPoolSize) (int $mongodb.maxPoolSize)) -}}
+{{- fail (printf "distributed.processor.mongodb.minPoolSize (%d) must not exceed distributed.processor.mongodb.maxPoolSize (%d)" (int $mongodb.minPoolSize) (int $mongodb.maxPoolSize)) -}}
+{{- end -}}
+
+{{- /* Telemetry: the ingestion metrics listener must not collide with its other listeners. */ -}}
+{{- $ingestionEnv := $ingestion.env | default dict -}}
+{{- $grpcPort := 50051 -}}
+{{- if hasKey $ingestionEnv "PORT" -}}{{- $grpcPort = int $ingestionEnv.PORT -}}{{- end -}}
+{{- $healthPort := 8081 -}}
+{{- if hasKey $ingestionEnv "HEALTH_PORT" -}}{{- $healthPort = int $ingestionEnv.HEALTH_PORT -}}{{- end -}}
+{{- $ingestionMetricsPort := include "observer.metricsPort" $ingestion | int -}}
+{{- if or (eq $ingestionMetricsPort $grpcPort) (eq $ingestionMetricsPort $healthPort) -}}
+{{- fail (printf "distributed.ingestion.metrics.port (%d) collides with the ingestion gRPC port (%d, env PORT) or health port (%d, env HEALTH_PORT)" $ingestionMetricsPort $grpcPort $healthPort) -}}
+{{- end -}}
+{{- range $name := list "processor" "ingestion" -}}
+{{- $workload := index $.Values.distributed $name -}}
+{{- if and (include "observer.serviceMonitorEnabled" $workload) (not (include "observer.metricsServiceEnabled" $workload)) -}}
+{{- fail (printf "distributed.%s.metrics.serviceMonitor.enabled=true requires distributed.%s.metrics.service.enabled=true" $name $name) -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* Optional KEDA autoscaling (replaces the processor HPA). */ -}}
+{{- if include "observer.processor.kedaEnabled" . -}}
+{{- $keda := $processor.keda -}}
+{{- if not (($keda.prometheus | default dict).serverAddress) -}}
+{{- fail "distributed.processor.keda.prometheus.serverAddress is required when distributed.processor.keda.enabled=true" -}}
+{{- end -}}
+{{- if gt (int $keda.minReplicas) (int $keda.maxReplicas) -}}
+{{- fail (printf "distributed.processor.keda.minReplicas (%d) must not exceed distributed.processor.keda.maxReplicas (%d)" (int $keda.minReplicas) (int $keda.maxReplicas)) -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/*
 Validate external dependencies are configured when embedded services are disabled.
 */}}
 {{- define "observer.validateExternalDependencies" -}}
@@ -194,6 +458,7 @@ Validate distributed-mode configuration before rendering resources.
 {{- include "observer.validateNoManagedConnectionEnv" (dict "path" "extraEnv" "env" (.Values.extraEnv | default dict)) -}}
 {{- include "observer.validateNoManagedIngestionAuthEnv" (dict "path" "extraEnv" "env" (.Values.extraEnv | default dict)) -}}
 {{- include "observer.validateNatsReadiness" . -}}
+{{- include "observer.validateTuning" . -}}
 {{- end -}}
 {{- end }}
 

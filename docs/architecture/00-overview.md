@@ -28,13 +28,13 @@ Reporter (Playwright available; Pytest/Mocha in progress; other frameworks plann
     ↓
 gRPC ingestion
     ↓
-NATS JetStream (event bus)
+NATS JetStream (event bus, 64 partitioned subjects)
     ↓
-Processor (event consumer → PostgreSQL + MongoDB live-step buffer + artifact storage)
+Processor (per-partition consumers → PostgreSQL + MongoDB live_steps + artifact storage)
     ↓
 REST API and WebSocket event relay
     ↓
 Web UI
 ```
 
-Authentication/OIDC, Prometheus metrics, and OpenTelemetry are planned capabilities, not current service interfaces.
+Prometheus metrics (`/metrics`) and OTLP metrics export are available on the processor, ingestion and API; see the [processor runbook](../PROCESSOR_RUNBOOK.md). Authentication/OIDC and distributed tracing are planned, not current. Design decisions: [ADR 0001](adr-0001-fixed-64-partitions.md).

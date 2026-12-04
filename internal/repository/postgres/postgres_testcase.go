@@ -10,12 +10,26 @@ import (
 	m "github.com/stanterprise/observer/internal/models"
 	"github.com/stanterprise/observer/internal/repository"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
+// upsertRelationalTest merges one test of a run.start payload (the transitional per-test path of
+// HandleRunStart, which still reads the row, merges in Go and saves the whole row). The read takes
+// FOR NO KEY UPDATE so that a concurrent test.begin/test.end (a one-statement upsert) cannot slip in
+// between the read and the save and be overwritten with stale values, and the insert is ON CONFLICT
+// DO NOTHING so that a test created by a concurrent event is merged instead of failing the
+// transaction with a duplicate key error.
 func upsertRelationalTest(tx *gorm.DB, test *m.Test, now time.Time) error {
-	var stored m.Test
-	err := tx.Where("run_id = ? AND id = ?", test.RunID, test.ID).First(&stored).Error
-	if err != nil {
+	for attempt := 0; attempt < 2; attempt++ {
+		var stored m.Test
+		err := tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).Where("run_id = ? AND id = ?", test.RunID, test.ID).First(&stored).Error
+		if err == nil {
+			hasAttempts, err := testHasAttempts(tx, test.RunID, test.ID)
+			if err != nil {
+				return err
+			}
+			return mergeStoredRelationalTest(tx, &stored, test, hasAttempts, now)
+		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return fmt.Errorf("load relational test: %w", err)
 		}
@@ -46,12 +60,36 @@ func upsertRelationalTest(tx *gorm.DB, test *m.Test, now time.Time) error {
 			UpdatedAt:      now,
 			CreatedAt:      now,
 		}
-		if err := tx.Create(&create).Error; err != nil {
-			return fmt.Errorf("create relational test: %w", err)
+		result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&create)
+		if result.Error != nil {
+			return fmt.Errorf("create relational test: %w", result.Error)
 		}
-		return nil
+		if result.RowsAffected > 0 {
+			return nil
+		}
+		// A concurrent event created the test between the read and the insert: merge into it.
 	}
+	return fmt.Errorf("upsert relational test %s/%s: row is neither readable nor insertable", test.RunID, test.ID)
+}
 
+// testHasAttempts reports whether the test already has attempt rows. It is a statement of its own,
+// issued after the test row was locked: it then sees every attempt that committed before the lock
+// was granted, and no per-event statement can add one before this transaction ends (it has to
+// update the locked test row first). A sub-select of the locking query would not do: when the lock
+// had to wait, the re-evaluation of the row still uses the snapshot of the statement start.
+func testHasAttempts(tx *gorm.DB, runID, testID string) (bool, error) {
+	var exists bool
+	err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM test_attempts WHERE run_id = ? AND test_id = ?)`, runID, testID).Scan(&exists).Error
+	if err != nil {
+		return false, fmt.Errorf("check attempts of test %s/%s: %w", runID, testID, err)
+	}
+	return exists, nil
+}
+
+// mergeStoredRelationalTest merges the planned test of a run.start into the stored row (locked by
+// the caller). hasAttempts tells whether the test already has attempts: its status is then derived
+// from them (testAttemptUpsertSQL) and run.start leaves it alone.
+func mergeStoredRelationalTest(tx *gorm.DB, stored *m.Test, test *m.Test, hasAttempts bool, now time.Time) error {
 	if test.RunID != "" {
 		stored.RunID = test.RunID
 	}
@@ -70,13 +108,19 @@ func upsertRelationalTest(tx *gorm.DB, test *m.Test, now time.Time) error {
 	if test.Description != "" {
 		stored.Description = test.Description
 	}
-	if test.Status != "" {
-		stored.Status = test.Status
+	// Merge rules of postgres_merge.go: the status only moves forward (a run.start that is
+	// redelivered, or applied after test events, must not reset a running or finished test), start
+	// times take the earliest and end times the latest value. The status of a test that has attempts
+	// is derived from them, never from the plan: a planned status could otherwise win over the
+	// derived one (a terminal planned status such as SKIPPED over a PASSED attempt) and the end state
+	// would depend on the order of run.start and the test events.
+	if !hasAttempts {
+		stored.Status = forwardStatus(stored.Status, test.Status)
 	}
-	if test.StartTime != nil {
+	if test.StartTime != nil && (stored.StartTime == nil || test.StartTime.Before(*stored.StartTime)) {
 		stored.StartTime = test.StartTime
 	}
-	if test.EndTime != nil {
+	if test.EndTime != nil && (stored.EndTime == nil || test.EndTime.After(*stored.EndTime)) {
 		stored.EndTime = test.EndTime
 	}
 	if test.Duration != nil {
@@ -94,7 +138,9 @@ func upsertRelationalTest(tx *gorm.DB, test *m.Test, now time.Time) error {
 	if test.RetryCount != nil {
 		stored.RetryCount = test.RetryCount
 	}
-	if test.RetryIndex != nil {
+	if test.RetryIndex != nil && stored.RetryIndex == nil {
+		// Only fills a missing value: the retry index of an existing test is owned by its attempts
+		// (see testAttemptUpsertSQL), a planned test of a late run.start always carries index 0.
 		stored.RetryIndex = test.RetryIndex
 	}
 	if test.Timeout != nil {
@@ -102,106 +148,35 @@ func upsertRelationalTest(tx *gorm.DB, test *m.Test, now time.Time) error {
 	}
 	stored.UpdatedAt = now
 
-	if err := tx.Save(&stored).Error; err != nil {
+	if err := tx.Save(stored).Error; err != nil {
 		return fmt.Errorf("update relational test: %w", err)
 	}
 	return nil
 }
 
+// ensureRelationalSuiteExists creates the suite placeholder a new test needs (foreign key) unless
+// the suite exists; the insert is ON CONFLICT DO NOTHING so that concurrent creators cannot collide.
 func ensureRelationalSuiteExists(tx *gorm.DB, runID, suiteID string, now time.Time) error {
-	var stored m.Suite
-	err := tx.Where("run_id = ? AND id = ?", runID, suiteID).First(&stored).Error
-	if err == nil {
-		return nil
-	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return fmt.Errorf("load relational suite: %w", err)
-	}
-
 	placeholder := m.Suite{
 		ID:              suiteID,
 		RunID:           runID,
 		ExternalSuiteID: suiteID,
-		Status:          "RUNNING",
+		Status:          suitePlaceholderStatus,
 		CreatedAt:       now,
 		UpdatedAt:       now,
 	}
-	if err := tx.Create(&placeholder).Error; err != nil {
+	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&placeholder).Error; err != nil {
 		return fmt.Errorf("create placeholder suite: %w", err)
 	}
 
 	return nil
 }
 
-func upsertRelationalTestAttempt(tx *gorm.DB, attempt *m.TestAttempt, now time.Time) error {
-	var stored m.TestAttempt
-	err := tx.Where("run_id = ? AND test_id = ? AND execution_id = ? AND attempt_index = ?", attempt.RunID, attempt.TestID, attempt.ExecutionID, attempt.AttemptIndex).First(&stored).Error
-	if err != nil {
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return fmt.Errorf("load relational test attempt: %w", err)
-		}
-		create := m.TestAttempt{
-			ID:           attempt.ID,
-			RunID:        attempt.RunID,
-			ExecutionID:  attempt.ExecutionID,
-			TestID:       attempt.TestID,
-			AttemptIndex: attempt.AttemptIndex,
-			Status:       attempt.Status,
-			StartTime:    attempt.StartTime,
-			EndTime:      attempt.EndTime,
-			Duration:     attempt.Duration,
-			Attachments:  attempt.Attachments,
-			ErrorMessage: attempt.ErrorMessage,
-			StackTrace:   attempt.StackTrace,
-			ErrorList:    attempt.ErrorList,
-			UpdatedAt:    now,
-			CreatedAt:    now,
-		}
-		if err := tx.Create(&create).Error; err != nil {
-			return fmt.Errorf("create relational test attempt: %w", err)
-		}
-		return nil
-	}
-
-	if attempt.ID != "" {
-		stored.ID = attempt.ID
-	}
-	if attempt.RunID != "" {
-		stored.RunID = attempt.RunID
-	}
-	stored.ExecutionID = attempt.ExecutionID
-	if attempt.Status != "" {
-		stored.Status = attempt.Status
-	}
-	if attempt.StartTime != nil {
-		stored.StartTime = attempt.StartTime
-	}
-	if attempt.EndTime != nil {
-		stored.EndTime = attempt.EndTime
-	}
-	if attempt.Duration != nil {
-		stored.Duration = attempt.Duration
-	}
-	if attempt.Attachments != nil {
-		stored.Attachments = attempt.Attachments
-	}
-	if attempt.ErrorMessage != "" {
-		stored.ErrorMessage = attempt.ErrorMessage
-	}
-	if attempt.StackTrace != "" {
-		stored.StackTrace = attempt.StackTrace
-	}
-	if attempt.ErrorList != nil {
-		stored.ErrorList = attempt.ErrorList
-	}
-	stored.UpdatedAt = now
-
-	if err := tx.Save(&stored).Error; err != nil {
-		return fmt.Errorf("update relational test attempt: %w", err)
-	}
-	return nil
-}
-
+// aggregateTestAttemptStatuses derives the status of a test from the attempts of one execution
+// (see latestExecutionAttemptSet): the latest attempt decides, a pass after a failed, broken, timed
+// out or interrupted attempt is FLAKY. It is the read-path rule (hydrateTestFromAttempts) and the
+// Go oracle of the single-statement sqlAttemptAggregate used by the write path; a test keeps the two
+// in lock step. It sorts the slice it is given.
 func aggregateTestAttemptStatuses(attempts []m.TestAttempt) string {
 	if len(attempts) == 0 {
 		return "NOT_RUN"
@@ -322,39 +297,11 @@ func (r *PostgresRepository) AppendTestFailure(ctx context.Context, runID, execu
 	if err := r.ensureDB(); err != nil {
 		return err
 	}
-
-	now := time.Now()
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		internalTestID, err := resolveInternalTestID(tx, runID, testID)
-		if err != nil {
-			return err
-		}
-
-		var attempt m.TestAttempt
-		if err := tx.Where("run_id = ? AND execution_id = ? AND test_id = ? AND attempt_index = ?", runID, executionID, internalTestID, attemptIndex).First(&attempt).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
-				return fmt.Errorf("test attempt not found: runID=%s, executionID=%s, testID=%s, attemptIndex=%d", runID, executionID, testID, attemptIndex)
-			}
-			return fmt.Errorf("load test attempt for failure: %w", err)
-		}
-
-		attempt.Failures = append(attempt.Failures, failure)
-		attempt.UpdatedAt = now
-		if err := tx.Model(&attempt).Select("Failures", "UpdatedAt").Updates(attempt).Error; err != nil {
-			return fmt.Errorf("append relational test failure: %w", err)
-		}
-
-		if err := tx.Model(&m.Test{}).Where("run_id = ? AND id = ?", runID, internalTestID).Update("updated_at", now).Error; err != nil {
-			return fmt.Errorf("touch relational test after failure: %w", err)
-		}
-
-		return nil
-	})
-	if err != nil {
+	if err := r.appendAttemptDocument(ctx, appendFailureSQL, runID, executionID, testID, attemptIndex, failure); err != nil {
 		return err
 	}
 
-	r.logger.Info("test failure appended", "run_id", runID, "execution_id", executionID, "test_id", testID, "attempt_index", attemptIndex)
+	r.logger.Debug("test failure appended", "run_id", runID, "execution_id", executionID, "test_id", testID, "attempt_index", attemptIndex)
 	return nil
 }
 
@@ -372,50 +319,10 @@ func (r *PostgresRepository) AppendTestError(ctx context.Context, runID, executi
 	if err := r.ensureDB(); err != nil {
 		return err
 	}
-
-	now := time.Now()
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		internalTestID, err := resolveInternalTestID(tx, runID, testID)
-		if err != nil {
-			return err
-		}
-
-		var attempt m.TestAttempt
-		if err := tx.Where("run_id = ? AND execution_id = ? AND test_id = ? AND attempt_index = ?", runID, executionID, internalTestID, attemptIndex).First(&attempt).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
-				return fmt.Errorf("test attempt not found: runID=%s, executionID=%s, testID=%s, attemptIndex=%d", runID, executionID, testID, attemptIndex)
-			}
-			return fmt.Errorf("load test attempt for error: %w", err)
-		}
-
-		attempt.Errors = append(attempt.Errors, errorDoc)
-		attempt.UpdatedAt = now
-		if err := tx.Model(&attempt).Select("Errors", "UpdatedAt").Updates(attempt).Error; err != nil {
-			return fmt.Errorf("append relational test error: %w", err)
-		}
-
-		if err := tx.Model(&m.Test{}).Where("run_id = ? AND id = ?", runID, internalTestID).Update("updated_at", now).Error; err != nil {
-			return fmt.Errorf("touch relational test after error: %w", err)
-		}
-
-		return nil
-	})
-	if err != nil {
+	if err := r.appendAttemptDocument(ctx, appendErrorSQL, runID, executionID, testID, attemptIndex, errorDoc); err != nil {
 		return err
 	}
 
-	r.logger.Info("test error appended", "run_id", runID, "execution_id", executionID, "test_id", testID, "attempt_index", attemptIndex)
+	r.logger.Debug("test error appended", "run_id", runID, "execution_id", executionID, "test_id", testID, "attempt_index", attemptIndex)
 	return nil
-}
-
-func resolveInternalTestID(tx *gorm.DB, runID, externalTestID string) (string, error) {
-	var test m.Test
-	err := tx.Where("run_id = ? AND (external_test_id = ? OR id = ?)", runID, externalTestID, externalTestID).First(&test).Error
-	if err != nil {
-		if err == gorm.ErrRecordNotFound {
-			return "", fmt.Errorf("test not found: runID=%s, testID=%s", runID, externalTestID)
-		}
-		return "", fmt.Errorf("load relational test: %w", err)
-	}
-	return test.ID, nil
 }

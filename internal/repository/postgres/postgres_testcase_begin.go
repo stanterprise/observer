@@ -3,13 +3,14 @@ package postgres
 import (
 	"context"
 	"fmt"
-	"time"
 
 	m "github.com/stanterprise/observer/internal/models"
-	"gorm.io/gorm"
 )
 
-// UpsertTestBegin creates or updates the relational test row and its current attempt.
+// UpsertTestBegin creates or updates the relational test row and its current attempt in ONE
+// statement (testAttemptUpsertSQL): missing run/suite placeholders, the test row and the attempt
+// row. It is commutative and idempotent: a redelivered or late begin never downgrades a test or an
+// attempt that already progressed (see the merge rules in postgres_merge.go).
 func (r *PostgresRepository) UpsertTestBegin(ctx context.Context, test *m.Test, attempt *m.TestAttempt) error {
 	if test == nil {
 		return fmt.Errorf("test is nil")
@@ -27,26 +28,10 @@ func (r *PostgresRepository) UpsertTestBegin(ctx context.Context, test *m.Test, 
 		return err
 	}
 
-	now := time.Now()
-	test.CreatedAt = now
-	test.UpdatedAt = now
-	attempt.CreatedAt = now
-	attempt.UpdatedAt = now
-	attempt.ID = m.BuildTestAttemptID(test.RunID, test.ID, attempt.ExecutionID, attempt.AttemptIndex)
-
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := upsertRelationalTest(tx, test, now); err != nil {
-			return err
-		}
-		if err := upsertRelationalTestAttempt(tx, attempt, now); err != nil {
-			return err
-		}
-		return nil
-	})
-	if err != nil {
+	if err := r.upsertTestAttempt(ctx, test, attempt); err != nil {
 		return err
 	}
 
-	r.logger.Info("test begin upserted", "run_id", test.RunID, "test_id", test.ID, "attempt_index", attempt.AttemptIndex)
+	r.logger.Debug("test begin upserted", "run_id", test.RunID, "test_id", test.ID, "attempt_index", attempt.AttemptIndex)
 	return nil
 }

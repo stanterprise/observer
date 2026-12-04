@@ -4,18 +4,19 @@ The ingestion service is the gRPC entry point for test event collection. It rece
 
 ## Architecture
 
-The ingestion service is designed to be stateless and horizontally scalable. In the target distributed architecture, it will:
+The ingestion service is stateless and horizontally scalable. It:
 
-1. Accept gRPC calls from reporters (Playwright, pytest, etc.)
-2. Validate protobuf payloads
-3. Publish validated events to NATS JetStream
-4. Handle backpressure and transient errors
+1. Accepts gRPC calls from reporters (Playwright, pytest, etc.)
+2. Validates protobuf payloads
+3. Publishes each event to NATS JetStream on a partition subject (`tests.events.v1.pNN.<type>`, 64 partitions by default) with a `Nats-Msg-Id`, and fans `run.end` out to every partition
+4. Creates the stream (24 h max age, file storage) if missing and records the partition count in its metadata
+5. Serves `/metrics`, `/healthz` and `/readyz` and optional OTLP metrics
+
+See [Data flow](../../docs/architecture/02-dataflow.md#partitioned-subjects), the [processor runbook](../../docs/PROCESSOR_RUNBOOK.md) and the [reporter ordering contract](../../docs/architecture/08-reporter-integration.md#ordering-and-delivery-contract-for-reporter-authors).
 
 ## Current State
 
-Currently, the ingestion service runs as a standalone gRPC server that can operate:
-- **Without database**: Pure ingestion mode (future: will publish to NATS)
-- **With database**: Direct persistence mode (backward compatible with monolithic setup)
+The ingestion service runs as a gRPC server in `distributed` mode (default; publishes to NATS and requires `INGESTION_AUTH_KEY`) or `local` mode (`OBSERVER_MODE=local`, no auth, used by AIO).
 
 ## Running
 
@@ -55,12 +56,25 @@ PORT=6000 ./bin/ingestion
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PORT` | `50051` | gRPC listening port |
-| `NATS_URL` | - | NATS server URL (future) |
+| `HEALTH_PORT` | `8081` | Native health endpoint port |
+| `OBSERVER_MODE` | `distributed` | `distributed` or `local` |
+| `INGESTION_AUTH_KEY` | - | Required in `distributed` mode, not allowed in `local` mode |
+| `GRPC_REFLECTION` | `false` | gRPC reflection (local mode only) |
+| `NATS_URL` | - | NATS server URL |
+| `NATS_STREAM` | `tests_events` | JetStream stream name (created if missing) |
+| `NATS_SUBJECT_PREFIX` | `tests.events.v1` | Subject prefix |
+| `NATS_PARTITIONS` | `64` | `0`-`1024`. Empty means 64, so a new ingestion image partitions by default. `0` publishes to the legacy unpartitioned subjects (rollout/rollback only). Must equal the processor's value and the stream's recorded count |
+| `METRICS_PORT` | `9090` | `/metrics`, `/healthz`, `/readyz`; `off`/`false`/`none`/`disabled`/`-1` disables, `0` picks a free port (AIO uses `INGESTION_METRICS_PORT`=9091) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | unset | OTLP metrics collector; unset disables export |
+| `OTEL_EXPORTER_OTLP_INSECURE` | `false` | A bare `host:port` endpoint uses TLS unless true; an `http://` URL never does |
+| `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_METRIC_EXPORT_INTERVAL` | `grpc`, `15000` ms | Export protocol (`grpc` or `http/protobuf`) and interval |
+
+Key metrics: `observer_ingestion_publish_duration_seconds` (keep p99 well below the reporters' 1 s deadline), `observer_ingestion_publish_total{result}`, `observer_ingestion_runend_fanout_duration_seconds`. See the [runbook](../../docs/PROCESSOR_RUNBOOK.md#observability).
 
 ## Future Enhancements
 
-- [ ] NATS JetStream publisher integration
-- [ ] Metrics endpoint (Prometheus)
-- [ ] Health check endpoint
+- [x] NATS JetStream publisher integration
+- [x] Metrics endpoint (Prometheus)
+- [x] Health check endpoint
 - [ ] OpenTelemetry tracing
 - [ ] TLS support

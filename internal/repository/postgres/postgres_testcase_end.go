@@ -3,14 +3,18 @@ package postgres
 import (
 	"context"
 	"fmt"
-	"time"
 
 	m "github.com/stanterprise/observer/internal/models"
 	"github.com/stanterprise/observer/internal/repository"
-	"gorm.io/gorm"
 )
 
-// FinalizeTestEnd applies terminal state to the relational test row and current attempt.
+// FinalizeTestEnd applies the terminal state of an attempt to the relational test row in ONE
+// statement (testAttemptUpsertSQL): the test and attempt upsert including the steps replace, and
+// the aggregated test status (FLAKY detection etc.) derived from the attempts of the execution.
+//
+// It does no run_stats work: the run totals are recomputed by RecomputeRunStats (see
+// postgres_run_stats.go), which callers schedule per run instead of per test. The pre-existing
+// quirk attempt.StepsCount = len(top-level steps) is set by the caller and stored as given.
 func (r *PostgresRepository) FinalizeTestEnd(ctx context.Context, test *m.Test, attempt *m.TestAttempt) error {
 	if test == nil {
 		return fmt.Errorf("test is nil")
@@ -28,69 +32,10 @@ func (r *PostgresRepository) FinalizeTestEnd(ctx context.Context, test *m.Test, 
 		return err
 	}
 
-	now := time.Now()
-	test.CreatedAt = now
-	test.UpdatedAt = now
-
-	attempt.CreatedAt = now
-	attempt.UpdatedAt = now
-	attempt.ID = m.BuildTestAttemptID(test.RunID, test.ID, attempt.ExecutionID, attempt.AttemptIndex)
-
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := upsertRelationalTest(tx, test, now); err != nil {
-			return err
-		}
-		if err := upsertRelationalTestAttempt(tx, attempt, now); err != nil {
-			return err
-		}
-		if attempt.Steps != nil {
-			if err := tx.Model(&m.TestAttempt{}).
-				Where("run_id = ? AND test_id = ? AND execution_id = ? AND attempt_index = ?", attempt.RunID, attempt.TestID, attempt.ExecutionID, attempt.AttemptIndex).
-				Updates(map[string]interface{}{
-					"steps":       attempt.Steps,
-					"steps_count": attempt.StepsCount,
-					"updated_at":  now,
-				}).Error; err != nil {
-				return fmt.Errorf("persist relational test attempt steps: %w", err)
-			}
-		}
-
-		var attempts []m.TestAttempt
-		if err := tx.Where("run_id = ? AND test_id = ? AND execution_id = ?", test.RunID, test.ID, attempt.ExecutionID).Find(&attempts).Error; err != nil {
-			return fmt.Errorf("load test attempts: %w", err)
-		}
-
-		overallStatus := aggregateTestAttemptStatuses(attempts)
-		updates := map[string]interface{}{
-			"status":      overallStatus,
-			"updated_at":  now,
-			"retry_index": test.RetryIndex,
-			"retry_count": test.RetryCount,
-		}
-		if test.StartTime != nil {
-			updates["started_at"] = *test.StartTime
-		}
-		if test.EndTime != nil {
-			updates["finished_at"] = *test.EndTime
-		}
-		if test.Duration != nil {
-			updates["duration"] = *test.Duration
-		}
-
-		if err := tx.Model(&m.Test{}).Where("run_id = ? AND id = ?", test.RunID, test.ID).Updates(updates).Error; err != nil {
-			return fmt.Errorf("finalize relational test: %w", err)
-		}
-
-		if _, err := r.collectRunStats(ctx, tx, test.RunID); err != nil {
-			r.logger.Error("collect run stats", "err", err)
-		}
-
-		return nil
-	})
-	if err != nil {
+	if err := r.upsertTestAttempt(ctx, test, attempt); err != nil {
 		return err
 	}
 
-	r.logger.Info("test end finalized", "run_id", test.RunID, "test_id", test.ID, "attempt_index", attempt.AttemptIndex, "status", attempt.Status)
+	r.logger.Debug("test end finalized", "run_id", test.RunID, "test_id", test.ID, "attempt_index", attempt.AttemptIndex, "status", attempt.Status)
 	return nil
 }

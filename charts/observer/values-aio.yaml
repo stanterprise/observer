@@ -10,6 +10,11 @@ aio:
   enabled: true
   replicaCount: 1
 
+  # All services in the AIO container share one environment (aio.env in values.yaml), so the
+  # structured distributed.processor.* / distributed.ingestion.* tuning values do not apply here.
+  # Set raw variables under aio.env (for example PROCESSOR_WORKERS) to change an image default,
+  # and leave METRICS_PORT unset: ingestion and processor would both try to bind it.
+
   resources:
     limits:
       cpu: 2000m

@@ -42,8 +42,11 @@ func upsertRunExecutionStart(tx *gorm.DB, execution *m.RunExecution, now time.Ti
 	if execution.Name != "" {
 		stored.Name = execution.Name
 	}
-	if execution.Status != "" {
-		stored.Status = execution.Status
+	// Forward-only (see the rank table in postgres_merge.go): an execution that already ended keeps
+	// its final status, so a run.start applied after run.end (or redelivered) cannot reopen it; while
+	// it is still running the incoming status can only move it forward.
+	if execution.Status != "" && stored.EndTime == nil {
+		stored.Status = forwardStatus(stored.Status, execution.Status)
 	}
 	if execution.IsShard {
 		stored.IsShard = true
@@ -127,9 +130,12 @@ func upsertRunExecutionEnd(tx *gorm.DB, execution *m.RunExecution, now time.Time
 	if execution.StartTime != nil && (stored.StartTime == nil || execution.StartTime.Before(*stored.StartTime)) {
 		stored.StartTime = cloneTimePtr(execution.StartTime)
 	}
-	if execution.EndTime != nil {
+	// The earliest end wins: run.end stamps its own processing time, so a redelivery (or a second
+	// marker) must not move the recorded end of an execution that already ended later.
+	switch {
+	case execution.EndTime != nil && (stored.EndTime == nil || execution.EndTime.Before(*stored.EndTime)):
 		stored.EndTime = cloneTimePtr(execution.EndTime)
-	} else if stored.EndTime == nil {
+	case stored.EndTime == nil:
 		stored.EndTime = &now
 	}
 	if execution.Duration != nil {

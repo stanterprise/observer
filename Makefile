@@ -36,7 +36,7 @@ export OBSERVER_VERSION := $(VERSION)
 export OBSERVER_COMMIT := $(COMMIT)
 export OBSERVER_BUILD_DATE := $(BUILD_DATE)
 
-.PHONY: all help build build-all build-ingestion build-processor build-api build-migrate run run-dev run-dev-split env-print test test-race test-cover cover-report test-nats-integration fmt vet tidy generate lint proto tools clean clean-cache mongodb-up mongodb-down mongodb-logs mongodb-shell mongodb-reset nats-up nats-down nats-logs docker-build docker-build-all docker-build-aio docker-build-ingestion docker-build-processor docker-build-api docker-up-aio docker-up-dist docker-down docker-web-dev-down web-dev-mode helm-deps helm-lint helm-template helm-template-aio helm-template-prod helm-dry-run helm-dry-run-aio helm-dry-run-prod helm-test helm-validate FORCE
+.PHONY: all help build build-all build-ingestion build-processor build-api build-migrate run run-dev run-dev-split env-print test test-race test-cover cover-report test-nats-integration fmt vet tidy generate lint proto tools clean clean-cache mongodb-up mongodb-down mongodb-logs mongodb-shell mongodb-reset nats-up nats-down nats-logs docker-build docker-build-all docker-build-aio docker-build-ingestion docker-build-processor docker-build-api docker-up-aio docker-up-dist docker-down docker-web-dev-down web-dev-mode helm-deps helm-lint helm-template helm-template-aio helm-template-prod helm-dry-run helm-dry-run-aio helm-dry-run-prod helm-test helm-validate FORCE loadtest loadtest-down
 
 .DEFAULT_GOAL := help
 
@@ -230,6 +230,34 @@ test-mongo-integration: ## Run MongoDB integration tests (requires MongoDB runni
 
 test-all-integration: ## Run all integration tests (requires NATS and MongoDB running)
 	NATS_TEST_URL=nats://localhost:4222 MONGODB_TEST_URI='$(MONGODB_URI)' go test ./tests/... -v
+
+# Load and integrity harness: tests/loadgen + scripts/loadtest/run.sh (options: scripts/loadtest/run.sh --help;
+# documentation: tests/loadgen/README.md).
+# Options are make variables given on the command line, for example
+#   make loadtest WORKLOAD=w2 REPLICAS=2 WORKERS=8 PARTITIONS=16 RTT_MS=3 REPEAT=3
+#   make loadtest SRC=/tmp/obs-loadtest/base KILL_AFTER=5 KILL_SIGNAL=KILL LOADTEST_ARGS='--ack-wait 5s'
+# Without options: w1, 2 shards, 1 replica. A variable that only exists in the environment is
+# not turned into an option here (run.sh itself reads WORKLOAD SHARDS REPLICAS WORKERS
+# PARTITIONS RTT_MS from the environment).
+LOADTEST_SCRIPT := scripts/loadtest/run.sh
+LOADTEST_ARGS ?=
+loadtest_given = $(filter command line file override,$(origin $(1)))
+loadtest_opt = $(if $(call loadtest_given,$(1)),$(if $($(1)),$(2) $($(1))))
+loadtest_flag = $(if $(call loadtest_given,$(1)),$(if $(filter-out 0 false no,$($(1))),$(2)))
+
+loadtest: ## Run the load + integrity harness (options: scripts/loadtest/run.sh --help)
+	$(LOADTEST_SCRIPT) \
+		$(call loadtest_opt,WORKLOAD,--workload) $(call loadtest_opt,SHARDS,--shards) \
+		$(call loadtest_opt,REPLICAS,--replicas) $(call loadtest_opt,WORKERS,--workers) \
+		$(call loadtest_opt,PARTITIONS,--partitions) $(call loadtest_opt,RTT_MS,--rtt-ms) \
+		$(call loadtest_opt,MODE,--mode) $(call loadtest_opt,SRC,--src) \
+		$(call loadtest_opt,REPEAT,--repeat) $(call loadtest_opt,RESULTS,--results) \
+		$(call loadtest_opt,KILL_AFTER,--kill-after) $(call loadtest_opt,KILL_SIGNAL,--kill-signal) \
+		$(call loadtest_opt,INFRA_ENV,--infra-env) $(call loadtest_flag,KEEP_INFRA,--keep-infra) \
+		$(call loadtest_flag,SCRAPE_METRICS,--scrape-metrics) $(LOADTEST_ARGS)
+
+loadtest-down: ## Remove the containers kept by loadtest KEEP_INFRA=1 (INFRA_ENV=file)
+	$(LOADTEST_SCRIPT) --down $(call loadtest_opt,INFRA_ENV,--infra-env)
 
 # Web UI targets
 web-install: ## Install Web UI dependencies

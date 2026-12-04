@@ -101,5 +101,70 @@ Services:
   kubectl logs --namespace {{ .Release.Namespace }} -l "app.kubernetes.io/instance={{ .Release.Name }},app.kubernetes.io/component=processor" -f
   kubectl logs --namespace {{ .Release.Namespace }} -l "app.kubernetes.io/instance={{ .Release.Name }},app.kubernetes.io/component=api" -f
 {{- end }}
+{{- if ne .Values.mode "aio" }}
+{{- $processor := .Values.distributed.processor }}
+{{- $processorEnv := $processor.env | default dict }}
+{{- $stream := $processorEnv.NATS_STREAM | default "tests_events" }}
+{{- $consumer := $processorEnv.NATS_CONSUMER | default "processor" }}
+{{- $fullname := include "observer.fullname" . }}
+{{- $processorPartitions := include "observer.processor.partitions" . | int }}
+{{- $ingestionPartitions := include "observer.ingestion.partitions" . | int }}
+{{- $legacyDrain := include "observer.processor.legacyDrain" . }}
+{{- $workers := int ($processor.workers | default 0) }}
+{{- $maxOpenConns := int (($processor.postgres | default dict).maxOpenConns | default 0) }}
+{{- $replicas := int $processor.replicaCount }}
+{{- if include "observer.processor.kedaEnabled" . }}
+{{- $replicas = int $processor.keda.maxReplicas }}
+{{- else if $processor.autoscaling.enabled }}
+{{- $replicas = int $processor.autoscaling.maxReplicas }}
+{{- end }}
+
+6. Processor partitions, metrics and rollout:
+  NATS_PARTITIONS: processor={{ $processorPartitions }}, ingestion={{ $ingestionPartitions }}{{ if eq $ingestionPartitions 0 }} (legacy subjects){{ end }}; legacy consumer drain: {{ if $legacyDrain }}on{{ else }}off{{ end }}
+  Partition consumers are durables named "{{ $consumer }}-pNN" on stream "{{ $stream }}".
+{{- if gt $workers 0 }}
+  Each partition is processed serially, so more than ceil({{ $processorPartitions }} partitions / {{ $workers }} workers) = {{ div (add $processorPartitions (sub $workers 1)) $workers }} processor replicas add no throughput.
+{{- end }}
+{{- if include "observer.metricsServiceEnabled" $processor }}
+  Metrics and health ({{ include "observer.metricsPort" $processor }}): kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ $fullname }}-processor-metrics {{ include "observer.metricsPort" $processor }}:{{ include "observer.metricsPort" $processor }}
+  then request /metrics, /healthz or /readyz on localhost.
+{{- end }}
+{{- if include "observer.processor.kedaEnabled" . }}
+  Processor replicas are managed by KEDA (ScaledObject {{ $fullname }}-processor); distributed.processor.autoscaling is ignored.
+{{- end }}
+{{- if gt $maxOpenConns 0 }}
+  PostgreSQL connections: up to {{ mul $replicas $maxOpenConns }} (processor replicas: {{ $replicas }} x POSTGRES_MAX_OPEN_CONNS={{ $maxOpenConns }}); keep this below max_connections or put PgBouncer in front.
+{{- end }}
+{{- if and (gt $workers 0) (gt $workers $maxOpenConns) }}
+  WARNING: distributed.processor.workers ({{ $workers }}) exceeds distributed.processor.postgres.maxOpenConns ({{ $maxOpenConns }}); workers will queue on the database pool.
+{{- end }}
+{{- if and (eq $ingestionPartitions 0) (gt $processorPartitions 0) }}
+
+  STEP 1 of 2 is active: processors consume the partitions, ingestion still publishes to the legacy subjects.
+  1. Verify the rollout and that the {{ $processorPartitions }} partition consumers exist (nats CLI against {{ if .Values.nats.enabled }}the embedded NATS, {{ $fullname }}-nats:4222{{ else }}your NATS server{{ end }}):
+       kubectl --namespace {{ .Release.Namespace }} rollout status deployment/{{ $fullname }}-processor
+       nats consumer ls {{ $stream }}
+  2. Switch ingestion to partitioned publishing, preferably between test runs, by upgrading with
+       --set distributed.ingestion.nats.partitions={{ $processorPartitions }}
+{{- else if $legacyDrain }}
+
+  Legacy drain is on: the processors also consume the legacy consumer "{{ $consumer }}" so events published before
+  ingestion was partitioned are not lost (STEP 2 of 2 of the upgrade). When it reports 0 pending and 0 ack-pending
+  messages ("nats consumer info {{ $stream }} {{ $consumer }}"), stop draining it by upgrading with
+       --set distributed.processor.nats.legacyDrain=false
+  and then delete the unused legacy durable ("nats consumer rm {{ $stream }} {{ $consumer }}").
+  On a fresh install there is no legacy backlog, so you can set it to false right away.
+
+  Upgrading an existing (pre-partition) release? The defaults switch the processor and ingestion in one step.
+  To upgrade without a gap, upgrade once with --set distributed.ingestion.nats.partitions=0 (processors first),
+  then set it to {{ $processorPartitions }} (STEP 1 of 2).
+{{- end }}
+
+  Rollback to an unpartitioned processor, strictly in this order:
+  1. Upgrade with --set distributed.ingestion.nats.partitions=0 --set distributed.processor.nats.legacyDrain=true
+  2. Wait until every partition consumer ({{ $consumer }}-pNN) on stream "{{ $stream }}" has 0 pending and 0 ack-pending messages.
+  3. Only then roll the processor image back (older image tag or helm rollback).
+  An older processor un-filters the legacy consumer and would consume partitioned events out of order.
+{{- end }}
 
 For more information, visit: https://github.com/stanterprise/observer

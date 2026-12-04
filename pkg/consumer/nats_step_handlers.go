@@ -9,6 +9,8 @@ import (
 	"time"
 
 	m "github.com/stanterprise/observer/internal/models"
+	"github.com/stanterprise/observer/internal/repository/mongodb"
+	"github.com/stanterprise/observer/pkg/partition"
 	"github.com/stanterprise/observer/pkg/storage"
 	"github.com/stanterprise/proto-go/testsystem/v1/common"
 	"github.com/stanterprise/proto-go/testsystem/v1/events"
@@ -29,11 +31,7 @@ func (c *NATSConsumer) handleStepBegin(ctx context.Context, data json.RawMessage
 		return errors.New("step is nil")
 	}
 
-	// Extract the actual test ID from TestCaseRunId
-	// TestCaseRunId format is typically: {runId}-{testId}
-	// But tests are stored with just {testId}, so we need to extract it
-
-	c.logger.Info("step start",
+	c.logger.Debug("step start",
 		"id", req.Step.Id,
 		"test_case_run_id", req.Step.TestCaseId,
 		"retry_index", req.Step.RetryIndex)
@@ -71,7 +69,7 @@ func (c *NATSConsumer) handleStepBegin(ctx context.Context, data json.RawMessage
 	}
 	for _, att := range req.Step.Attachments {
 		attachment, err := c.processAttachment(ctx, att, storage.AttachmentScope{
-			RunID: req.Step.RunId, TestID: extractTestID(req.Step.TestCaseId, req.Step.RunId),
+			RunID: req.Step.RunId, TestID: partition.ExtractTestID(req.Step.TestCaseId, req.Step.RunId),
 			AttemptIndex: req.Step.RetryIndex, StepID: req.Step.Id,
 		})
 		if err != nil {
@@ -85,20 +83,21 @@ func (c *NATSConsumer) handleStepBegin(ctx context.Context, data json.RawMessage
 		step.Duration = &nanos
 	}
 
-	runID := req.Step.RunId
-	executionID := req.Step.ExecutionId
-	testID := extractTestID(req.Step.TestCaseId, req.Step.RunId)
-	retryIndex := req.Step.RetryIndex
-	if c.bufferRepo != nil {
-		if err := c.bufferRepo.UpsertStepBegin(ctx, runID, executionID, step, testID, retryIndex); err != nil {
-			return err
-		}
+	key := mongodb.LiveStepKey{
+		RunID:        req.Step.RunId,
+		ExecutionID:  req.Step.ExecutionId,
+		TestID:       partition.ExtractTestID(req.Step.TestCaseId, req.Step.RunId),
+		AttemptIndex: req.Step.RetryIndex,
 	}
-
-	// After the step is created, schedule deferred replay sweeps so any
-	// step.end events that arrived out-of-order (deferred while waiting for
-	// this step to exist) are applied promptly.
-	c.scheduleDeferredStepReplaySweep(runID, executionID, testID, retryIndex)
+	if c.bufferRepo != nil {
+		mongoStart := time.Now()
+		err := c.bufferRepo.UpsertLiveStepBegin(ctx, key, step, streamOrdinal(ctx))
+		observeMongo("upsert_step_begin", mongoStart, err)
+		if err != nil {
+			return fmt.Errorf("upsert live step begin: %w", err)
+		}
+		c.touchLiveSteps(ctx, key)
+	}
 	return nil
 }
 
@@ -116,14 +115,13 @@ func (c *NATSConsumer) handleStepEnd(ctx context.Context, data json.RawMessage) 
 		return errors.New("step is nil")
 	}
 
-	c.logger.Info("step end",
+	c.logger.Debug("step end",
 		"id", req.Step.Id,
 		"status", req.Step.Status,
 		"retry_index", req.Step.RetryIndex)
 
-	testID := extractTestID(req.Step.TestCaseId, req.Step.RunId)
+	testID := partition.ExtractTestID(req.Step.TestCaseId, req.Step.RunId)
 	runID := req.Step.RunId
-	executionID := req.Step.ExecutionId
 	retryIndex := req.Step.RetryIndex
 
 	// Convert metadata (including error metadata from Playwright reporter)
@@ -152,10 +150,33 @@ func (c *NATSConsumer) handleStepEnd(ctx context.Context, data json.RawMessage) 
 		duration = &nanos
 	}
 
+	// The test id is derived from step.test_case_id ("{runId}-{testId}"), the
+	// attempt from step.retry_index, as test.end derives them from
+	// test_case.id and test_case.retry_index, so both sides share a buffer key.
 	if c.bufferRepo != nil {
-		if err := c.bufferRepo.UpsertStepEnd(ctx, runID, executionID, req.Step.Id, testID, retryIndex, statusToString(req.Step.Status), metadata, errorMsg, errors, duration, stepAttachments); err != nil {
-			return err
+		key := mongodb.LiveStepKey{
+			RunID:        req.Step.RunId,
+			ExecutionID:  req.Step.ExecutionId,
+			TestID:       partition.ExtractTestID(req.Step.TestCaseId, req.Step.RunId),
+			AttemptIndex: req.Step.RetryIndex,
 		}
+		end := mongodb.LiveStepEnd{
+			StepID:       req.Step.Id,
+			ParentStepID: req.Step.ParentStepId,
+			Status:       statusToString(req.Step.Status),
+			Metadata:     metadata,
+			Error:        errorMsg,
+			Errors:       errors,
+			Duration:     duration,
+			Attachments:  stepAttachments,
+		}
+		mongoStart := time.Now()
+		err := c.bufferRepo.UpsertLiveStepEnd(ctx, key, end, streamOrdinal(ctx))
+		observeMongo("upsert_step_end", mongoStart, err)
+		if err != nil {
+			return fmt.Errorf("upsert live step end: %w", err)
+		}
+		c.touchLiveSteps(ctx, key)
 	}
 
 	return nil

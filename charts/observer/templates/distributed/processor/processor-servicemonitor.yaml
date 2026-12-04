@@ -1,0 +1,39 @@
+{{- if and (eq .Values.mode "distributed") .Values.distributed.enabled (include "observer.serviceMonitorEnabled" .Values.distributed.processor) }}
+{{- /*
+  Optional Prometheus Operator ServiceMonitor (requires the monitoring.coreos.com CRDs).
+  It selects the processor metrics Service, so distributed.processor.metrics.service.enabled
+  must stay true (enforced by observer.validateTuning).
+*/}}
+{{- $monitor := .Values.distributed.processor.metrics.serviceMonitor }}
+{{- $labels := merge (deepCopy ($monitor.labels | default dict)) (fromYaml (include "observer.labels" .)) (dict "app.kubernetes.io/component" "processor") }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "observer.fullname" . }}-processor
+  {{- with $monitor.namespace }}
+  namespace: {{ . | quote }}
+  {{- end }}
+  labels:
+    {{- toYaml $labels | nindent 4 }}
+spec:
+  namespaceSelector:
+    matchNames:
+    - {{ .Release.Namespace | quote }}
+  selector:
+    matchLabels:
+      {{- include "observer.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: processor-metrics
+  endpoints:
+  - port: metrics
+    path: /metrics
+    interval: {{ $monitor.interval | default "30s" }}
+    scrapeTimeout: {{ $monitor.scrapeTimeout | default "10s" }}
+    {{- with $monitor.relabelings }}
+    relabelings:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+    {{- with $monitor.metricRelabelings }}
+    metricRelabelings:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+{{- end }}
