@@ -49,7 +49,8 @@ Dependencies may be embedded or external according to the Compose profile or Hel
 
 ### Scaling
 
-- Processors scale horizontally through durable consumer work.
+- Processors scale horizontally: the 64 partition consumers are shared by all replicas (useful replicas ≤ `ceil(partitions / workers)`). See the [scaling runbook](../PROCESSOR_RUNBOOK.md#scaling-and-sizing).
+- In AIO, ingestion, processor and API each serve metrics on their own port (9090, 9091, 9092).
 - API and web services can run behind downstream load balancers.
 - NATS can be clustered independently.
 - PostgreSQL remains the source of truth for durable run data.

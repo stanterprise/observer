@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stanterprise/observer/pkg/publisher"
+	"github.com/stanterprise/observer/pkg/telemetry"
 	events "github.com/stanterprise/proto-go/testsystem/v1/events"
 	observer "github.com/stanterprise/proto-go/testsystem/v1/observer"
 	grpc "google.golang.org/grpc"
@@ -69,7 +70,7 @@ func (s *EventServer) ReportTestBegin(ctx context.Context, in *events.TestBeginE
 	if err := validateTestID(in.TestCase.Id); err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
-	s.logger.Info("test start", "run_id", in.TestCase.RunId, "title", in.TestCase.Name, "metadata_count", len(in.TestCase.Metadata))
+	s.logger.Debug("test start", "run_id", in.TestCase.RunId, "title", in.TestCase.Name, "metadata_count", len(in.TestCase.Metadata))
 
 	// Publish to NATS if publisher is configured
 	if s.publisher != nil {
@@ -92,7 +93,7 @@ func (s *EventServer) ReportTestEnd(ctx context.Context, in *events.TestEndEvent
 	if err := validateTestID(in.TestCase.Id); err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
-	s.logger.Info("test end", "id", in.TestCase.Id, "status", in.TestCase.Status)
+	s.logger.Debug("test end", "id", in.TestCase.Id, "status", in.TestCase.Status)
 
 	// Publish to NATS if publisher is configured
 	if s.publisher != nil {
@@ -115,7 +116,7 @@ func (s *EventServer) ReportStepBegin(ctx context.Context, in *events.StepBeginE
 	if in.Step.Id == "" {
 		return nil, status.Error(codes.InvalidArgument, "step.id is required")
 	}
-	s.logger.Info("step start", "id", in.Step.Id, "title", in.Step.Title, "category", in.Step.Category)
+	s.logger.Debug("step start", "id", in.Step.Id, "title", in.Step.Title, "category", in.Step.Category)
 
 	// Publish to NATS if publisher is configured
 	if s.publisher != nil {
@@ -138,7 +139,7 @@ func (s *EventServer) ReportStepEnd(ctx context.Context, in *events.StepEndEvent
 	if in.Step.Id == "" {
 		return nil, status.Error(codes.InvalidArgument, "step.id is required")
 	}
-	s.logger.Info("step end", "id", in.Step.Id, "status", in.Step.Status)
+	s.logger.Debug("step end", "id", in.Step.Id, "status", in.Step.Status)
 
 	// Publish to NATS if publisher is configured
 	if s.publisher != nil {
@@ -161,7 +162,7 @@ func (s *EventServer) ReportSuiteBegin(ctx context.Context, in *events.SuiteBegi
 	if in.Suite.Id == "" {
 		return nil, status.Error(codes.InvalidArgument, "suite.id is required")
 	}
-	s.logger.Info("suite start", "id", in.Suite.Id, "name", in.Suite.Name)
+	s.logger.Debug("suite start", "id", in.Suite.Id, "name", in.Suite.Name)
 
 	// Publish to NATS if publisher is configured
 	if s.publisher != nil {
@@ -184,7 +185,7 @@ func (s *EventServer) ReportSuiteEnd(ctx context.Context, in *events.SuiteEndEve
 	if in.Suite.Id == "" {
 		return nil, status.Error(codes.InvalidArgument, "suite.id is required")
 	}
-	s.logger.Info("suite end", "id", in.Suite.Id, "status", in.Suite.Status)
+	s.logger.Debug("suite end", "id", in.Suite.Id, "status", in.Suite.Status)
 
 	// Publish to NATS if publisher is configured
 	if s.publisher != nil {
@@ -244,7 +245,7 @@ func (s *EventServer) ReportStdError(ctx context.Context, in *events.StdErrorEve
 	if in.TestId == "" {
 		return nil, status.Error(codes.InvalidArgument, "test_id is required")
 	}
-	s.logger.Info("stderr", "test_id", in.TestId, "length", len(in.Message))
+	s.logger.Debug("stderr", "test_id", in.TestId, "length", len(in.Message))
 
 	// Publish to NATS if publisher is configured
 	if s.publisher != nil {
@@ -264,7 +265,7 @@ func (s *EventServer) ReportStdOutput(ctx context.Context, in *events.StdOutputE
 	if in.TestId == "" {
 		return nil, status.Error(codes.InvalidArgument, "test_id is required")
 	}
-	s.logger.Info("stdout", "test_id", in.TestId, "length", len(in.Message))
+	s.logger.Debug("stdout", "test_id", in.TestId, "length", len(in.Message))
 
 	// Publish to NATS if publisher is configured
 	if s.publisher != nil {
@@ -370,9 +371,13 @@ func newGRPCServer(logger *slog.Logger, key string) *grpc.Server {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(&noopWriter{}, nil))
 	}
+	// Order: recovery (outermost) → logging → metrics → auth → handler. The
+	// metrics interceptor defers RequestFinished, so a panic that recovery
+	// catches still balances the in-flight gauge.
 	unaryInterceptors := []grpc.UnaryServerInterceptor{
 		recoveryInterceptor(logger),
 		loggingInterceptor(logger),
+		metricsInterceptor(),
 	}
 	streamInterceptors := []grpc.StreamServerInterceptor{}
 	if key != "" {
@@ -442,6 +447,21 @@ func recoveryInterceptor(logger *slog.Logger) grpc.UnaryServerInterceptor {
 	}
 }
 
+// metricsInterceptor tracks the in-flight event RPCs in
+// observer_ingestion_inflight_requests. Health and reflection calls are not
+// counted. Publish timing and results are recorded by the publisher.
+func metricsInterceptor() grpc.UnaryServerInterceptor {
+	return func(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
+		if !requiresIngestionAuth(info.FullMethod) {
+			return handler(ctx, req)
+		}
+		m := telemetry.Ingestion()
+		m.RequestStarted()
+		defer m.RequestFinished()
+		return handler(ctx, req)
+	}
+}
+
 // loggingInterceptor logs all gRPC calls with duration and status.
 func loggingInterceptor(logger *slog.Logger) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
@@ -455,7 +475,11 @@ func loggingInterceptor(logger *slog.Logger) grpc.UnaryServerInterceptor {
 		}
 
 		peer, _ := peer.FromContext(ctx)
-		logger.Info("grpc call",
+		level := slog.LevelDebug
+		if err != nil {
+			level = slog.LevelWarn
+		}
+		logger.Log(ctx, level, "grpc call",
 			"method", info.FullMethod,
 			"duration_ms", duration.Milliseconds(),
 			"status", code.String(),

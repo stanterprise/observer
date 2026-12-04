@@ -17,13 +17,20 @@ This folder contains contributor and implementation documentation for Observer. 
 - Deployment modes (AIO vs distributed): [architecture/03-modes.md](architecture/03-modes.md)
 - Docker Compose details: [architecture/04-docker-compose.md](architecture/04-docker-compose.md)
 - Dockerfiles: [architecture/05-dockerfile.md](architecture/05-dockerfile.md)
-- Live-step buffer schema (MongoDB): [architecture/07-database-schema.md](architecture/07-database-schema.md)
+- Live-step buffer schema (MongoDB `live_steps`) and run-end barrier tables: [architecture/07-database-schema.md](architecture/07-database-schema.md)
+- Partitioning decision (ADR 0001, fixed 64 partitions): [architecture/adr-0001-fixed-64-partitions.md](architecture/adr-0001-fixed-64-partitions.md)
 - Roadmap / next steps: [architecture/10-next-steps.md](architecture/10-next-steps.md)
 
 ## Integrations
 
 - Playwright reporter integration (user configuration): [observer.stanterprise.com/docs/integrations/playwright-reporter](https://observer.stanterprise.com/docs/integrations/playwright-reporter/)
 - Reporter integration internals: [architecture/08-reporter-integration.md](architecture/08-reporter-integration.md)
+
+## Operations and performance
+
+- Processor runbook (scaling, rollout/rollback, run-end barriers, DLQ, metrics, alerts, troubleshooting): [PROCESSOR_RUNBOOK.md](PROCESSOR_RUNBOOK.md)
+- Processor throughput (method, baseline, acceptance results): [PROCESSOR_THROUGHPUT.md](PROCESSOR_THROUGHPUT.md)
+- Load and integrity harness: [../tests/loadgen/README.md](../tests/loadgen/README.md)
 
 ## Real-time (WebSocket)
 

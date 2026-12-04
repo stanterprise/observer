@@ -1,0 +1,24 @@
+{{- if and (eq .Values.mode "distributed") .Values.distributed.enabled (include "observer.metricsServiceEnabled" .Values.distributed.ingestion) }}
+{{- /*
+  Separate from the gRPC Service so that scraping never shares a load-balanced endpoint with
+  clients. It carries its own component label so selectors on
+  app.kubernetes.io/component=ingestion keep matching only the gRPC Service.
+*/}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ printf "%s-ingestion-metrics" (include "observer.fullname" .) | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "observer.labels" . | nindent 4 }}
+    app.kubernetes.io/component: ingestion-metrics
+spec:
+  type: ClusterIP
+  ports:
+  - port: {{ include "observer.metricsPort" .Values.distributed.ingestion }}
+    targetPort: metrics
+    protocol: TCP
+    name: metrics
+  selector:
+    {{- include "observer.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: ingestion
+{{- end }}

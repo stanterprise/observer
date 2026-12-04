@@ -10,6 +10,7 @@ import (
 	"time"
 
 	m "github.com/stanterprise/observer/internal/models"
+	"github.com/stanterprise/observer/internal/repository/mongodb"
 	"github.com/stanterprise/observer/pkg/storage"
 	"github.com/stanterprise/proto-go/testsystem/v1/common"
 	events "github.com/stanterprise/proto-go/testsystem/v1/events"
@@ -40,17 +41,11 @@ func (c *NATSConsumer) handleTestBegin(ctx context.Context, data json.RawMessage
 		return errors.New("test_case is nil")
 	}
 
-	c.logger.Info("test start",
+	c.logger.Debug("test start",
 		"id", req.TestCase.Id,
 		"run_id", req.TestCase.RunId,
 		"execution_id", req.TestCase.ExecutionId,
 		"title", req.TestCase.Name)
-
-	var startTime *time.Time
-	if req.TestCase.StartTime != nil {
-		t := req.TestCase.StartTime.AsTime()
-		startTime = &t
-	}
 
 	// Convert attachments
 	attachments := make([]map[string]interface{}, 0, len(req.TestCase.Attachments))
@@ -72,29 +67,16 @@ func (c *NATSConsumer) handleTestBegin(ctx context.Context, data json.RawMessage
 	ensureRelationalTestSuiteID(relationalTest, suiteID)
 	relationalAttempt := m.TestCaseRunToRelationalAttempt(req.TestCase, attachments)
 	if c.pgRepo.IsConfigured() {
-		if err := c.pgRepo.UpsertTestBegin(ctx, relationalTest, relationalAttempt); err != nil {
+		pgStart := time.Now()
+		err := c.pgRepo.UpsertTestBegin(ctx, relationalTest, relationalAttempt)
+		observePG("upsert_test_begin", pgStart)
+		if err != nil {
 			return fmt.Errorf("upsert relational test begin: %w", err)
 		}
+		// A new test row counts towards total/running.
+		c.stats.MarkDirty(runID)
+		c.noteLateEvent(ctx, "test.begin", runID, executionID, false)
 	}
-
-	if c.bufferRepo != nil {
-		if err := c.bufferRepo.SyncActiveTestSteps(ctx, runID, executionID, req.TestCase.Id, req.TestCase.RetryIndex, startTime); err != nil {
-			return fmt.Errorf("sync active test steps: %w", err)
-		}
-	}
-
-	// Replay deferred steps asynchronously so test.begin processing is not
-	// blocked by a large backlog and can be acked within JetStream AckWait.
-	testID := req.TestCase.Id
-	retryIndex := req.TestCase.RetryIndex
-	go func(runID, executionID, testID string, retryIndex int32) {
-		replayCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		c.replayDeferredStepsForTest(replayCtx, runID, executionID, testID, retryIndex)
-	}(runID, executionID, testID, retryIndex)
-	// Schedule additional delayed sweeps to catch step.end events that arrive
-	// out-of-order after test.begin but before step.begin creates the step.
-	c.scheduleDeferredStepReplaySweep(runID, executionID, req.TestCase.Id, req.TestCase.RetryIndex)
 	return nil
 }
 
@@ -112,7 +94,7 @@ func (c *NATSConsumer) handleTestEnd(ctx context.Context, data json.RawMessage) 
 		return errors.New("test_case is nil")
 	}
 
-	c.logger.Info("test finish",
+	c.logger.Debug("test finish",
 		"id", req.TestCase.Id,
 		"run_id", req.TestCase.RunId,
 		"execution_id", req.TestCase.ExecutionId,
@@ -136,45 +118,51 @@ func (c *NATSConsumer) handleTestEnd(ctx context.Context, data json.RawMessage) 
 	ensureRelationalTestSuiteID(relationalTest, req.TestCase.TestSuiteId)
 	relationalAttempt := m.TestCaseRunToRelationalAttempt(req.TestCase, attachments)
 
-	if c.pgRepo.IsConfigured() {
-		buffered := false
-		if c.bufferRepo != nil {
-			steps, hasBuffer, err := c.bufferRepo.PrepareActiveTestStepsFlush(ctx, runID, executionID, req.TestCase.Id, req.TestCase.RetryIndex)
-			if err != nil {
-				return fmt.Errorf("prepare active test steps flush: %w", err)
-			}
-			if hasBuffer {
-				buffered = true
-				relationalAttempt.StepsCount = int32(len(steps))
-				rawSteps, err := m.StepFromDocuments(steps)
-				if err != nil {
-					if resetErr := c.bufferRepo.ResetActiveTestStepsFlushState(ctx, runID, executionID, req.TestCase.Id, req.TestCase.RetryIndex); resetErr != nil {
-						c.logger.Warn("failed to reset active test step buffer after marshal error", "run_id", runID, "test_id", req.TestCase.Id, "retry_index", req.TestCase.RetryIndex, "error", resetErr)
-					}
-					return fmt.Errorf("marshal attempt steps: %w", err)
-				}
-				relationalAttempt.Steps = rawSteps
-
-			}
-		}
-
-		if err := c.pgRepo.FinalizeTestEnd(ctx, relationalTest, relationalAttempt); err != nil {
-			if buffered && c.bufferRepo != nil {
-				if resetErr := c.bufferRepo.ResetActiveTestStepsFlushState(ctx, runID, executionID, req.TestCase.Id, req.TestCase.RetryIndex); resetErr != nil {
-					c.logger.Warn("failed to reset active test step buffer after postgres failure", "run_id", runID, "test_id", req.TestCase.Id, "retry_index", req.TestCase.RetryIndex, "error", resetErr)
-				}
-			}
-			return fmt.Errorf("finalize relational test end: %w", err)
-		}
-
-		if buffered && c.bufferRepo != nil {
-			if err := c.bufferRepo.DeleteActiveTestSteps(ctx, runID, executionID, req.TestCase.Id, req.TestCase.RetryIndex); err != nil {
-				return fmt.Errorf("delete active test steps after flush: %w", err)
-			}
-		}
+	if !c.pgRepo.IsConfigured() {
+		return nil
 	}
 
-	return nil
+	finalize := func() error {
+		pgStart := time.Now()
+		err := c.pgRepo.FinalizeTestEnd(ctx, relationalTest, relationalAttempt)
+		observePG("finalize_test_end", pgStart)
+		if err != nil {
+			return fmt.Errorf("finalize relational test end: %w", err)
+		}
+		// Marked after the commit: the debounced recompute then sees this test.
+		c.stats.MarkDirty(runID)
+		c.noteLateEvent(ctx, "test.end", runID, executionID, true)
+		return nil
+	}
+	if c.bufferRepo == nil {
+		return finalize()
+	}
+
+	// The step documents are read (and the tree rebuilt) before the PG
+	// transaction opens, so no pooled PG connection is held during Mongo I/O.
+	// They are deleted only after the commit; a crash in between leaves them for
+	// the redelivered test.end, which rewrites the same JSON. When nothing is
+	// buffered (a redelivery after the delete) the stored steps stay untouched.
+	key := mongodb.LiveStepKey{RunID: runID, ExecutionID: executionID, TestID: req.TestCase.Id, AttemptIndex: req.TestCase.RetryIndex}
+	fl := flushObservation{start: time.Now()}
+	err := c.bufferRepo.FlushLiveSteps(ctx, key, func(steps []*m.StepDocument, found bool) error {
+		if found {
+			rawSteps, err := m.StepFromDocuments(steps)
+			if err != nil {
+				return fmt.Errorf("marshal attempt steps: %w", err)
+			}
+			relationalAttempt.StepsCount = int32(len(steps))
+			relationalAttempt.Steps = rawSteps
+			fl.steps, fl.bytes, fl.found = len(steps), len(*rawSteps), true
+		}
+		callbackStart := time.Now()
+		err := finalize()
+		fl.callback = time.Since(callbackStart)
+		fl.callbackErr = err
+		return err
+	})
+	fl.report(err)
+	return err
 }
 
 // handleTestFailure processes a test failure event
@@ -187,7 +175,7 @@ func (c *NATSConsumer) handleTestFailure(ctx context.Context, data json.RawMessa
 		return fmt.Errorf("unmarshal test failure event: %w", err)
 	}
 
-	c.logger.Info("test failure",
+	c.logger.Debug("test failure",
 		"run_id", req.RunId,
 		"test_id", req.TestId,
 		"message_len", len(req.FailureMessage))
@@ -222,12 +210,13 @@ func (c *NATSConsumer) handleTestFailure(ctx context.Context, data json.RawMessa
 		Attachments:    attachments,
 	}
 
-	// Fetch test document to get retry_index (failure events don't include it)
-	// MongoDB GetTestFromRun and AppendTestFailure removed (legacy)
-	// Use Postgres only
-	retryIndex := int32(0)
+	// The failure belongs to the attempt identified by the event's retry_index.
+	retryIndex := req.RetryIndex
 	if c.pgRepo.IsConfigured() {
-		if err := c.pgRepo.AppendTestFailure(ctx, req.RunId, req.ExecutionId, req.TestId, retryIndex, &failure); err != nil {
+		pgStart := time.Now()
+		err := c.pgRepo.AppendTestFailure(ctx, req.RunId, req.ExecutionId, req.TestId, retryIndex, &failure)
+		observePG("append_test_failure", pgStart)
+		if err != nil {
 			return fmt.Errorf("append relational test failure: %w", err)
 		}
 	}
@@ -244,7 +233,7 @@ func (c *NATSConsumer) handleTestError(ctx context.Context, data json.RawMessage
 		return fmt.Errorf("unmarshal test error event: %w", err)
 	}
 
-	c.logger.Info("test error",
+	c.logger.Debug("test error",
 		"run_id", req.RunId,
 		"test_id", req.TestId,
 		"message_len", len(req.ErrorMessage))
@@ -279,12 +268,13 @@ func (c *NATSConsumer) handleTestError(ctx context.Context, data json.RawMessage
 		Attachments:  attachments,
 	}
 
-	// Fetch test document to get retry_index (error events don't include it)
-	// MongoDB GetTestFromRun and AppendTestError removed (legacy)
-	// Use Postgres only
-	retryIndex := int32(0)
+	// The error belongs to the attempt identified by the event's retry_index.
+	retryIndex := req.RetryIndex
 	if c.pgRepo.IsConfigured() {
-		if err := c.pgRepo.AppendTestError(ctx, req.RunId, req.ExecutionId, req.TestId, retryIndex, &errorDoc); err != nil {
+		pgStart := time.Now()
+		err := c.pgRepo.AppendTestError(ctx, req.RunId, req.ExecutionId, req.TestId, retryIndex, &errorDoc)
+		observePG("append_test_error", pgStart)
+		if err != nil {
 			return fmt.Errorf("append relational test error: %w", err)
 		}
 	}
@@ -333,7 +323,7 @@ func (c *NATSConsumer) processAttachment(ctx context.Context, att *common.Attach
 				attMap["size"] = metadata.Size
 				attMap["storage"] = c.storageDriver.Name()
 				attMap["uploaded_at"] = metadata.UploadedAt
-				c.logger.Info("attachment stored externally",
+				c.logger.Debug("attachment stored externally",
 					"size", metadata.Size,
 					"storage", c.storageDriver.Name())
 			}
@@ -351,27 +341,4 @@ func (c *NATSConsumer) processAttachment(ctx context.Context, att *common.Attach
 	}
 
 	return attMap, nil
-}
-
-// scheduleDeferredStepReplaySweep performs a small number of delayed replay
-// attempts after test or step creation succeeds. This resolves the common
-// out-of-order case where step.end arrives after test.begin but before
-// step.begin has created the step: the step.end is deferred, but no further
-// test.begin will arrive to trigger another replay after step.begin runs.
-func (c *NATSConsumer) scheduleDeferredStepReplaySweep(runID, executionID, testID string, retryIndex int32) {
-	delays := []time.Duration{
-		100 * time.Millisecond,
-		250 * time.Millisecond,
-		500 * time.Millisecond,
-	}
-
-	go func() {
-		for _, delay := range delays {
-			<-time.After(delay)
-
-			attemptCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			c.replayDeferredStepsForTest(attemptCtx, runID, executionID, testID, retryIndex)
-			cancel()
-		}
-	}()
 }

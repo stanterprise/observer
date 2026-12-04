@@ -36,13 +36,14 @@ Test Reporter -> Ingestion (gRPC) -> NATS JetStream ---> Processor -> PostgreSQL
 
 1. Ingestion Service (`cmd/ingestion/`)
    - Stateless gRPC endpoint
-   - Validates events and publishes to NATS
+   - Validates events and publishes to NATS on partition subjects (`tests.events.v1.pNN.<type>`, `NATS_PARTITIONS` default 64); fans `run.end` out to all partitions
    - No direct persistence
 
 2. Processor Service (`cmd/processor/`)
-   - NATS JetStream consumer
-   - Writes relational execution data to PostgreSQL via `internal/repository/postgres/`
-   - Uses MongoDB only for live in-flight step buffering (`live_step_buffers`)
+   - One durable JetStream consumer per partition (`<NATS_CONSUMER>-pNN`, `MaxAckPending=1`) plus a worker semaphore (`PROCESSOR_WORKERS`); engine in `pkg/consumer/`, routing/keys in `pkg/partition/`
+   - Writes relational execution data to PostgreSQL via `internal/repository/postgres/`; run finalization uses the run-end barrier (`run_end_barriers`) and `run_stats` is recomputed by a debounced scheduler
+   - Uses MongoDB only for live in-flight step buffering (`live_steps`, one doc per step; legacy `live_step_buffers` is dual-read)
+   - Failure classes: permanent → DLQ; infra → retried, never DLQ; data → retried then DLQ
 
 3. API Service (`cmd/api/`)
    - REST + WebSocket
@@ -75,7 +76,7 @@ Use these locations only for that scope:
 
 - Connection/index setup: `internal/database/mongodb.go`
 - Repository: `internal/repository/mongodb/`
-- Main collection: `live_step_buffers`
+- Main collection: `live_steps` (legacy `live_step_buffers` is still read for in-flight tests during migration)
 
 Do not introduce new durable read models in MongoDB unless explicitly requested.
 
@@ -174,18 +175,21 @@ MongoDB changes should be minimal and scoped to transient buffer documents/index
 
 ### Publisher
 
-Located in `pkg/publisher/nats.go`.
+Located in `pkg/publisher/nats.go` (routing in `pkg/publisher/route.go`, partition keys/subjects in `pkg/partition/`).
 
 - Ingestion validates gRPC request
-- Publishes event envelope to JetStream
+- Publishes event envelope to JetStream on `tests.events.v1.p<NN>.<type>` with `Nats-Msg-Id`; `run.end` goes to every partition
+- The partition count is fixed per stream (see `docs/architecture/adr-0001-fixed-64-partitions.md`)
 
 ### Consumers
 
-Processor consumes events and routes them by type.
+Processor consumes events per partition and routes them by type.
 
 - Persist durable execution state in PostgreSQL
 - Use MongoDB only for in-flight step buffering
-- Acknowledge unknown or irrelevant events to avoid redelivery loops
+- Keep handlers idempotent: redelivery and duplicates are expected
+- Never block a partition on a poison message: permanent errors go to the DLQ; infra errors are retried
+- Operations: `docs/PROCESSOR_RUNBOOK.md`
 
 ## gRPC Service Conventions
 
@@ -256,10 +260,17 @@ For service-specific runtime env examples, prefer:
 - `NATS_URL`
 - `NATS_STREAM`
 - `NATS_SUBJECT_PREFIX`
+- `NATS_PARTITIONS` (default `64`; `0` = legacy subjects, rollout/rollback only)
+- `METRICS_PORT` (default `9090`)
 
 ### Processor
 
 - `NATS_URL`, `NATS_STREAM`, `NATS_CONSUMER`
+- `NATS_PARTITIONS` (64), `PROCESSOR_WORKERS` (8), `PROCESSOR_HANDLER_TIMEOUT`, `NATS_ACK_WAIT`, `NATS_NAK_SCHEDULE`, `NATS_LEGACY_DRAIN`, `PROCESSOR_SHUTDOWN_TIMEOUT`
+- `STATS_DEBOUNCE`, `RUN_END_BARRIER_TIMEOUT`, `HEAVY_FLUSH_CONCURRENCY`, `MONGO_STEP_BUFFER_TTL`
+- `POSTGRES_MAX_OPEN_CONNS`, `POSTGRES_MAX_IDLE_CONNS`, `POSTGRES_CONN_MAX_LIFETIME`, `MONGODB_MAX_POOL_SIZE`, `MONGODB_MIN_POOL_SIZE`
+- `METRICS_PORT`, `OTEL_EXPORTER_OTLP_ENDPOINT`
+- Full table: `cmd/processor/README.md` (deprecated no-ops: `-batch-size`, `-max-wait`, `DEFER_QUEUE_*`, `RETAIN_MESSAGES`)
 - `POSTGRES_DSN` or `DATABASE_URL` (primary persistence path)
 - `MONGODB_URI` or `MONGO_URI` (live step buffer path)
 
@@ -339,10 +350,10 @@ Follow existing project visual language and accessibility requirements.
 ### Debug MongoDB Buffer Path
 
 - Verify Mongo env (`MONGODB_URI` / `MONGO_URI`)
-- Confirm `live_step_buffers` indexes are created at startup
+- Confirm `live_steps` indexes (`live_steps_b_o_idx`, TTL on `ttl_at`) are created at startup
 - Scope debugging to active step buffering only
 
 ### Debug NATS
 
-- Check NATS logs and stream/consumer state
-- Validate ack/NAK behavior and DLQ routing where configured
+- Check NATS logs and stream/consumer state (`nats consumer ls tests_events`: one `processor-pNN` per partition)
+- Validate ack/NAK behavior and DLQ routing (`tests.events.v1.dlq`); see `docs/PROCESSOR_RUNBOOK.md`

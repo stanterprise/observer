@@ -7,7 +7,7 @@ metadata:
     {{- include "observer.labels" . | nindent 4 }}
     app.kubernetes.io/component: processor
 spec:
-  {{- if not .Values.distributed.processor.autoscaling.enabled }}
+  {{- if not (or .Values.distributed.processor.autoscaling.enabled (include "observer.processor.kedaEnabled" .)) }}
   replicas: {{ .Values.distributed.processor.replicaCount }}
   {{- end }}
   selector:
@@ -16,15 +16,16 @@ spec:
       app.kubernetes.io/component: processor
   template:
     metadata:
-      {{- with .Values.podAnnotations }}
+      {{- with include "observer.podAnnotations" (dict "root" . "metrics" .Values.distributed.processor.metrics) }}
       annotations:
-        {{- toYaml . | nindent 8 }}
+        {{- . | nindent 8 }}
       {{- end }}
       labels:
         {{- include "observer.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: processor
     spec:
       serviceAccountName: {{ include "observer.serviceAccountName" . }}
+      terminationGracePeriodSeconds: {{ include "observer.processor.terminationGracePeriodSeconds" . }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -65,6 +66,10 @@ spec:
           {{- toYaml .Values.securityContext | nindent 10 }}
         image: {{ include "observer.image" (dict "component" "processor" "Values" .Values "Chart" .Chart) }}
         imagePullPolicy: {{ include "observer.image.pullPolicy" . }}
+        ports:
+        - name: metrics
+          containerPort: {{ include "observer.metricsPort" .Values.distributed.processor }}
+          protocol: TCP
         env:
         - name: NATS_URL
           valueFrom:
@@ -123,6 +128,9 @@ spec:
         - name: AWS_CA_BUNDLE
           value: {{ printf "%s/ca.crt" (.Values.customCA.mountPath | default "/etc/ssl/certs/custom-ca") | quote }}
         {{- end }}
+        {{- with include "observer.processor.tuningEnv" . | trim }}
+        {{- . | nindent 8 }}
+        {{- end }}
 {{ include "observer.renderFilteredEnv" (dict "env" .Values.distributed.processor.env "excluded" (list "NATS_URL" "POSTGRES_DSN" "MONGODB_URI")) | nindent 8 }}
         {{- with .Values.extraEnv }}
         {{- range $key, $value := . }}
@@ -143,25 +151,32 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
         {{- end }}
-        livenessProbe:
-          exec:
-            command:
-            - /bin/sh
-            - -c
-            - kill -0 1
-          initialDelaySeconds: 15
-          periodSeconds: 10
-          timeoutSeconds: 5
-          failureThreshold: 3
-        readinessProbe:
-          exec:
-            command:
-            - /bin/sh
-            - -c
-            - kill -0 1
-          initialDelaySeconds: 5
+        {{- /*
+          Probes use the metrics port: /healthz reports that the process and its consumer loops are
+          alive, /readyz that NATS, PostgreSQL and MongoDB are reachable. The startup probe gives a
+          cold start (database connections, 64 partition consumers) up to three minutes before the
+          liveness probe takes over.
+        */}}
+        startupProbe:
+          httpGet:
+            path: /healthz
+            port: metrics
           periodSeconds: 5
           timeoutSeconds: 3
+          failureThreshold: 36
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: metrics
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 6
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: metrics
+          periodSeconds: 10
+          timeoutSeconds: 5
           failureThreshold: 3
         resources:
           {{- toYaml .Values.distributed.processor.resources | nindent 10 }}

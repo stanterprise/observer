@@ -40,6 +40,117 @@ assert_render_count() {
   fi
 }
 
+# Like assert_render_fails, but the failure must come from values.schema.json: Helm reports
+# schema violations before rendering any template, so a template-level fail that happens to
+# mention the same key (for example a cross-field check) cannot satisfy it.
+assert_schema_rejects() {
+  local name="$1"
+  local key="$2"
+  shift 2
+
+  local output
+  if output=$(helm template observer "${CHART_INPUT}" "$@" 2>&1); then
+    echo "ERROR: ${name} unexpectedly rendered successfully"
+    exit 1
+  fi
+
+  if [[ "${output}" != *"values don't meet the specifications of the schema"* ]]; then
+    echo "ERROR: ${name} was not rejected by values.schema.json"
+    printf '%s\n' "${output}"
+    exit 1
+  fi
+
+  if [[ "${output}" != *"${key}"* && "${output//\//.}" != *"${key}"* ]]; then
+    echo "ERROR: ${name} was rejected by the schema without mentioning ${key}"
+    printf '%s\n' "${output}"
+    exit 1
+  fi
+}
+
+assert_contains() {
+  local name="$1"
+  local text="$2"
+  local output="$3"
+
+  if [[ "${output}" != *"${text}"* ]]; then
+    echo "ERROR: ${name} is missing: ${text}"
+    exit 1
+  fi
+}
+
+# Prints the value of the first environment variable called $1 in the manifest on stdin.
+env_value() {
+  awk -v name="$1" '
+    found {
+      if ($1 == "value:") {
+        sub(/^[[:space:]]*value:[[:space:]]*/, "")
+        gsub(/"/, "")
+        print
+        exit
+      }
+      found = 0
+    }
+    $0 ~ "^[[:space:]]*- name: " name "$" { found = 1 }
+  '
+}
+
+assert_env_count() {
+  local context="$1"
+  local name="$2"
+  local expected="$3"
+  local rendered="$4"
+  local actual
+
+  actual="$(grep -c -E "^[[:space:]]*- name: ${name}\$" <<< "${rendered}" || true)"
+  if [[ "${actual}" -ne "${expected}" ]]; then
+    echo "ERROR: ${context}: environment variable ${name} appeared ${actual} times; expected ${expected}"
+    exit 1
+  fi
+}
+
+# Asserts that environment variable $2 renders exactly once with value $3.
+assert_env() {
+  local context="$1"
+  local name="$2"
+  local expected="$3"
+  local rendered="$4"
+  local actual
+
+  actual="$(env_value "${name}" <<< "${rendered}")"
+  if [[ "${actual}" != "${expected}" ]]; then
+    echo "ERROR: ${context}: ${name} rendered as '${actual}'; expected '${expected}'"
+    exit 1
+  fi
+  assert_env_count "${context}" "${name}" 1 "${rendered}"
+}
+
+# Renders one distributed Deployment: render_deployment processor|ingestion [helm args...].
+render_deployment() {
+  local component="$1"
+  shift
+  helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" "$@" \
+    --show-only "templates/distributed/${component}/${component}-deployment.yaml"
+}
+
+# Prints the NOTES.txt of a client-side dry-run install; helm template never prints it.
+# Returns 2 when this environment cannot render it: Helm 3 builds Kubernetes objects even for
+# --dry-run=client, so it needs a reachable cluster that knows every rendered kind (CI has
+# none), whereas Helm 4 renders client-side. Any other failure is returned as 1.
+render_notes() {
+  local output
+  if ! output="$(helm install observer "${CHART_INPUT}" --dry-run=client "${distributed_auth_args[@]}" "$@" 2>&1)"; then
+    case "${output}" in
+      *"cluster unreachable"* | *"resource mapping not found"* | *"no matches for kind"*)
+        return 2
+        ;;
+    esac
+    echo "ERROR: helm install --dry-run=client failed" >&2
+    printf '%s\n' "${output}" >&2
+    return 1
+  fi
+  awk '/^NOTES:/ { found = 1; next } found' <<< "${output}"
+}
+
 test_nats_readiness() {
   local enabled disabled secret external explicit renamed component deployment init output option
   enabled="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}")"
@@ -117,6 +228,509 @@ test_nats_readiness() {
     --set distributed.natsReadiness.healthUrl=https://health.example.com/healthz > /dev/null
 }
 
+test_tuning_defaults() {
+  local processor ingestion pair
+  local processor_defaults=(
+    NATS_PARTITIONS=64
+    PROCESSOR_WORKERS=8
+    NATS_ACK_WAIT=15s
+    NATS_NAK_SCHEDULE=250ms,1s,5s,15s
+    NATS_LEGACY_DRAIN=true
+    PROCESSOR_SHUTDOWN_TIMEOUT=25s
+    STATS_DEBOUNCE=1s
+    RUN_END_BARRIER_TIMEOUT=2m
+    HEAVY_FLUSH_CONCURRENCY=2
+    POSTGRES_MAX_OPEN_CONNS=25
+    POSTGRES_MAX_IDLE_CONNS=5
+    POSTGRES_CONN_MAX_LIFETIME=30m
+    MONGODB_MAX_POOL_SIZE=50
+    MONGODB_MIN_POOL_SIZE=10
+    MONGO_STEP_BUFFER_TTL=15m
+    METRICS_PORT=9090
+  )
+
+  processor="$(render_deployment processor)"
+  for pair in "${processor_defaults[@]}"; do
+    assert_env "default processor" "${pair%%=*}" "${pair#*=}" "${processor}"
+  done
+  assert_env_count "default processor" OTEL_EXPORTER_OTLP_ENDPOINT 0 "${processor}"
+  assert_env "default processor" NATS_STREAM tests_events "${processor}"
+  assert_env "default processor" NATS_CONSUMER processor "${processor}"
+  assert_render_count "default processor replicas" '  replicas: 1' 1 "${processor}"
+
+  ingestion="$(render_deployment ingestion)"
+  assert_env "default ingestion" NATS_PARTITIONS 64 "${ingestion}"
+  assert_env "default ingestion" METRICS_PORT 9090 "${ingestion}"
+  assert_env "default ingestion" PORT 50051 "${ingestion}"
+  assert_env "default ingestion" NATS_STREAM tests_events "${ingestion}"
+  assert_env_count "default ingestion" OTEL_EXPORTER_OTLP_ENDPOINT 0 "${ingestion}"
+  assert_env_count "processor setting on ingestion" PROCESSOR_WORKERS 0 "${ingestion}"
+  assert_env_count "processor setting on ingestion" NATS_LEGACY_DRAIN 0 "${ingestion}"
+}
+
+test_tuning_overrides() {
+  local processor ingestion pair
+  local processor_overrides=(
+    NATS_PARTITIONS=32
+    PROCESSOR_WORKERS=12
+    NATS_ACK_WAIT=20s
+    NATS_NAK_SCHEDULE=100ms,500ms,2s
+    NATS_LEGACY_DRAIN=false
+    PROCESSOR_SHUTDOWN_TIMEOUT=1m30s
+    STATS_DEBOUNCE=500ms
+    RUN_END_BARRIER_TIMEOUT=5m
+    HEAVY_FLUSH_CONCURRENCY=3
+    POSTGRES_MAX_OPEN_CONNS=40
+    POSTGRES_MAX_IDLE_CONNS=10
+    POSTGRES_CONN_MAX_LIFETIME=1h
+    MONGODB_MAX_POOL_SIZE=80
+    MONGODB_MIN_POOL_SIZE=20
+    MONGO_STEP_BUFFER_TTL=30m
+    METRICS_PORT=9191
+    OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector.monitoring.svc:4317
+  )
+
+  # Every structured processor value reaches its environment variable. The ingestion
+  # partition count must follow the processor's unless ingestion stays on legacy subjects.
+  processor="$(render_deployment processor \
+    --set distributed.processor.nats.partitions=32 \
+    --set distributed.ingestion.nats.partitions=32 \
+    --set-string distributed.processor.nats.ackWait=20s \
+    --set-string 'distributed.processor.nats.nakSchedule=100ms\,500ms\,2s' \
+    --set distributed.processor.nats.legacyDrain=false \
+    --set distributed.processor.workers=12 \
+    --set-string distributed.processor.shutdownTimeout=1m30s \
+    --set-string distributed.processor.statsDebounce=500ms \
+    --set-string distributed.processor.runEndBarrierTimeout=5m \
+    --set distributed.processor.heavyFlushConcurrency=3 \
+    --set distributed.processor.postgres.maxOpenConns=40 \
+    --set distributed.processor.postgres.maxIdleConns=10 \
+    --set-string distributed.processor.postgres.connMaxLifetime=1h \
+    --set distributed.processor.mongodb.maxPoolSize=80 \
+    --set distributed.processor.mongodb.minPoolSize=20 \
+    --set-string distributed.processor.mongodb.stepBufferTTL=30m \
+    --set distributed.processor.metrics.port=9191 \
+    --set-string distributed.processor.otlp.endpoint=http://otel-collector.monitoring.svc:4317)"
+  for pair in "${processor_overrides[@]}"; do
+    assert_env "overridden processor" "${pair%%=*}" "${pair#*=}" "${processor}"
+  done
+  assert_render_count "overridden processor metrics container port" 'containerPort: 9191' 1 "${processor}"
+  assert_render_count "overridden processor grace period" 'terminationGracePeriodSeconds: 105' 1 "${processor}"
+
+  # Ingestion: partitions=0 (legacy subjects) must render rather than be treated as unset.
+  ingestion="$(render_deployment ingestion \
+    --set distributed.ingestion.nats.partitions=0 \
+    --set distributed.ingestion.metrics.port=9191 \
+    --set-string distributed.ingestion.otlp.endpoint=http://otel-collector.monitoring.svc:4317)"
+  assert_env "overridden ingestion" NATS_PARTITIONS 0 "${ingestion}"
+  assert_env "overridden ingestion" METRICS_PORT 9191 "${ingestion}"
+  assert_env "overridden ingestion" OTEL_EXPORTER_OTLP_ENDPOINT http://otel-collector.monitoring.svc:4317 "${ingestion}"
+  assert_render_count "overridden ingestion metrics container port" 'containerPort: 9191' 1 "${ingestion}"
+  assert_render_count "ingestion gRPC container port" 'containerPort: 50051' 1 "${ingestion}"
+
+  # User-supplied env keeps working: it wins over, and suppresses, the generated variable.
+  processor="$(render_deployment processor --set-string distributed.processor.env.PROCESSOR_WORKERS=16)"
+  assert_env "processor env override" PROCESSOR_WORKERS 16 "${processor}"
+  assert_env "processor env override" HEAVY_FLUSH_CONCURRENCY 2 "${processor}"
+  processor="$(render_deployment processor \
+    --set-string extraEnv.PROCESSOR_WORKERS=4 --set-string extraEnv.STATS_DEBOUNCE=3s)"
+  assert_env "processor extraEnv override" PROCESSOR_WORKERS 4 "${processor}"
+  assert_env "processor extraEnv override" STATS_DEBOUNCE 3s "${processor}"
+  assert_env "processor extraEnv override" HEAVY_FLUSH_CONCURRENCY 2 "${processor}"
+  processor="$(render_deployment processor --set-string distributed.processor.env.NATS_ACK_WAIT=45s)"
+  assert_env "processor env override" NATS_ACK_WAIT 45s "${processor}"
+
+  # Values from a release created before these settings existed (as with helm upgrade
+  # --reuse-values) lack every new block; the chart must still render without them.
+  processor="$(render_deployment processor \
+    --set distributed.processor.nats=null --set distributed.processor.metrics=null \
+    --set distributed.processor.keda=null --set distributed.processor.postgres=null \
+    --set distributed.processor.mongodb=null --set distributed.processor.otlp=null \
+    --set distributed.processor.workers=null --set distributed.processor.shutdownTimeout=null \
+    --set distributed.processor.statsDebounce=null --set distributed.processor.runEndBarrierTimeout=null \
+    --set distributed.processor.heavyFlushConcurrency=null \
+    --set distributed.ingestion.nats=null --set distributed.ingestion.metrics=null \
+    --set distributed.ingestion.otlp=null)"
+  assert_env "legacy values processor" METRICS_PORT 9090 "${processor}"
+  assert_env_count "legacy values processor" NATS_PARTITIONS 0 "${processor}"
+  assert_render_count "legacy values processor probe port" 'port: metrics' 3 "${processor}"
+  assert_render_count "legacy values processor grace period" 'terminationGracePeriodSeconds: 40' 1 "${processor}"
+}
+
+test_tuning_probes_and_shutdown() {
+  local processor ingestion
+
+  processor="$(render_deployment processor)"
+  assert_render_count "processor startup probe" 'startupProbe:' 1 "${processor}"
+  assert_render_count "processor liveness probe" 'livenessProbe:' 1 "${processor}"
+  assert_render_count "processor readiness probe" 'readinessProbe:' 1 "${processor}"
+  assert_render_count "processor startup and liveness path" 'path: /healthz' 2 "${processor}"
+  assert_render_count "processor readiness path" 'path: /readyz' 1 "${processor}"
+  assert_render_count "processor probes use the metrics port" 'port: metrics' 3 "${processor}"
+  assert_render_count "processor metrics container port name" '- name: metrics' 1 "${processor}"
+  assert_render_count "processor shell probes" 'kill -0 1' 0 "${processor}"
+  assert_render_count "default processor grace period" 'terminationGracePeriodSeconds: 40' 1 "${processor}"
+
+  # Ingestion keeps its native gRPC probes; the metrics port is additional.
+  ingestion="$(render_deployment ingestion)"
+  assert_render_count "ingestion gRPC probes" 'grpc:' 3 "${ingestion}"
+  assert_render_count "ingestion gRPC probe port" 'port: 50051' 3 "${ingestion}"
+  assert_render_count "ingestion HTTP probes" 'httpGet' 0 "${ingestion}"
+  assert_render_count "ingestion metrics container port name" '- name: metrics' 1 "${ingestion}"
+  assert_render_count "ingestion gRPC container port" 'containerPort: 50051' 1 "${ingestion}"
+
+  # terminationGracePeriodSeconds follows PROCESSOR_SHUTDOWN_TIMEOUT plus 15 seconds.
+  assert_render_count "1m shutdown grace period" 'terminationGracePeriodSeconds: 75' 1 \
+    "$(render_deployment processor --set-string distributed.processor.shutdownTimeout=1m)"
+  assert_render_count "1m30s shutdown grace period" 'terminationGracePeriodSeconds: 105' 1 \
+    "$(render_deployment processor --set-string distributed.processor.shutdownTimeout=1m30s)"
+  assert_render_count "overridden grace period" 'terminationGracePeriodSeconds: 90' 1 \
+    "$(render_deployment processor --set distributed.processor.terminationGracePeriodSeconds=90)"
+  assert_render_fails "grace period shorter than the drain" \
+    "distributed.processor.terminationGracePeriodSeconds (20)" \
+    "${distributed_auth_args[@]}" --set distributed.processor.terminationGracePeriodSeconds=20
+  assert_schema_rejects "shutdown timeout without a unit" \
+    "distributed.processor.shutdownTimeout" \
+    "${distributed_auth_args[@]}" --set-string distributed.processor.shutdownTimeout=25
+  assert_schema_rejects "shutdown timeout in milliseconds" \
+    "distributed.processor.shutdownTimeout" \
+    "${distributed_auth_args[@]}" --set-string distributed.processor.shutdownTimeout=500ms
+  assert_render_fails "shutdown timeout of zero seconds" \
+    "distributed.processor.shutdownTimeout" \
+    "${distributed_auth_args[@]}" --set-string distributed.processor.shutdownTimeout=0s
+}
+
+test_tuning_telemetry_and_scaling() {
+  local default scrape monitors keda exclusive hpa production
+  local keda_args=(
+    --set distributed.processor.keda.enabled=true
+    --set-string distributed.processor.keda.prometheus.serverAddress=http://prometheus.monitoring.svc:9090
+  )
+
+  default="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}")"
+  assert_render_count "processor metrics Service" 'name: observer-processor-metrics' 1 "${default}"
+  assert_render_count "ingestion metrics Service" 'name: observer-ingestion-metrics' 1 "${default}"
+  assert_render_count "default ServiceMonitor" 'kind: ServiceMonitor' 0 "${default}"
+  assert_render_count "default ScaledObject" 'kind: ScaledObject' 0 "${default}"
+  assert_render_count "default scrape annotations" 'prometheus.io/scrape' 0 "${default}"
+  assert_render_count "default HorizontalPodAutoscaler" 'kind: HorizontalPodAutoscaler' 0 "${default}"
+  assert_render_count "default KEDA query" 'observer_processor_pending_messages' 0 "${default}"
+
+  # Metrics Services can be disabled; a ServiceMonitor needs its Service.
+  scrape="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" \
+    --set distributed.processor.metrics.service.enabled=false \
+    --set distributed.ingestion.metrics.service.enabled=false)"
+  assert_render_count "disabled processor metrics Service" 'name: observer-processor-metrics' 0 "${scrape}"
+  assert_render_count "disabled ingestion metrics Service" 'name: observer-ingestion-metrics' 0 "${scrape}"
+  assert_render_fails "processor ServiceMonitor without its Service" \
+    "distributed.processor.metrics.serviceMonitor.enabled=true requires" \
+    "${distributed_auth_args[@]}" \
+    --set distributed.processor.metrics.service.enabled=false \
+    --set distributed.processor.metrics.serviceMonitor.enabled=true
+  assert_render_fails "ingestion ServiceMonitor without its Service" \
+    "distributed.ingestion.metrics.serviceMonitor.enabled=true requires" \
+    "${distributed_auth_args[@]}" \
+    --set distributed.ingestion.metrics.service.enabled=false \
+    --set distributed.ingestion.metrics.serviceMonitor.enabled=true
+
+  # Optional ServiceMonitors render only when enabled and select the metrics Services.
+  monitors="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" \
+    --set distributed.processor.metrics.serviceMonitor.enabled=true \
+    --set distributed.ingestion.metrics.serviceMonitor.enabled=true \
+    --set-string distributed.processor.metrics.serviceMonitor.labels.release=kube-prometheus-stack)"
+  assert_render_count "enabled ServiceMonitors" 'kind: ServiceMonitor' 2 "${monitors}"
+  assert_render_count "processor ServiceMonitor selector" 'app.kubernetes.io/component: processor-metrics' 2 "${monitors}"
+  assert_render_count "ingestion ServiceMonitor selector" 'app.kubernetes.io/component: ingestion-metrics' 2 "${monitors}"
+  assert_contains "ServiceMonitor extra label" 'release: kube-prometheus-stack' "${monitors}"
+  assert_contains "ServiceMonitor endpoint" '- port: metrics' "${monitors}"
+  monitors="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" \
+    --set distributed.processor.metrics.serviceMonitor.enabled=true)"
+  assert_render_count "processor-only ServiceMonitor" 'kind: ServiceMonitor' 1 "${monitors}"
+
+  # Optional pod scrape annotations; user podAnnotations win over the generated ones.
+  scrape="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" \
+    --set distributed.processor.metrics.scrapeAnnotations=true)"
+  assert_render_count "processor scrape annotation" 'prometheus.io/scrape: "true"' 1 "${scrape}"
+  assert_render_count "processor scrape port annotation" 'prometheus.io/port: "9090"' 1 "${scrape}"
+  assert_render_count "processor scrape path annotation" 'prometheus.io/path: /metrics' 1 "${scrape}"
+  scrape="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" \
+    --set distributed.processor.metrics.scrapeAnnotations=true \
+    --set distributed.ingestion.metrics.scrapeAnnotations=true \
+    --set-string 'podAnnotations.prometheus\.io/scrape=false')"
+  assert_render_count "overridden scrape annotation" 'prometheus.io/scrape: "true"' 0 "${scrape}"
+  assert_render_count "scrape port annotations" 'prometheus.io/port: "9090"' 2 "${scrape}"
+
+  # KEDA replaces the HPA and renders only when enabled.
+  assert_render_fails "KEDA without a Prometheus address" \
+    "distributed.processor.keda.prometheus.serverAddress" \
+    "${distributed_auth_args[@]}" --set distributed.processor.keda.enabled=true
+  assert_render_fails "KEDA minimum above maximum" \
+    "distributed.processor.keda.minReplicas (5)" \
+    "${distributed_auth_args[@]}" "${keda_args[@]}" \
+    --set distributed.processor.keda.minReplicas=5 --set distributed.processor.keda.maxReplicas=2
+  keda="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" "${keda_args[@]}" \
+    --set-string distributed.processor.keda.prometheus.extraMetadata.unsafeSsl=true \
+    --set distributed.processor.keda.authenticationRef.name=prometheus-auth)"
+  assert_render_count "KEDA ScaledObject" 'kind: ScaledObject' 1 "${keda}"
+  assert_contains "KEDA query" 'query: sum(max by (partition) (observer_processor_pending_messages))' "${keda}"
+  assert_contains "KEDA server address" 'serverAddress: http://prometheus.monitoring.svc:9090' "${keda}"
+  assert_contains "KEDA threshold" 'threshold: "1000"' "${keda}"
+  assert_contains "KEDA extra metadata" 'unsafeSsl: "true"' "${keda}"
+  assert_contains "KEDA authentication" 'name: prometheus-auth' "${keda}"
+  assert_contains "KEDA target" 'name: observer-processor' "${keda}"
+  exclusive="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" "${keda_args[@]}" \
+    --set distributed.processor.autoscaling.enabled=true)"
+  assert_render_count "KEDA wins over the processor HPA" 'kind: HorizontalPodAutoscaler' 0 "${exclusive}"
+  assert_render_count "ScaledObject with the HPA enabled" 'kind: ScaledObject' 1 "${exclusive}"
+  assert_render_count "KEDA-managed processor replicas" '  replicas:' 0 \
+    "$(render_deployment processor "${keda_args[@]}")"
+  hpa="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" \
+    --set distributed.processor.autoscaling.enabled=true)"
+  assert_render_count "processor HPA without KEDA" 'kind: HorizontalPodAutoscaler' 1 "${hpa}"
+  assert_render_count "ScaledObject without KEDA" 'kind: ScaledObject' 0 "${hpa}"
+  production="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" \
+    --values "${CHART_PATH}/values-production.yaml")"
+  assert_render_count "production HPAs" 'kind: HorizontalPodAutoscaler' 4 "${production}"
+  production="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" \
+    --values "${CHART_PATH}/values-production.yaml" "${keda_args[@]}")"
+  assert_render_count "production HPAs with KEDA" 'kind: HorizontalPodAutoscaler' 3 "${production}"
+  assert_render_count "production ScaledObject" 'kind: ScaledObject' 1 "${production}"
+
+  helm lint "${CHART_INPUT}" "${distributed_auth_args[@]}" "${keda_args[@]}" \
+    --set distributed.processor.metrics.serviceMonitor.enabled=true \
+    --set distributed.ingestion.metrics.serviceMonitor.enabled=true \
+    --set distributed.processor.metrics.scrapeAnnotations=true \
+    --set distributed.ingestion.metrics.scrapeAnnotations=true
+}
+
+test_tuning_rollout() {
+  local ingestion processor
+
+  # Two-step upgrade: the processor is partitioned first while ingestion still publishes to
+  # the legacy subjects. The two partition counts are independent values.
+  ingestion="$(render_deployment ingestion --set distributed.ingestion.nats.partitions=0)"
+  processor="$(render_deployment processor --set distributed.ingestion.nats.partitions=0)"
+  assert_env "rollout step 1 ingestion" NATS_PARTITIONS 0 "${ingestion}"
+  assert_env "rollout step 1 processor" NATS_PARTITIONS 64 "${processor}"
+  assert_env "rollout step 1 processor" NATS_LEGACY_DRAIN true "${processor}"
+  processor="$(render_deployment processor --set distributed.processor.nats.legacyDrain=false)"
+  assert_env "rollout final state processor" NATS_LEGACY_DRAIN false "${processor}"
+
+  assert_render_fails "ingestion partitions differing from the processor" \
+    "distributed.ingestion.nats.partitions (32) must be 0" \
+    "${distributed_auth_args[@]}" --set distributed.ingestion.nats.partitions=32
+  assert_render_fails "processor partitions differing from ingestion" \
+    "distributed.ingestion.nats.partitions (64) must be 0" \
+    "${distributed_auth_args[@]}" --set distributed.processor.nats.partitions=32
+  assert_render_fails "legacy drain disabled while ingestion uses legacy subjects" \
+    "distributed.processor.nats.legacyDrain=false requires" \
+    "${distributed_auth_args[@]}" \
+    --set distributed.ingestion.nats.partitions=0 --set distributed.processor.nats.legacyDrain=false
+}
+
+# The install notes describe the upgrade step that applies to the current values, and the
+# rollback order. Template errors in NOTES.txt already fail every helm template and helm lint
+# run above; this checks its text where helm install --dry-run=client can render it.
+test_tuning_notes() {
+  local notes status=0
+  local rollback='Rollback to an unpartitioned processor, strictly in this order'
+  local keda_notes_args=(
+    --set distributed.processor.keda.enabled=true
+    --set-string distributed.processor.keda.prometheus.serverAddress=http://prometheus.monitoring.svc:9090
+  )
+
+  notes="$(render_notes)" || status=$?
+  if [[ "${status}" -eq 2 ]]; then
+    echo "WARNING: skipping NOTES.txt text assertions: helm install --dry-run=client cannot run here (Helm 3 needs a reachable cluster)"
+    return 0
+  elif [[ "${status}" -ne 0 ]]; then
+    exit 1
+  fi
+  assert_contains "default notes partitions" 'NATS_PARTITIONS: processor=64, ingestion=64; legacy consumer drain: on' "${notes}"
+  assert_contains "default notes legacy drain" 'Legacy drain is on' "${notes}"
+  assert_contains "default notes rollback order" "${rollback}" "${notes}"
+  assert_contains "default notes rollback step" '--set distributed.ingestion.nats.partitions=0 --set distributed.processor.nats.legacyDrain=true' "${notes}"
+  assert_contains "default notes metrics Service" 'svc/observer-processor-metrics 9090:9090' "${notes}"
+  assert_contains "default notes connection budget" 'PostgreSQL connections: up to 25 (processor replicas: 1 x POSTGRES_MAX_OPEN_CONNS=25)' "${notes}"
+  assert_render_count "default notes step 1" 'STEP 1 of 2 is active' 0 "${notes}"
+  assert_render_count "default notes pool warning" 'WARNING: distributed.processor.workers' 0 "${notes}"
+
+  notes="$(render_notes --set distributed.ingestion.nats.partitions=0)"
+  assert_contains "step 1 notes partitions" 'NATS_PARTITIONS: processor=64, ingestion=0 (legacy subjects)' "${notes}"
+  assert_contains "step 1 notes" 'STEP 1 of 2 is active' "${notes}"
+  assert_contains "step 1 notes next action" '--set distributed.ingestion.nats.partitions=64' "${notes}"
+  assert_contains "step 1 notes rollback order" "${rollback}" "${notes}"
+
+  notes="$(render_notes --set distributed.processor.nats.legacyDrain=false)"
+  assert_render_count "finished migration notes legacy drain" 'Legacy drain is on' 0 "${notes}"
+  assert_render_count "finished migration notes step 1" 'STEP 1 of 2 is active' 0 "${notes}"
+  assert_contains "finished migration notes rollback order" "${rollback}" "${notes}"
+
+  notes="$(render_notes --set distributed.processor.workers=30)"
+  assert_contains "workers above pool size warning" 'WARNING: distributed.processor.workers (30) exceeds' "${notes}"
+
+  # KEDA renders a CRD kind that a Helm 3 cluster may not know; skip only these checks then.
+  status=0
+  notes="$(render_notes "${keda_notes_args[@]}")" || status=$?
+  if [[ "${status}" -eq 2 ]]; then
+    echo "WARNING: skipping KEDA NOTES.txt text assertions: the ScaledObject kind is unknown to the cluster"
+  elif [[ "${status}" -ne 0 ]]; then
+    exit 1
+  else
+    assert_contains "KEDA notes" 'managed by KEDA' "${notes}"
+    assert_contains "KEDA connection budget notes" 'PostgreSQL connections: up to 200 (processor replicas: 8 x POSTGRES_MAX_OPEN_CONNS=25)' "${notes}"
+  fi
+}
+
+test_tuning_rejections() {
+  local key component
+
+  # Schema: ranges, duration formats, types and unknown keys fail at helm template. These must
+  # come from values.schema.json itself (see assert_schema_rejects), not from a later check.
+  assert_schema_rejects "processor partitions below range" "distributed.processor.nats.partitions" \
+    "${distributed_auth_args[@]}" --set distributed.processor.nats.partitions=0
+  assert_schema_rejects "processor partitions above range" "distributed.processor.nats.partitions" \
+    "${distributed_auth_args[@]}" --set distributed.processor.nats.partitions=2048
+  assert_schema_rejects "processor partitions not a number" "distributed.processor.nats.partitions" \
+    "${distributed_auth_args[@]}" --set-string distributed.processor.nats.partitions=many
+  assert_schema_rejects "negative ingestion partitions" "distributed.ingestion.nats.partitions" \
+    "${distributed_auth_args[@]}" --set distributed.ingestion.nats.partitions=-1
+  assert_schema_rejects "ingestion partitions above range" "distributed.ingestion.nats.partitions" \
+    "${distributed_auth_args[@]}" --set distributed.ingestion.nats.partitions=2048
+  assert_schema_rejects "legacy drain not a boolean" "distributed.processor.nats.legacyDrain" \
+    "${distributed_auth_args[@]}" --set-string distributed.processor.nats.legacyDrain=yes
+  assert_schema_rejects "unknown processor nats key" "distributed.processor.nats" \
+    "${distributed_auth_args[@]}" --set distributed.processor.nats.bogus=true
+  assert_schema_rejects "processor workers below range" "distributed.processor.workers" \
+    "${distributed_auth_args[@]}" --set distributed.processor.workers=0
+  assert_schema_rejects "processor workers above range" "distributed.processor.workers" \
+    "${distributed_auth_args[@]}" --set distributed.processor.workers=100000
+  assert_schema_rejects "heavy flush concurrency below range" "distributed.processor.heavyFlushConcurrency" \
+    "${distributed_auth_args[@]}" --set distributed.processor.heavyFlushConcurrency=0
+  assert_schema_rejects "termination grace period below range" "distributed.processor.terminationGracePeriodSeconds" \
+    "${distributed_auth_args[@]}" --set distributed.processor.terminationGracePeriodSeconds=0
+  assert_schema_rejects "invalid ack wait" "distributed.processor.nats.ackWait" \
+    "${distributed_auth_args[@]}" --set-string distributed.processor.nats.ackWait=fifteen
+  assert_schema_rejects "invalid NAK schedule" "distributed.processor.nats.nakSchedule" \
+    "${distributed_auth_args[@]}" --set-string 'distributed.processor.nats.nakSchedule=250ms\,soon'
+  assert_schema_rejects "NAK schedule with spaces" "distributed.processor.nats.nakSchedule" \
+    "${distributed_auth_args[@]}" --set-string 'distributed.processor.nats.nakSchedule=250ms\, 1s'
+  assert_schema_rejects "stats debounce without a unit" "distributed.processor.statsDebounce" \
+    "${distributed_auth_args[@]}" --set-string distributed.processor.statsDebounce=1
+  assert_schema_rejects "run end barrier timeout without a unit" "distributed.processor.runEndBarrierTimeout" \
+    "${distributed_auth_args[@]}" --set-string distributed.processor.runEndBarrierTimeout=120
+  assert_schema_rejects "negative connection lifetime" "distributed.processor.postgres.connMaxLifetime" \
+    "${distributed_auth_args[@]}" --set-string distributed.processor.postgres.connMaxLifetime=-1m
+  assert_schema_rejects "PostgreSQL pool size below range" "distributed.processor.postgres.maxOpenConns" \
+    "${distributed_auth_args[@]}" --set distributed.processor.postgres.maxOpenConns=0
+  assert_schema_rejects "PostgreSQL pool size above range" "distributed.processor.postgres.maxOpenConns" \
+    "${distributed_auth_args[@]}" --set distributed.processor.postgres.maxOpenConns=5000
+  assert_schema_rejects "MongoDB maximum pool below range" "distributed.processor.mongodb.maxPoolSize" \
+    "${distributed_auth_args[@]}" --set distributed.processor.mongodb.maxPoolSize=0
+  assert_schema_rejects "MongoDB step buffer TTL without a unit" "distributed.processor.mongodb.stepBufferTTL" \
+    "${distributed_auth_args[@]}" --set-string distributed.processor.mongodb.stepBufferTTL=15
+  assert_render_fails "PostgreSQL idle connections above the pool size" \
+    "distributed.processor.postgres.maxIdleConns (30)" \
+    "${distributed_auth_args[@]}" --set distributed.processor.postgres.maxIdleConns=30
+  assert_render_fails "MongoDB minimum pool above the maximum" \
+    "distributed.processor.mongodb.minPoolSize (60)" \
+    "${distributed_auth_args[@]}" --set distributed.processor.mongodb.minPoolSize=60
+  assert_schema_rejects "privileged processor metrics port" "distributed.processor.metrics.port" \
+    "${distributed_auth_args[@]}" --set distributed.processor.metrics.port=80
+  assert_schema_rejects "ingestion metrics port above range" "distributed.ingestion.metrics.port" \
+    "${distributed_auth_args[@]}" --set distributed.ingestion.metrics.port=70000
+  assert_render_fails "ingestion metrics port on the gRPC port" \
+    "distributed.ingestion.metrics.port (50051) collides" \
+    "${distributed_auth_args[@]}" --set distributed.ingestion.metrics.port=50051
+  assert_render_fails "ingestion metrics port on the health port" \
+    "distributed.ingestion.metrics.port (8081) collides" \
+    "${distributed_auth_args[@]}" --set distributed.ingestion.metrics.port=8081
+  assert_schema_rejects "processor OTLP endpoint without a scheme" "distributed.processor.otlp.endpoint" \
+    "${distributed_auth_args[@]}" --set-string distributed.processor.otlp.endpoint=otel-collector:4317
+  assert_schema_rejects "ingestion OTLP endpoint without a scheme" "distributed.ingestion.otlp.endpoint" \
+    "${distributed_auth_args[@]}" --set-string distributed.ingestion.otlp.endpoint=otel-collector:4317
+  assert_schema_rejects "ServiceMonitor interval without a unit" \
+    "distributed.processor.metrics.serviceMonitor.interval" \
+    "${distributed_auth_args[@]}" --set-string distributed.processor.metrics.serviceMonitor.interval=30
+  assert_schema_rejects "ServiceMonitor namespace that is not a DNS label" \
+    "distributed.ingestion.metrics.serviceMonitor.namespace" \
+    "${distributed_auth_args[@]}" --set-string distributed.ingestion.metrics.serviceMonitor.namespace=Bad_Namespace
+  assert_schema_rejects "unknown processor metrics key" "distributed.processor.metrics" \
+    "${distributed_auth_args[@]}" --set distributed.processor.metrics.bogus=true
+  assert_schema_rejects "unknown ingestion metrics key" "distributed.ingestion.metrics" \
+    "${distributed_auth_args[@]}" --set distributed.ingestion.metrics.bogus=true
+  assert_schema_rejects "KEDA threshold below range" "distributed.processor.keda.threshold" \
+    "${distributed_auth_args[@]}" --set distributed.processor.keda.threshold=0
+  assert_schema_rejects "KEDA minimum replicas below range" "distributed.processor.keda.minReplicas" \
+    "${distributed_auth_args[@]}" --set distributed.processor.keda.minReplicas=0
+  assert_schema_rejects "KEDA scale-down window above range" "distributed.processor.keda.scaleDownStabilizationSeconds" \
+    "${distributed_auth_args[@]}" --set distributed.processor.keda.scaleDownStabilizationSeconds=7200
+  assert_schema_rejects "KEDA server address without a scheme" "distributed.processor.keda.prometheus.serverAddress" \
+    "${distributed_auth_args[@]}" --set-string distributed.processor.keda.prometheus.serverAddress=prometheus:9090
+  assert_schema_rejects "KEDA authentication kind" "distributed.processor.keda.authenticationRef.kind" \
+    "${distributed_auth_args[@]}" --set-string distributed.processor.keda.authenticationRef.kind=Secret
+  assert_schema_rejects "unknown KEDA key" "distributed.processor.keda" \
+    "${distributed_auth_args[@]}" --set distributed.processor.keda.bogus=true
+
+  # Variables the chart derives ports, probes, the grace period, and rollout checks from
+  # must be set through the structured values.
+  for key in NATS_PARTITIONS NATS_LEGACY_DRAIN METRICS_PORT PROCESSOR_SHUTDOWN_TIMEOUT; do
+    assert_render_fails "managed processor variable ${key}" \
+      "distributed.processor.env.${key} is managed by the chart" \
+      "${distributed_auth_args[@]}" --set-string "distributed.processor.env.${key}=1"
+    assert_render_fails "managed global variable ${key}" \
+      "extraEnv.${key} is managed by the chart" \
+      "${distributed_auth_args[@]}" --set-string "extraEnv.${key}=1"
+  done
+  for key in NATS_PARTITIONS METRICS_PORT; do
+    assert_render_fails "managed ingestion variable ${key}" \
+      "distributed.ingestion.env.${key} is managed by the chart" \
+      "${distributed_auth_args[@]}" --set-string "distributed.ingestion.env.${key}=1"
+  done
+
+  # Connection variables stay rejected in every workload env block and in extraEnv.
+  for key in NATS_URL POSTGRES_DSN MONGODB_URI; do
+    for component in api ingestion processor; do
+      assert_render_fails "${component} env ${key}" "distributed.${component}.env" \
+        "${distributed_auth_args[@]}" --set-string "distributed.${component}.env.${key}=blocked"
+    done
+    assert_render_fails "extraEnv ${key}" "extraEnv.${key}" \
+      "${distributed_auth_args[@]}" --set-string "extraEnv.${key}=blocked"
+  done
+}
+
+test_tuning_aio() {
+  local aio name
+
+  # AIO runs every service in one container with one shared environment: the chart sets none
+  # of the distributed tuning variables (and in particular no shared METRICS_PORT).
+  aio="$(helm template observer "${CHART_INPUT}" --values "${CHART_PATH}/values-aio.yaml")"
+  for name in METRICS_PORT NATS_PARTITIONS PROCESSOR_WORKERS NATS_LEGACY_DRAIN OTEL_EXPORTER_OTLP_ENDPOINT; do
+    assert_env_count "AIO default" "${name}" 0 "${aio}"
+  done
+  assert_render_count "AIO ServiceMonitor" 'kind: ServiceMonitor' 0 "${aio}"
+  assert_render_count "AIO ScaledObject" 'kind: ScaledObject' 0 "${aio}"
+  assert_render_count "AIO metrics Services" '-metrics' 0 "${aio}"
+  assert_render_count "AIO scrape annotations" 'prometheus.io/scrape' 0 "${aio}"
+
+  # Raw variables set under aio.env still flow into the container.
+  aio="$(helm template observer "${CHART_INPUT}" --values "${CHART_PATH}/values-aio.yaml" \
+    --set-string aio.env.PROCESSOR_WORKERS=4)"
+  assert_env "AIO raw tuning variable" PROCESSOR_WORKERS 4 "${aio}"
+}
+
+test_processor_tuning() {
+  echo "==> Processor and ingestion tuning (${CHART_INPUT})"
+  test_tuning_defaults
+  test_tuning_overrides
+  test_tuning_probes_and_shutdown
+  test_tuning_telemetry_and_scaling
+  test_tuning_rollout
+  test_tuning_notes
+  test_tuning_rejections
+  test_tuning_aio
+}
+
 render_matrix() {
   local chart_input="$1"
   local CHART_INPUT="$chart_input"
@@ -142,6 +756,7 @@ render_matrix() {
   helm template observer "${chart_input}" --values "${CHART_PATH}/values-production.yaml" "${distributed_auth_args[@]}" > /dev/null
   helm template observer "${chart_input}" --values "${CHART_PATH}/values-aio-gateway.yaml" > /dev/null
   test_nats_readiness
+  test_processor_tuning
   local production_readiness
   production_readiness="$(helm template observer "${chart_input}" "${distributed_auth_args[@]}" \
     --values "${CHART_PATH}/values-production.yaml")"

@@ -8,8 +8,14 @@ import (
 	m "github.com/stanterprise/observer/internal/models"
 )
 
+// The per-event write paths (UpsertTestBegin, FinalizeTestEnd, AppendTestFailure/Error, UpsertSuite)
+// are single PostgreSQL statements (data-modifying CTEs, jsonb functions, GREATEST/LEAST), so the
+// tests below that exercise them run against a real PostgreSQL database and are opt-in:
+// OBSERVER_POSTGRES_TEST=1 (see postgres_pgtest_helpers_test.go). They used to run on SQLite when
+// these methods were portable multi-statement Go code.
+
 func TestUpsertTestBeginUsesRawProtobufIDs(t *testing.T) {
-	repo := newSQLitePostgresRepository(t)
+	repo := newPostgresFixture(t).repo
 	ctx := context.Background()
 	suiteID := "suite-123"
 	start := time.Date(2026, 4, 18, 12, 0, 0, 0, time.UTC)
@@ -58,7 +64,7 @@ func TestUpsertTestBeginUsesRawProtobufIDs(t *testing.T) {
 }
 
 func TestUpsertTestBeginKeepsSameRawTestIDInSeparateRuns(t *testing.T) {
-	repo := newSQLitePostgresRepository(t)
+	repo := newPostgresFixture(t).repo
 	ctx := context.Background()
 	firstSuiteID := "suite-run-1"
 	secondSuiteID := "suite-run-2"
@@ -134,7 +140,7 @@ func TestUpsertTestBeginKeepsSameRawTestIDInSeparateRuns(t *testing.T) {
 }
 
 func TestUpsertTestBeginKeepsSameRawTestIDInSeparateRunsWithoutExecutionID(t *testing.T) {
-	repo := newSQLitePostgresRepository(t)
+	repo := newPostgresFixture(t).repo
 	ctx := context.Background()
 	firstSuiteID := "suite-run-1"
 	secondSuiteID := "suite-run-2"
@@ -167,7 +173,7 @@ func TestUpsertTestBeginKeepsSameRawTestIDInSeparateRunsWithoutExecutionID(t *te
 }
 
 func TestUpsertTestBeginCreatesTestAndAttempt(t *testing.T) {
-	repo := newSQLitePostgresRepository(t)
+	repo := newPostgresFixture(t).repo
 	ctx := context.Background()
 	suiteID := "run-123:suite:suite-123"
 	start := time.Date(2026, 4, 18, 12, 0, 0, 0, time.UTC)
@@ -224,7 +230,7 @@ func TestUpsertTestBeginCreatesTestAndAttempt(t *testing.T) {
 }
 
 func TestUpsertTestBeginCreatesPlaceholderSuiteWhenMissing(t *testing.T) {
-	repo := newSQLitePostgresRepository(t)
+	repo := newPostgresFixture(t).repo
 	ctx := context.Background()
 	runID := "run-123"
 	suiteID := "suite-missing"
@@ -256,12 +262,15 @@ func TestUpsertTestBeginCreatesPlaceholderSuiteWhenMissing(t *testing.T) {
 }
 
 func TestUpsertTestBeginAndFinalizeUpdateSeededPlaceholderTest(t *testing.T) {
-	repo := newSQLitePostgresRepository(t)
+	fx := newPostgresFixture(t)
+	repo := fx.repo
 	ctx := context.Background()
 	suiteID := "run-123:suite:suite-123"
 	start := time.Date(2026, 4, 18, 12, 0, 0, 0, time.UTC)
 	end := start.Add(2 * time.Second)
 
+	// PostgreSQL enforces the foreign keys, so the placeholder test needs its run and suite rows.
+	seedRunSuite(t, fx.db, "run-123", suiteID)
 	seeded := &m.Test{
 		ID:             "run-123:test:test-seeded",
 		RunID:          "run-123",
@@ -367,7 +376,7 @@ func TestUpsertTestBeginAndFinalizeUpdateSeededPlaceholderTest(t *testing.T) {
 }
 
 func TestFinalizeTestEndAggregatesPassingRetries(t *testing.T) {
-	repo := newSQLitePostgresRepository(t)
+	repo := newPostgresFixture(t).repo
 	ctx := context.Background()
 	suiteID := "run-123:suite:suite-123"
 	start := time.Date(2026, 4, 18, 12, 0, 0, 0, time.UTC)
@@ -469,7 +478,7 @@ func TestFinalizeTestEndAggregatesPassingRetries(t *testing.T) {
 }
 
 func TestFinalizeTestEndPersistsAttemptStepsWithoutClearingOnLaterRetry(t *testing.T) {
-	repo := newSQLitePostgresRepository(t)
+	repo := newPostgresFixture(t).repo
 	ctx := context.Background()
 	suiteID := "run-123:suite:suite-123"
 	start := time.Date(2026, 4, 18, 12, 0, 0, 0, time.UTC)
@@ -551,7 +560,7 @@ func TestFinalizeTestEndPersistsAttemptStepsWithoutClearingOnLaterRetry(t *testi
 }
 
 func TestFinalizeTestEndPreservesSuiteIDForSparseTerminalPayload(t *testing.T) {
-	repo := newSQLitePostgresRepository(t)
+	repo := newPostgresFixture(t).repo
 	ctx := context.Background()
 	suiteID := "run-123:suite:suite-123"
 	start := time.Date(2026, 4, 18, 12, 0, 0, 0, time.UTC)
@@ -648,7 +657,7 @@ func TestLatestExecutionAttemptSet_SelectsMostRecentExecution(t *testing.T) {
 }
 
 func TestFinalizeTestEnd_LaterExecutionOverridesEarlierExecutionStatus(t *testing.T) {
-	repo := newSQLitePostgresRepository(t)
+	repo := newPostgresFixture(t).repo
 	ctx := context.Background()
 	suiteID := "run-123:suite:suite-123"
 	firstStart := time.Date(2026, 4, 29, 4, 10, 0, 0, time.UTC)
@@ -769,7 +778,7 @@ func TestGetRun_HydratesLatestExecutionStatusFromAttempts(t *testing.T) {
 }
 
 func TestAppendTestFailureAndError(t *testing.T) {
-	repo := newSQLitePostgresRepository(t)
+	repo := newPostgresFixture(t).repo
 	ctx := context.Background()
 	suiteID := "run-123:suite:suite-123"
 	start := time.Date(2026, 4, 18, 12, 0, 0, 0, time.UTC)
@@ -840,7 +849,7 @@ func TestAppendTestFailureAndError(t *testing.T) {
 }
 
 func TestUpsertTestBeginSeparatesAttemptsByExecutionID(t *testing.T) {
-	repo := newSQLitePostgresRepository(t)
+	repo := newPostgresFixture(t).repo
 	ctx := context.Background()
 	suiteID := "run-123:suite:suite-123"
 	start := time.Date(2026, 4, 18, 12, 0, 0, 0, time.UTC)

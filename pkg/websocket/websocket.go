@@ -47,9 +47,14 @@ type Hub struct {
 	consumer jetstream.Consumer
 	stream   string
 
+	// runEnds remembers which executions already had a run.end relayed, so
+	// the per-partition run.end markers are forwarded once
+	runEnds *runEndDeduper
+
 	// Metrics for monitoring (atomic operations)
-	droppedMessages   int64 // Messages dropped due to full client buffers
-	droppedBroadcasts int64 // Broadcasts dropped due to full hub channel
+	droppedMessages   int64        // Messages dropped due to full client buffers
+	droppedBroadcasts int64        // Broadcasts dropped due to full hub channel
+	dedupedRunEnds    atomic.Int64 // run.end markers skipped as duplicates
 }
 
 // EventFilters holds filters for selective event streaming
@@ -115,6 +120,7 @@ func NewHub(logger *slog.Logger) *Hub {
 		unregister: make(chan *Client),
 		clients:    make(map[*Client]bool),
 		logger:     logger,
+		runEnds:    newRunEndDeduper(runEndDedupeTTL, runEndDedupeMaxEntries, time.Now),
 	}
 }
 
@@ -190,7 +196,21 @@ func (h *Hub) ensureConsumer(ctx context.Context, consumerName string) (jetstrea
 	}
 
 	// Create consumer with durable name
-	consumerCfg := jetstream.ConsumerConfig{
+	consumer, err = h.js.CreateOrUpdateConsumer(ctx, h.stream, relayConsumerConfig(consumerName))
+	if err != nil {
+		return nil, fmt.Errorf("create consumer: %w", err)
+	}
+
+	h.logger.Info("consumer created", "consumer", consumerName)
+	return consumer, nil
+}
+
+// relayConsumerConfig is the durable consumer the relay reads the stream with.
+// It is deliberately unfiltered: the relay must see every subject of the stream
+// (legacy <prefix>.<type>, partitioned <prefix>.p<NN>.<type> and
+// <prefix>.live.<type>), so do not add FilterSubject or FilterSubjects.
+func relayConsumerConfig(consumerName string) jetstream.ConsumerConfig {
+	return jetstream.ConsumerConfig{
 		Durable:       consumerName,
 		AckPolicy:     jetstream.AckExplicitPolicy,
 		DeliverPolicy: jetstream.DeliverAllPolicy, // Start from beginning for WebSocket (can be customized)
@@ -198,14 +218,6 @@ func (h *Hub) ensureConsumer(ctx context.Context, consumerName string) (jetstrea
 		AckWait:       10 * time.Second,
 		Description:   "WebSocket event relay consumer",
 	}
-
-	consumer, err = h.js.CreateOrUpdateConsumer(ctx, h.stream, consumerCfg)
-	if err != nil {
-		return nil, fmt.Errorf("create consumer: %w", err)
-	}
-
-	h.logger.Info("consumer created", "consumer", consumerName)
-	return consumer, nil
 }
 
 // Run starts the hub's main loop
@@ -345,50 +357,7 @@ func (h *Hub) consumeNATSEvents(ctx context.Context, cfg NATSConfig) {
 
 			// Process each message
 			for msg := range msgs.Messages() {
-				// Parse the event envelope
-				var event publisher.Event
-				if err := json.Unmarshal(msg.Data(), &event); err != nil {
-					h.logger.Error("unmarshal event failed", "error", err)
-					msg.Nak()
-					continue
-				}
-
-				h.logger.Debug("relaying event to WebSocket clients",
-					"type", event.Type,
-					"timestamp", event.Timestamp)
-
-				// Normalize protobuf data to camelCase before broadcasting
-				normalizedData, err := h.normalizeEventData(&event)
-				if err != nil {
-					h.logger.Error("normalize event data failed", "error", err, "type", event.Type)
-					// Fall back to raw data if normalization fails
-					select {
-					case h.broadcast <- msg.Data():
-					default:
-						atomic.AddInt64(&h.droppedBroadcasts, 1)
-						droppedCount := atomic.LoadInt64(&h.droppedBroadcasts)
-						if droppedCount%50 == 0 { // Log every 50th drop
-							h.logger.Warn("broadcast channel full, dropping event",
-								"type", event.Type,
-								"total_dropped_broadcasts", droppedCount)
-						}
-					}
-				} else {
-					select {
-					case h.broadcast <- normalizedData:
-					default:
-						atomic.AddInt64(&h.droppedBroadcasts, 1)
-						droppedCount := atomic.LoadInt64(&h.droppedBroadcasts)
-						if droppedCount%50 == 0 {
-							h.logger.Warn("broadcast channel full, dropping event",
-								"type", event.Type,
-								"total_dropped_broadcasts", droppedCount)
-						}
-					}
-				}
-
-				// Acknowledge message
-				msg.Ack()
+				h.relayMessage(msg)
 			}
 		}
 	}
@@ -1119,6 +1088,7 @@ type HubMetrics struct {
 	ConnectedClients   int
 	DroppedMessages    int64
 	DroppedBroadcasts  int64
+	DedupedRunEnds     int64 // run.end markers skipped because one was already relayed
 	BroadcastQueueSize int
 	BroadcastCapacity  int
 }
@@ -1133,6 +1103,7 @@ func (h *Hub) GetMetrics() HubMetrics {
 		ConnectedClients:   clients,
 		DroppedMessages:    atomic.LoadInt64(&h.droppedMessages),
 		DroppedBroadcasts:  atomic.LoadInt64(&h.droppedBroadcasts),
+		DedupedRunEnds:     h.dedupedRunEnds.Load(),
 		BroadcastQueueSize: len(h.broadcast),
 		BroadcastCapacity:  cap(h.broadcast),
 	}
@@ -1145,6 +1116,7 @@ func (h *Hub) LogMetrics() {
 		"connected_clients", m.ConnectedClients,
 		"dropped_messages", m.DroppedMessages,
 		"dropped_broadcasts", m.DroppedBroadcasts,
+		"deduped_run_ends", m.DedupedRunEnds,
 		"broadcast_queue_size", m.BroadcastQueueSize,
 		"broadcast_capacity", m.BroadcastCapacity,
 		"queue_utilization_pct", float64(m.BroadcastQueueSize)/float64(m.BroadcastCapacity)*100)

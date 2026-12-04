@@ -25,6 +25,14 @@ distributed:
 
   processor:
     replicaCount: 3
+    # Capacity planning (see distributed.processor in values.yaml for the full sizing notes):
+    # - Each partition is processed serially, so replicas beyond ceil(nats.partitions / workers)
+    #   (64 / 8 = 8 with the defaults) add no throughput; raise workers before maxReplicas.
+    # - PostgreSQL connections = replicas x postgres.maxOpenConns (25). maxReplicas 10 can open
+    #   250 connections, more than the embedded PostgreSQL's default max_connections (100):
+    #   lower postgres.maxOpenConns / maxReplicas, raise max_connections, or use PgBouncer.
+    # - To scale on queue depth instead of CPU/memory, set keda.enabled=true together with
+    #   keda.prometheus.serverAddress; the KEDA ScaledObject then replaces this HPA.
     autoscaling:
       enabled: true
       minReplicas: 3
@@ -32,6 +40,7 @@ distributed:
       targetCPUUtilizationPercentage: 70
       targetMemoryUtilizationPercentage: 80
 
+    # Same values as the chart defaults (heavy-flush memory spikes need the 2Gi limit).
     resources:
       limits:
         cpu: 2000m

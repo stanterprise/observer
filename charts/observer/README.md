@@ -268,11 +268,22 @@ helm install observer ./charts/observer -f ./charts/observer/values-aio-gateway.
 | `distributed.ingestion.service.type` | Service type for the distributed gRPC ingestion workload                     | `ClusterIP`   |
 | `distributed.api.service.type`       | Service type for the distributed API workload                                | `ClusterIP`   |
 | `distributed.web.service.type`       | Service type for the distributed web workload                                | `ClusterIP`   |
+| `distributed.processor.nats.partitions` | NATS partitions the processor consumes (`NATS_PARTITIONS`)                | `64`          |
+| `distributed.ingestion.nats.partitions` | NATS partitions ingestion publishes to; `0` publishes to the legacy subjects. Separate from the processor value so upgrades can be done in two steps | `64` |
+| `distributed.processor.nats.legacyDrain` | Keep draining the pre-partition consumer (`NATS_LEGACY_DRAIN`) while migrating | `true`    |
+| `distributed.processor.workers`      | Concurrent event handlers per processor replica (`PROCESSOR_WORKERS`)        | `8`           |
+| `distributed.processor.shutdownTimeout` | Drain time on SIGTERM; `terminationGracePeriodSeconds` is this plus 15s   | `25s`         |
+| `distributed.processor.metrics.port` | Port serving `/metrics`, `/healthz` and `/readyz` (`METRICS_PORT`)           | `9090`        |
+| `distributed.ingestion.metrics.port` | Port serving `/metrics` on ingestion (`METRICS_PORT`)                        | `9090`        |
+| `distributed.*.metrics.serviceMonitor.enabled` | Render a Prometheus Operator `ServiceMonitor` for the processor / ingestion | `false` |
+| `distributed.processor.keda.enabled` | Replace the processor HPA with a KEDA `ScaledObject` (queue-depth scaling)   | `false`       |
 | `aio.service.type`                   | Service type for the AIO service                                             | `ClusterIP`   |
 | `podAnnotations`                     | Additional annotations for workload pods and the migration job               | `{}`          |
 | `imagePullSecrets`                   | Image pull secrets applied to workload pods and the migration job            | `[]`          |
 
 For shared or production environments, pin `image.tag` to an immutable image tag.
+
+Every processor and ingestion tuning value, including connection pools, timeouts, metrics, and the partition rollout, is described under [Processor And Ingestion Tuning](#processor-and-ingestion-tuning).
 
 ### NATS Payload Limit
 
@@ -296,6 +307,98 @@ does not control it. Protobuf JSON base64-encodes attachment bytes, so a 30 MiB
 attachment payload can produce an event near 40 MiB; the 48 MiB NATS limit
 leaves room for event metadata and the envelope.
 
+## Processor And Ingestion Tuning
+
+The distributed processor and ingestion workloads are tuned through structured values. The chart renders each value as the environment variable shown in the tables. A value that is unset or empty is not rendered (the application default applies), while `0` and `false` are. In AIO mode all services share one container environment, so these values do not apply: set raw variables under `aio.env` instead and leave `METRICS_PORT` unset.
+
+### Processor (`distributed.processor.*`)
+
+| Value                            | Variable                      | Default             | Notes                                                                                   |
+| -------------------------------- | ----------------------------- | ------------------- | --------------------------------------------------------------------------------------- |
+| `nats.partitions`                | `NATS_PARTITIONS`             | `64`                | `1`-`1024`. Choose once per stream; must equal the ingestion value unless that is `0`   |
+| `nats.ackWait`                   | `NATS_ACK_WAIT`               | `15s`               | Redelivery timeout; keep above the slowest handler                                      |
+| `nats.nakSchedule`               | `NATS_NAK_SCHEDULE`           | `250ms,1s,5s,15s`   | Comma-separated redelivery delays, no spaces                                            |
+| `nats.legacyDrain`               | `NATS_LEGACY_DRAIN`           | `true`              | Also drain the pre-partition consumer; see [Upgrading](#upgrading-to-partitioned-processing) |
+| `workers`                        | `PROCESSOR_WORKERS`           | `8`                 | Concurrent handlers per replica, shared by all partitions                               |
+| `shutdownTimeout`                | `PROCESSOR_SHUTDOWN_TIMEOUT`  | `25s`               | Drain time after SIGTERM; `h`/`m`/`s` units only                                        |
+| `terminationGracePeriodSeconds`  | -                             | derived             | `shutdownTimeout` + 15s (40 by default); an override must not be lower than `shutdownTimeout` |
+| `statsDebounce`                  | `STATS_DEBOUNCE`              | `1s`                | Run statistics coalescing window                                                        |
+| `runEndBarrierTimeout`           | `RUN_END_BARRIER_TIMEOUT`     | `2m`                | Wait for the `run.end` markers of all partitions                                        |
+| `heavyFlushConcurrency`          | `HEAVY_FLUSH_CONCURRENCY`     | `2`                 | Concurrent flushes of very large tests (memory bound)                                   |
+| `postgres.maxOpenConns`          | `POSTGRES_MAX_OPEN_CONNS`     | `25`                | Per replica                                                                             |
+| `postgres.maxIdleConns`          | `POSTGRES_MAX_IDLE_CONNS`     | `5`                 | Must not exceed `maxOpenConns`                                                          |
+| `postgres.connMaxLifetime`       | `POSTGRES_CONN_MAX_LIFETIME`  | `30m`               | `0` disables the limit                                                                  |
+| `mongodb.maxPoolSize`            | `MONGODB_MAX_POOL_SIZE`       | `50`                | Per replica                                                                             |
+| `mongodb.minPoolSize`            | `MONGODB_MIN_POOL_SIZE`       | `10`                | Must not exceed `maxPoolSize`                                                           |
+| `mongodb.stepBufferTTL`          | `MONGO_STEP_BUFFER_TTL`       | `15m`               | Expiry backstop of buffered step documents                                              |
+| `metrics.port`                   | `METRICS_PORT`                | `9090`              | `>= 1024`; serves `/metrics`, `/healthz`, `/readyz`                                     |
+| `otlp.endpoint`                  | `OTEL_EXPORTER_OTLP_ENDPOINT` | `""` (not set)      | `http(s)://` URL of an OTLP collector                                                   |
+
+### Ingestion (`distributed.ingestion.*`)
+
+| Value               | Variable                      | Default        | Notes                                                              |
+| ------------------- | ----------------------------- | -------------- | ------------------------------------------------------------------ |
+| `nats.partitions`   | `NATS_PARTITIONS`             | `64`           | `0`-`1024`; `0` publishes to the legacy subjects                   |
+| `metrics.port`      | `METRICS_PORT`                | `9090`         | `>= 1024`; must differ from the gRPC port and `HEALTH_PORT`        |
+| `otlp.endpoint`     | `OTEL_EXPORTER_OTLP_ENDPOINT` | `""` (not set) | `http(s)://` URL of an OTLP collector                              |
+
+### Environment Overrides And Validation
+
+- An entry in `distributed.<workload>.env` or `extraEnv` with the same name as a generated variable wins and suppresses the generated one, so existing overrides keep working.
+- `NATS_PARTITIONS`, `NATS_LEGACY_DRAIN`, `METRICS_PORT`, and `PROCESSOR_SHUTDOWN_TIMEOUT` drive rollout checks, container ports, probes, and the grace period. They are therefore managed by the chart: setting them in `distributed.processor.env` or `extraEnv` (or `NATS_PARTITIONS`/`METRICS_PORT` in `distributed.ingestion.env`) fails with a message naming the structured value to use.
+- `NATS_URL`, `POSTGRES_DSN`, and `MONGODB_URI` stay rejected in every `distributed.*.env` block.
+- `values.schema.json` rejects out-of-range numbers and malformed durations. Cross-checks reject: ingestion partitions that are neither `0` nor equal to the processor's, `legacyDrain=false` while ingestion partitions is `0`, a `terminationGracePeriodSeconds` below `shutdownTimeout`, `maxIdleConns > maxOpenConns`, `minPoolSize > maxPoolSize`, a ServiceMonitor without its metrics Service, an ingestion metrics port that collides with the gRPC or health port, and KEDA without a Prometheus address.
+
+### Probes And Graceful Shutdown
+
+- **Processor:** the container port `metrics` (`distributed.processor.metrics.port`) serves HTTP probes. `startupProbe` and `livenessProbe` call `/healthz`; `readinessProbe` calls `/readyz`. The startup probe allows 3 minutes (36 x 5s) for database connections and consumer creation. `terminationGracePeriodSeconds` is derived from `shutdownTimeout` plus 15 seconds so in-flight events can drain before the kubelet sends SIGKILL.
+- **Ingestion:** keeps its native gRPC startup, liveness, and readiness probes on port `50051`. Service readiness and the `wait-for-ingestion` init containers therefore keep following the gRPC server. The additional `metrics` container port only serves telemetry.
+
+### Metrics, ServiceMonitor, And OTLP
+
+- The chart renders ClusterIP Services `<release>-processor-metrics` and `<release>-ingestion-metrics` (port `metrics`) so Prometheus never shares the gRPC or client endpoints. Disable them with `metrics.service.enabled=false`.
+- Set `metrics.serviceMonitor.enabled=true` to render a Prometheus Operator `ServiceMonitor` (requires the `monitoring.coreos.com` CRDs). Use `serviceMonitor.labels` to match your Prometheus `serviceMonitorSelector`, and `serviceMonitor.namespace` to create it outside the release namespace.
+- Set `metrics.scrapeAnnotations=true` to add `prometheus.io/scrape`, `prometheus.io/port`, and `prometheus.io/path` pod annotations for annotation-based discovery. Keys you set in `podAnnotations` win.
+- Set `otlp.endpoint` to export metrics through OTLP.
+
+### Autoscaling: HPA Or KEDA
+
+- The default is the CPU/memory HPA under `distributed.processor.autoscaling` (disabled by default).
+- For queue-depth scaling set `distributed.processor.keda.enabled=true` and `distributed.processor.keda.prometheus.serverAddress`. The chart renders a KEDA `ScaledObject` (requires the KEDA CRDs and a Prometheus scraping the processor metrics) with the trigger `sum(max by (partition) (observer_processor_pending_messages))`: every replica reports all partitions, so the maximum per partition is taken before summing.
+- KEDA and the HPA are mutually exclusive. With KEDA enabled the processor HPA is not rendered and the Deployment omits `replicas`; `distributed.processor.autoscaling` is ignored.
+- A partition is processed serially, so replicas beyond `ceil(partitions / workers)` (8 with the defaults) add no throughput, and a backlog concentrated in one partition cannot be parallelised: the summed backlog can over-estimate the replicas needed. Keep `maxReplicas` at or below that ceiling.
+
+### Sizing And Database Connections
+
+- The default processor resources are requests `500m` / `512Mi` and limits `2000m` / `2Gi`. Memory covers the Go runtime, `workers` events in flight, GC headroom, and transient heavy flushes of about 50-100 MB each, multiplied by `heavyFlushConcurrency`. Raise the memory limit before raising `workers` or `heavyFlushConcurrency`.
+- Total PostgreSQL connections from the processor are `replicas x postgres.maxOpenConns`, in addition to the API, the migration job, and admin sessions. Keep the total below the server's `max_connections` (100 by default on the embedded PostgreSQL), or lower `maxOpenConns`, or put a pooler such as PgBouncer in front (the driver is pgx, so check prepared-statement support of the pool mode). Keep `workers` at or below `postgres.maxOpenConns`.
+- The install notes (`helm status`) print the connection budget for the current values.
+
+### Upgrading To Partitioned Processing
+
+The processor and ingestion partition counts are separate values so an existing install can be upgraded in two steps. The defaults (`64` for both, `legacyDrain=true`) suit a fresh install. For an existing release, a plain `helm upgrade` with the defaults switches both at once, so use the steps below. Pass your usual `-f` and `--set` flags every time; when you use `--reuse-values`, prefer `--reset-then-reuse-values` (Helm 3.14+) so values added in this chart version are not missing.
+
+1. **Processor first.** Upgrade with ingestion still publishing to the legacy subjects:
+
+   ```bash
+   helm upgrade observer ./charts/observer <your flags> \
+     --set distributed.ingestion.nats.partitions=0
+   ```
+
+   The processors create their partition consumers (`<NATS_CONSUMER>-pNN`, for example `processor-p00` to `processor-p63`) and keep draining the legacy consumer. Verify `kubectl rollout status deployment/observer-processor`, the processor `/readyz` endpoint, and the consumers (`nats consumer ls <stream>`).
+
+2. **Ingestion second**, preferably between test runs: upgrade with `--set distributed.ingestion.nats.partitions=64` (or without the override, which defaults to `64`).
+
+3. **Finish the migration.** When the legacy consumer (`<NATS_CONSUMER>`, `processor` by default) reports 0 pending and 0 ack-pending messages (`nats consumer info <stream> <consumer>`), upgrade with `--set distributed.processor.nats.legacyDrain=false` and delete the unused legacy durable (`nats consumer rm <stream> <consumer>`).
+
+**Rollback**, strictly in this order:
+
+1. Upgrade with `--set distributed.ingestion.nats.partitions=0 --set distributed.processor.nats.legacyDrain=true`.
+2. Wait until every partition consumer (`<NATS_CONSUMER>-pNN`) has 0 pending and 0 ack-pending messages (the `observer_processor_pending_messages` metric, or `nats consumer report <stream>`).
+3. Only then roll the processor image back (an older `image.tag` or `helm rollback`).
+
+An older processor un-filters the legacy consumer and would consume partitioned events out of order, so never roll the processor back while ingestion still publishes to partitions or partition consumers still hold messages. The install and upgrade notes (`helm status`) print the steps that apply to the current values.
+
 ## Service And Exposure Contract
 
 The chart does not render Ingress or Gateway API resources. It exposes stable Services that downstream infrastructure can front with a load balancer, ingress controller, or gateway implementation.
@@ -305,6 +408,7 @@ Distributed mode service contract:
 - `<release>-web`: HTTP on port `80`
 - `<release>-api`: HTTP on port `8080`
 - `<release>-ingestion`: gRPC on port `50051`
+- `<release>-processor-metrics` and `<release>-ingestion-metrics`: ClusterIP Services exposing the port named `metrics` (default `9090`) for Prometheus; they are not part of the client-facing contract and can be disabled with `distributed.<processor|ingestion>.metrics.service.enabled=false`
 
 AIO service contract:
 
@@ -450,6 +554,8 @@ helm upgrade observer ./charts/observer
 
 Distributed upgrades run the migration hook job when `postgres.migration.enabled=true`.
 
+Upgrading an existing release to the partitioned processor is a two-step operation with a defined rollback order; follow [Upgrading To Partitioned Processing](#upgrading-to-partitioned-processing) before running `helm upgrade` with the defaults.
+
 If you use `runtime.existingSecret`, update the Secret before running `helm upgrade`.
 
 The chart rejects legacy distributed connection overrides in `distributed.*.env`, so keep runtime connection settings in `runtime.existingSecret` or canonical dependency values.
@@ -479,6 +585,15 @@ For the Make targets, pass the same flag with
 `HELM_ARGS='--set-string distributed.ingestion.auth.existingSecret=chart-test-ingestion-auth'`.
 For distributed install dry runs, supply the operator-managed Secret name;
 Helm does not verify that the Secret or its key exists.
+
+`scripts/test-helm-chart.sh` renders the source chart and the packaged chart and
+asserts the defaults, the tuning values (environment variables, probes, grace
+period), the schema and validation failures, and the optional KEDA and
+ServiceMonitor resources:
+
+```bash
+bash scripts/test-helm-chart.sh
+```
 
 ## Accessing The Application
 

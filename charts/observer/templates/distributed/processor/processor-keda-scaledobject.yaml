@@ -1,0 +1,46 @@
+{{- if and (eq .Values.mode "distributed") .Values.distributed.enabled (include "observer.processor.kedaEnabled" .) }}
+{{- /*
+  Optional KEDA ScaledObject for the processor (requires the keda.sh CRDs and a Prometheus that
+  scrapes the processor metrics). When it renders, the processor HPA does not (see hpa.yaml)
+  and the Deployment omits spec.replicas, so KEDA is the only writer of the replica count.
+
+  Every replica reports pending messages for all partitions, so the default query takes the
+  max per partition before summing; a plain sum would count each message once per replica.
+
+  ignoreNullValues "false": if the query returns no data (Prometheus down, processors not yet
+  scraped) the scaler reports an error and KEDA keeps the current replica count instead of
+  treating the gap as an empty backlog and scaling to minReplicas. Override it through
+  keda.prometheus.extraMetadata if you prefer the opposite behaviour.
+*/}}
+{{- $keda := .Values.distributed.processor.keda }}
+{{- $prometheus := $keda.prometheus | default dict }}
+{{- $metadata := merge (deepCopy ($prometheus.extraMetadata | default dict)) (dict "serverAddress" $prometheus.serverAddress "query" $prometheus.query "threshold" (int64 $keda.threshold | toString) "ignoreNullValues" "false") }}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "observer.fullname" . }}-processor
+  labels:
+    {{- include "observer.labels" . | nindent 4 }}
+    app.kubernetes.io/component: processor
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "observer.fullname" . }}-processor
+  minReplicaCount: {{ int64 $keda.minReplicas }}
+  maxReplicaCount: {{ int64 $keda.maxReplicas }}
+  pollingInterval: {{ int64 $keda.pollingInterval }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: {{ int64 $keda.scaleDownStabilizationSeconds }}
+  triggers:
+  - type: prometheus
+    metadata:
+      {{- toYaml $metadata | nindent 6 }}
+    {{- with $keda.authenticationRef }}
+    authenticationRef:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+{{- end }}
