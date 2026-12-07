@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/stanterprise/observer/internal/models"
 	events "github.com/stanterprise/proto-go/testsystem/v1/events"
@@ -25,7 +26,7 @@ func (c *NATSConsumer) handleSuiteBegin(ctx context.Context, data json.RawMessag
 		return errors.New("suite is nil")
 	}
 
-	c.logger.Info("suite start",
+	c.logger.Debug("suite start",
 		"id", req.Suite.Id,
 		"name", req.Suite.Name,
 		"project", req.Suite.Project)
@@ -40,7 +41,10 @@ func (c *NATSConsumer) handleSuiteBegin(ctx context.Context, data json.RawMessag
 	if c.pgRepo.IsConfigured() {
 		relationalSuite := models.SuiteRunToRelationalSuite(req.Suite)
 		if relationalSuite != nil {
-			if err := c.pgRepo.UpsertSuite(ctx, relationalSuite); err != nil {
+			pgStart := time.Now()
+			err := c.pgRepo.UpsertSuite(ctx, relationalSuite)
+			observePG("upsert_suite", pgStart)
+			if err != nil {
 				return fmt.Errorf("upsert relational suite begin: %w", err)
 			}
 		}
@@ -62,7 +66,7 @@ func (c *NATSConsumer) handleSuiteEnd(ctx context.Context, data json.RawMessage)
 		return errors.New("suite is nil")
 	}
 
-	c.logger.Info("suite finish",
+	c.logger.Debug("suite finish",
 		"id", req.Suite.Id,
 		"status", req.Suite.Status)
 
@@ -70,7 +74,10 @@ func (c *NATSConsumer) handleSuiteEnd(ctx context.Context, data json.RawMessage)
 	if c.pgRepo.IsConfigured() {
 		relationalSuite := models.SuiteRunToRelationalSuite(req.Suite)
 		if relationalSuite != nil {
-			if err := c.pgRepo.UpsertSuite(ctx, relationalSuite); err != nil {
+			pgStart := time.Now()
+			err := c.pgRepo.UpsertSuite(ctx, relationalSuite)
+			observePG("upsert_suite", pgStart)
+			if err != nil {
 				return fmt.Errorf("upsert relational suite end: %w", err)
 			}
 		}

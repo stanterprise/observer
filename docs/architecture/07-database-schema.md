@@ -1,6 +1,6 @@
 # Database Schema
 
-PostgreSQL is the source of truth for durable run data and API reads. Current models are defined in [`internal/models/relational.go`](../../internal/models/relational.go), and SQL migrations under [`migrations/`](../../migrations/) are authoritative. MongoDB is used only for transient `live_step_buffers` data.
+PostgreSQL is the source of truth for durable run data and API reads. Current models are defined in [`internal/models/relational.go`](../../internal/models/relational.go), and SQL migrations under [`migrations/`](../../migrations/) are authoritative. MongoDB is used only for transient `live_steps` data (formerly `live_step_buffers`).
 
 ## Core Tables
 
@@ -52,9 +52,33 @@ PostgreSQL is the source of truth for durable run data and API reads. Current mo
 - `attachments(test_id)`
 - Additional indexes are maintained in model tags and SQL migrations.
 
-## MongoDB Live-Step Buffer
+## Run-End Barrier Tables
 
-MongoDB stores transient live step data in the `live_step_buffers` collection. It is not the durable run-data store; completed run records remain in PostgreSQL.
+Migration [`000003_run_end_barriers`](../../migrations/000003_run_end_barriers.up.sql) adds two tables (created with `IF NOT EXISTS`, no foreign key to `runs`):
+
+| Table                      | Columns                                                                                                              | Key                                   |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `run_end_barriers`         | `run_id`, `execution_id`, `partitions_expected`, `first_marker_at`, `payload` (JSONB), `finalized_at`, `partial`      | PK `(run_id, execution_id)`           |
+| `run_end_barrier_arrivals` | `run_id`, `execution_id`, `partition`, `arrived_at`                                                                   | PK `(run_id, execution_id, partition)`; FK to the barrier, `ON DELETE CASCADE` |
+
+A partial index `idx_run_end_barriers_open` on `first_marker_at WHERE finalized_at IS NULL` serves the sweeper. A barrier is finalized when `partitions_expected` arrivals exist, or by the sweeper with `partial = true`. See [Data flow](02-dataflow.md#run-end-barrier). Apply the migration before the new processor image runs.
+
+## MongoDB Live Steps
+
+MongoDB stores transient live step data in the `live_steps` collection, one document per step. It is not the durable run-data store; completed run records remain in PostgreSQL, and a lost or expired document only affects a test that is still running.
+
+| Field                    | Meaning                                                              |
+| ------------------------ | -------------------------------------------------------------------- |
+| `_id`                    | `<bufferKey>#<stepId>`; `<bufferKey>` is `<run>:execution:<exec>:<test>:a<attempt>` |
+| `b`, `sid`, `p`          | buffer key, step id, parent step id                                  |
+| `o`                      | begin ordinal = JetStream stream sequence (`$min`)                   |
+| `bs`, `es`               | begin / end half received                                            |
+| `bst`, `est`, `dur`, ... | begin- and end-side fields merged by upserts in either order         |
+| `ca`, `ua`, `ttl_at`     | created, updated, expiry                                             |
+
+Indexes: `live_steps_b_o_idx {b:1, o:1}` and TTL index `live_steps_ttl_at_ttl` on `ttl_at` (`expireAfterSeconds: 0`), both ensured at processor start. `MONGO_STEP_BUFFER_TTL` (default 15m) sets `ttl_at`. On `test.end` the processor reads the documents by `{b, o}`, rebuilds the tree, commits to PostgreSQL, then deletes them.
+
+**Legacy dual-read:** the previous design kept one growing `live_step_buffers` document per attempt. The processor still ensures its indexes and, when flushing an attempt, overlays any legacy document for it, so tests in flight during the upgrade complete. New writes only go to `live_steps`. Drop `live_step_buffers` once no pre-upgrade test is in flight (at the latest after the 15-minute TTL).
 
 ## Migrations
 

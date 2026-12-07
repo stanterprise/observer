@@ -17,6 +17,7 @@ import (
 	"github.com/stanterprise/observer/internal/repository/postgres"
 	"github.com/stanterprise/observer/pkg/api"
 	"github.com/stanterprise/observer/pkg/storage"
+	"github.com/stanterprise/observer/pkg/telemetry"
 	"github.com/stanterprise/observer/pkg/version"
 	"github.com/stanterprise/observer/pkg/websocket"
 )
@@ -26,6 +27,11 @@ func main() {
 	flag.Parse()
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+
+	// Metrics and health server (/metrics, /healthz, /readyz). Not fatal when
+	// it cannot start.
+	tel := startTelemetry(context.Background(), logger)
+	defer stopTelemetry(tel, logger)
 
 	// Connect to PostgreSQL (required for the REST API).
 	pgDB, err := database.ConnectPostgresFromEnv(logger)
@@ -42,6 +48,13 @@ func main() {
 			logger.Warn("failed to close postgres connection", "error", closeErr)
 		}
 	}()
+
+	if sqlDB, sqlErr := pgDB.DB.DB(); sqlErr == nil {
+		telemetry.RegisterPostgresPool("primary", sqlDB)
+		defer telemetry.UnregisterPostgresPool("primary")
+		removeChecks := registerReadiness(sqlDB)
+		defer removeChecks()
+	}
 
 	// Create database-backed handlers.
 	pgRepo := postgres.NewPostgresRepository(pgDB.DB, logger)
@@ -173,6 +186,9 @@ func main() {
 		}
 	}
 
+	// Fail /readyz before draining so that traffic stops first.
+	telemetry.SetDraining()
+
 	// Stop WebSocket hub
 	hubCancel()
 
@@ -181,6 +197,7 @@ func main() {
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {
 		logger.Error("shutdown error", "error", err)
+		stopTelemetry(tel, logger)
 		os.Exit(1)
 	}
 	logger.Info("api server stopped gracefully")

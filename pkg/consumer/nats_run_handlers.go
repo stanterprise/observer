@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	events "github.com/stanterprise/proto-go/testsystem/v1/events"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -25,10 +26,11 @@ func (c *NATSConsumer) handleRunStart(ctx context.Context, data json.RawMessage)
 		"total_tests", req.TotalTests,
 		"suite_count", len(req.TestSuites))
 
-	c.markRunStart(req.RunId, req.TotalTests)
-
 	if c.pgRepo.IsConfigured() {
-		if err := c.pgRepo.HandleRunStart(ctx, &req); err != nil {
+		pgStart := time.Now()
+		err := c.pgRepo.HandleRunStart(ctx, &req)
+		observePG("handle_run_start", pgStart)
+		if err != nil {
 			return fmt.Errorf("handle run start: %w", err)
 		}
 	}
@@ -48,13 +50,20 @@ func (c *NATSConsumer) handleRunEnd(ctx context.Context, data json.RawMessage) e
 
 	c.logger.Info("run end", "run_id", req.RunId, "execution_id", req.ExecutionId, "status", req.FinalStatus)
 
-	if c.pgRepo.IsConfigured() {
-		if err := c.pgRepo.HandleRunEnd(ctx, &req); err != nil {
+	// A marker from a partitioned subject feeds the barrier; every other
+	// delivery (legacy subjects, no delivery metadata) finalizes directly.
+	if meta, ok := MetaFromContext(ctx); ok && !meta.legacy() {
+		return c.handleRunEndMarker(ctx, &req, meta.Partition)
+	}
+
+	if store := c.runEndRepo(); store != nil {
+		pgStart := time.Now()
+		err := store.HandleRunEnd(ctx, &req)
+		observePG("handle_run_end", pgStart)
+		if err != nil {
 			return fmt.Errorf("handle run end: %w", err)
 		}
 	}
-
-	c.emitRunCompletenessSummary(req.RunId, req.FinalStatus.String())
 
 	return nil
 }

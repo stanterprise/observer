@@ -174,6 +174,7 @@ metadata and the envelope.
 - `make test-race` – Run tests with race detector
 - `make test-cover` – Run tests with coverage
 - `make test-nats-integration` – Run NATS integration tests (requires NATS running)
+- `make loadtest` – Run the load + integrity harness (Docker; see [`tests/loadgen/README.md`](tests/loadgen/README.md)); `make loadtest-down` removes kept infrastructure
 - `make fmt` – Format code
 - `make vet` – Vet code
 - `make lint` – Run golangci-lint
@@ -185,24 +186,45 @@ metadata and the envelope.
 
 ## Configuration
 
+Complete per-service tables (defaults, ranges, deprecated flags) are in [`cmd/ingestion/README.md`](cmd/ingestion/README.md#environment-variables), [`cmd/processor/README.md`](cmd/processor/README.md#environment-variables) and [`cmd/api/README.md`](cmd/api/README.md#environment-variables). Helm values map to the same variables ([chart README](charts/observer/README.md#processor-and-ingestion-tuning)). The most important ones:
+
 ### Ingestion Service
 
 | Variable              | Default           | Description                                               |
 | --------------------- | ----------------- | --------------------------------------------------------- |
 | `PORT`                | `50051`           | gRPC listening port                                       |
-| `NATS_URL`            | -                 | NATS server URL (optional, e.g., `nats://localhost:4222`) |
+| `NATS_URL`            | -                 | NATS server URL (e.g., `nats://localhost:4222`)           |
 | `NATS_STREAM`         | `tests_events`    | JetStream stream name                                     |
 | `NATS_SUBJECT_PREFIX` | `tests.events.v1` | Subject prefix for events                                 |
+| `NATS_PARTITIONS`     | `64`              | Partition subjects (`0`-`1024`); `0` = legacy subjects (rollout/rollback only). Must match the processor |
+| `METRICS_PORT`        | `9090`            | `/metrics`, `/healthz`, `/readyz` (`off` disables)        |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | -         | OTLP metrics endpoint (optional); `OTEL_EXPORTER_OTLP_INSECURE` for plain-text `host:port` |
 
 ### Processor Service
 
-| Variable        | Default                 | Description                                        |
-| --------------- | ----------------------- | -------------------------------------------------- |
-| `POSTGRES_DSN`  | -                       | PostgreSQL connection string for relational writes |
-| `MONGODB_URI`   | -                       | MongoDB connection string for live step buffering  |
-| `NATS_URL`      | `nats://localhost:4222` | NATS server URL                                    |
-| `NATS_STREAM`   | `tests_events`          | JetStream stream name                              |
-| `NATS_CONSUMER` | `processor`             | Durable consumer name for JetStream consumer       |
+| Variable                     | Default                 | Description                                        |
+| ---------------------------- | ----------------------- | -------------------------------------------------- |
+| `POSTGRES_DSN`               | -                       | PostgreSQL connection string for relational writes |
+| `MONGODB_URI`                | -                       | MongoDB connection string for live step buffering  |
+| `NATS_URL`                   | `nats://localhost:4222` | NATS server URL                                    |
+| `NATS_STREAM`                | `tests_events`          | JetStream stream name                              |
+| `NATS_CONSUMER`              | `processor`             | Durable name prefix (`<name>-pNN` per partition)   |
+| `NATS_PARTITIONS`            | `64`                    | Partition count (`1`-`1024`), fixed per stream     |
+| `PROCESSOR_WORKERS`          | `8`                     | Concurrent handlers per replica                    |
+| `PROCESSOR_HANDLER_TIMEOUT`  | `1m`                    | Per-event handler timeout                          |
+| `NATS_ACK_WAIT`              | `15s`                   | Redelivery timeout                                 |
+| `NATS_NAK_SCHEDULE`          | `250ms,1s,5s,15s`       | Retry delays for failed events                     |
+| `NATS_LEGACY_DRAIN`          | `true`                  | Also drain the pre-partition consumer; `false` after migration |
+| `PROCESSOR_SHUTDOWN_TIMEOUT` | `25s`                   | Drain time after SIGTERM                           |
+| `STATS_DEBOUNCE`             | `1s`                    | `run_stats` recompute interval                     |
+| `RUN_END_BARRIER_TIMEOUT`    | `2m`                    | Partial finalization of run-end barriers           |
+| `HEAVY_FLUSH_CONCURRENCY`    | `2`                     | Concurrent large live-step flushes                 |
+| `MONGO_STEP_BUFFER_TTL`      | `15m`                   | Expiry backstop of `live_steps` documents          |
+| `POSTGRES_MAX_OPEN_CONNS` / `POSTGRES_MAX_IDLE_CONNS` / `POSTGRES_CONN_MAX_LIFETIME` | `25` / `5` / `30m` | PostgreSQL pool per replica |
+| `MONGODB_MAX_POOL_SIZE` / `MONGODB_MIN_POOL_SIZE` | `50` / `10` | MongoDB pool per replica                           |
+| `METRICS_PORT`               | `9090`                  | `/metrics`, `/healthz`, `/readyz` (`off` disables) |
+
+Deprecated no-ops (log a warning): `-batch-size`, `-max-wait`, `-defer-max-attempts`/`DEFER_QUEUE_MAX_ATTEMPTS`, `-defer-ttl`/`DEFER_QUEUE_TTL`, `-retain-messages`/`RETAIN_MESSAGES`. In the AIO image the metrics ports are `PROCESSOR_METRICS_PORT` (9090), `INGESTION_METRICS_PORT` (9091) and `API_METRICS_PORT` (9092).
 
 ### API Service
 
@@ -213,6 +235,7 @@ metadata and the envelope.
 | `NATS_URL`         | -              | NATS server URL (optional, for WebSocket)     |
 | `NATS_STREAM`      | `tests_events` | JetStream stream name for WebSocket relay     |
 | `NATS_WS_CONSUMER` | `websocket`    | Consumer name for WebSocket NATS subscription |
+| `METRICS_PORT`     | `9090`         | `/metrics`, `/healthz`, `/readyz` (`off` disables) |
 
 ### MongoDB Configuration
 
@@ -238,7 +261,7 @@ mongodb+srv://[user:pass@]host/database[?options]
 
 ## Data Stores
 
-PostgreSQL is the authoritative store for durable run data and API queries. MongoDB is limited to transient in-flight step buffering (`live_step_buffers`). Deployment-specific connection and storage configuration is documented in the [deployment guide](DEPLOYMENT.md).
+PostgreSQL is the authoritative store for durable run data and API queries. MongoDB is limited to transient in-flight step buffering (`live_steps`, one document per step; the legacy `live_step_buffers` collection is still read during migration). Deployment-specific connection and storage configuration is documented in the [deployment guide](DEPLOYMENT.md).
 
 ## Run Markers
 
@@ -303,7 +326,7 @@ Handlers validate presence of `TestId`. Missing / empty IDs return `InvalidArgum
 
 ## Service Architecture
 
-The current event path is gRPC ingestion → NATS JetStream → processor. PostgreSQL stores durable run data; MongoDB is limited to live in-flight step buffering. The API reads from PostgreSQL and can relay live events over WebSocket when NATS is configured. The AIO image bundles services for local evaluation; distributed mode runs them separately. A legacy monolithic binary is retained for compatibility.
+The current event path is gRPC ingestion → NATS JetStream (64 partitioned subjects) → one durable consumer per partition in the processor. PostgreSQL stores durable run data; MongoDB is limited to live in-flight step buffering. The API reads from PostgreSQL and can relay live events over WebSocket when NATS is configured. The AIO image bundles services for local evaluation; distributed mode runs them separately. A legacy monolithic binary is retained for compatibility.
 
 ## Architecture Documentation
 
@@ -313,6 +336,9 @@ Detailed architecture documentation is available in [`docs/architecture/`](./doc
 - [01-components.md](./docs/architecture/01-components.md) - Component descriptions
 - [02-dataflow.md](./docs/architecture/02-dataflow.md) - Data flow diagrams
 - [03-modes.md](./docs/architecture/03-modes.md) - AIO vs Distributed modes
+- [adr-0001-fixed-64-partitions.md](./docs/architecture/adr-0001-fixed-64-partitions.md) - Partitioning decision (ADR)
+- [Processor runbook](./docs/PROCESSOR_RUNBOOK.md) - Scaling, rollout/rollback, barriers, DLQ, metrics and alerts
+- [Processor throughput](./docs/PROCESSOR_THROUGHPUT.md) and the [load-test harness](./tests/loadgen/README.md)
 
 ## Web UI
 

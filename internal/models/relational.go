@@ -246,6 +246,36 @@ func (RunStat) TableName() string {
 	return "run_stats"
 }
 
+// RunEndBarrier maps to the PostgreSQL run_end_barriers table: the per-(run, execution) barrier that
+// finalizes run.end once the marker of every partition has arrived. Payload is the protojson of the
+// run.end event, kept so that a sweeper can finalize a barrier whose markers did not all arrive.
+type RunEndBarrier struct {
+	RunID              string     `gorm:"column:run_id;type:text;primaryKey" json:"runId"`
+	ExecutionID        string     `gorm:"column:execution_id;type:text;primaryKey" json:"executionId"`
+	PartitionsExpected int        `gorm:"column:partitions_expected;not null" json:"partitionsExpected"`
+	FirstMarkerAt      time.Time  `gorm:"column:first_marker_at;not null;index:idx_run_end_barriers_open,where:finalized_at IS NULL" json:"firstMarkerAt"`
+	Payload            string     `gorm:"column:payload;type:jsonb;not null" json:"-"`
+	FinalizedAt        *time.Time `gorm:"column:finalized_at" json:"finalizedAt,omitempty"`
+	Partial            bool       `gorm:"column:partial;not null;default:false" json:"partial"`
+}
+
+func (RunEndBarrier) TableName() string {
+	return "run_end_barriers"
+}
+
+// RunEndBarrierArrival maps to run_end_barrier_arrivals: one row per partition whose run.end marker
+// was handled.
+type RunEndBarrierArrival struct {
+	RunID       string    `gorm:"column:run_id;type:text;primaryKey" json:"runId"`
+	ExecutionID string    `gorm:"column:execution_id;type:text;primaryKey" json:"executionId"`
+	Partition   int       `gorm:"column:partition;primaryKey;autoIncrement:false" json:"partition"`
+	ArrivedAt   time.Time `gorm:"column:arrived_at;not null" json:"arrivedAt"`
+}
+
+func (RunEndBarrierArrival) TableName() string {
+	return "run_end_barrier_arrivals"
+}
+
 // ModelsForMigration lists models in schema creation order.
 func ModelsForMigration() []interface{} {
 	return []interface{}{
@@ -257,5 +287,7 @@ func ModelsForMigration() []interface{} {
 		&TestAttempt{},
 		&Attachment{},
 		&RunStat{},
+		&RunEndBarrier{},
+		&RunEndBarrierArrival{},
 	}
 }

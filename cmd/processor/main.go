@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"flag"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -16,26 +19,72 @@ import (
 	"github.com/stanterprise/observer/internal/repository/mongodb"
 	"github.com/stanterprise/observer/internal/repository/postgres"
 	"github.com/stanterprise/observer/pkg/consumer"
+	"github.com/stanterprise/observer/pkg/partition"
+	"github.com/stanterprise/observer/pkg/publisher"
+	"github.com/stanterprise/observer/pkg/telemetry"
 	"github.com/stanterprise/observer/pkg/version"
 )
 
 func main() {
+	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+
 	var (
-		natsURL          = flag.String("nats-url", envOr("NATS_URL", "nats://localhost:4222"), "NATS server URL")
-		streamName       = flag.String("stream", envOr("NATS_STREAM", "tests_events"), "NATS stream name")
-		consumerName     = flag.String("consumer", envOr("NATS_CONSUMER", "processor"), "NATS consumer name")
-		batchSize        = flag.Int("batch-size", 10, "Number of messages to fetch per batch")
-		maxWait          = flag.Duration("max-wait", 5*time.Second, "Maximum wait time for messages")
-		maxDeliver       = flag.Int("max-deliver", envOrInt("NATS_MAX_DELIVER", 5), "Maximum delivery attempts before DLQ")
-		ackWait          = flag.Duration("ack-wait", envOrDuration("NATS_ACK_WAIT", 30*time.Second), "JetStream ack wait timeout")
-		dlqSubject       = flag.String("dlq-subject", envOr("NATS_DLQ_SUBJECT", "tests.events.v1.dlq"), "JetStream subject for dead-letter messages")
-		deferMaxAttempts = flag.Int("defer-max-attempts", envOrInt("DEFER_QUEUE_MAX_ATTEMPTS", 5), "Maximum replay attempts for deferred orphan step events")
-		deferTTL         = flag.Duration("defer-ttl", envOrDuration("DEFER_QUEUE_TTL", 5*time.Minute), "TTL for deferred orphan step events")
-		retainMessages   = flag.Bool("retain-messages", envOr("RETAIN_MESSAGES", "") == "true", "Deprecated no-op retained for compatibility; raw MongoDB message retention has been removed")
+		natsURL         = flag.String("nats-url", envOr("NATS_URL", "nats://localhost:4222"), "NATS server URL")
+		streamName      = flag.String("stream", envOr("NATS_STREAM", "tests_events"), "NATS stream name")
+		subjectPrefix   = flag.String("subject-prefix", envOr("NATS_SUBJECT_PREFIX", "tests.events.v1"), "NATS subject prefix shared with ingestion")
+		consumerName    = flag.String("consumer", envOr("NATS_CONSUMER", "processor"), "NATS consumer name (partition durables are <name>-pNN)")
+		maxDeliver      = flag.String("max-deliver", envOr("NATS_MAX_DELIVER", "5"), "Maximum delivery attempts before DLQ (legacy durable only)")
+		ackWait         = flag.String("ack-wait", envOr("NATS_ACK_WAIT", consumer.DefaultAckWait.String()), "JetStream ack wait timeout")
+		dlqSubject      = flag.String("dlq-subject", envOr("NATS_DLQ_SUBJECT", ""), "JetStream subject for dead-letter messages (defaults to <subject-prefix>.dlq)")
+		partitions      = flag.String("partitions", envOr("NATS_PARTITIONS", strconv.Itoa(partition.DefaultPartitions)), "Number of stream partitions, validated against the stream metadata")
+		workers         = flag.String("workers", envOr("PROCESSOR_WORKERS", strconv.Itoa(consumer.DefaultWorkers)), "Concurrent handlers per processor")
+		nakSchedule     = flag.String("nak-schedule", envOr("NATS_NAK_SCHEDULE", consumer.DefaultNakSchedule), "Comma-separated retry delays for failed messages")
+		legacyDrain     = flag.String("legacy-drain", envOr("NATS_LEGACY_DRAIN", "true"), "Keep draining the legacy (unpartitioned) durable consumer")
+		shutdownTimeout = flag.String("shutdown-timeout", envOr("PROCESSOR_SHUTDOWN_TIMEOUT", consumer.DefaultShutdownTimeout.String()), "Time to wait for in-flight handlers on shutdown")
+		handlerTimeout  = flag.String("handler-timeout", envOr("PROCESSOR_HANDLER_TIMEOUT", consumer.DefaultHandlerTimeout.String()), "Timeout of a single event handler")
+		statsDebounce   = flag.String("stats-debounce", envOr("STATS_DEBOUNCE", consumer.DefaultStatsDebounce.String()), "Interval of the debounced run stats recompute")
+		barrierTimeout  = flag.String("run-end-barrier-timeout", envOr("RUN_END_BARRIER_TIMEOUT", consumer.DefaultRunEndBarrierTimeout.String()), "Age after which a run.end barrier that is still missing partition markers is finalized as partial")
+		batchSize       = flag.Int("batch-size", 0, "Deprecated no-op: messages are pulled one at a time per partition")
+		maxWait         = flag.Duration("max-wait", 0, "Deprecated no-op: messages are pulled one at a time per partition")
+		_               = flag.Int("defer-max-attempts", envOrInt("DEFER_QUEUE_MAX_ATTEMPTS", 5), "Deprecated no-op: the deferred step queue was removed")
+		_               = flag.Duration("defer-ttl", envOrDuration("DEFER_QUEUE_TTL", 5*time.Minute), "Deprecated no-op: the deferred step queue was removed")
+		retainMessages  = flag.Bool("retain-messages", envOr("RETAIN_MESSAGES", "") == "true", "Deprecated no-op retained for compatibility; raw MongoDB message retention has been removed")
 	)
 	flag.Parse()
 
-	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	set := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	for _, name := range []string{"batch-size", "max-wait", "defer-max-attempts", "defer-ttl", "retain-messages"} {
+		if set[name] {
+			logger.Warn("deprecated flag is ignored", "flag", name)
+		}
+	}
+	for _, env := range []string{"DEFER_QUEUE_MAX_ATTEMPTS", "DEFER_QUEUE_TTL", "RETAIN_MESSAGES"} {
+		if os.Getenv(env) != "" {
+			logger.Warn("deprecated environment variable is ignored", "env", env)
+		}
+	}
+
+	cfg, err := buildConsumerConfig(rawConfig{
+		url: *natsURL, stream: *streamName, subjectPrefix: *subjectPrefix, consumer: *consumerName, dlqSubject: *dlqSubject,
+		maxDeliver: *maxDeliver, ackWait: *ackWait, partitions: *partitions, workers: *workers,
+		nakSchedule: *nakSchedule, legacyDrain: *legacyDrain,
+		shutdownTimeout: *shutdownTimeout, handlerTimeout: *handlerTimeout,
+		statsDebounce: *statsDebounce, barrierTimeout: *barrierTimeout,
+	})
+	if err != nil {
+		logger.Error("invalid configuration", "error", err)
+		os.Exit(1)
+	}
+	cfg.BatchSize = *batchSize
+	cfg.MaxWait = *maxWait
+	cfg.RetainMessages = *retainMessages
+
+	// Metrics and health server first, so that /healthz answers while the
+	// databases connect. Deferred first: it stops last, after the consumer
+	// drained, so /readyz keeps reporting draining until the end.
+	tel := startTelemetry(context.Background(), logger)
+	defer stopTelemetry(tel, logger)
 
 	// Connect to MongoDB for bufferized step management only.
 	mongoDB, err := database.ConnectMongoDBFromEnv(logger)
@@ -56,6 +105,7 @@ func main() {
 		os.Exit(1)
 	}
 	var pgGormDB *gorm.DB
+	var pgSQL *sql.DB
 	if pgDB != nil {
 		defer func() {
 			if closeErr := pgDB.Close(); closeErr != nil {
@@ -63,25 +113,22 @@ func main() {
 			}
 		}()
 		pgGormDB = pgDB.DB
+		if sqlDB, sqlErr := pgDB.DB.DB(); sqlErr == nil {
+			pgSQL = sqlDB
+			telemetry.RegisterPostgresPool("primary", sqlDB)
+			defer telemetry.UnregisterPostgresPool("primary")
+		}
 	}
 	pgRepo := postgres.NewPostgresRepository(pgGormDB, logger)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	// Instantiate MongoRepository for the standalone live step buffer collection.
-	bufferRepo := mongodb.NewMongoRepository(mongoDB.LiveStepBuffersCollection(), logger)
-
-	cfg := consumer.NATSConsumerConfig{
-		URL:          *natsURL,
-		StreamName:   *streamName,
-		ConsumerName: *consumerName,
-		BatchSize:    *batchSize,
-		MaxWait:      *maxWait,
-		MaxDeliver:   *maxDeliver,
-		AckWait:      *ackWait,
-		DLQSubject:   *dlqSubject,
+	// Instantiate MongoRepository for the transient per-step live buffer.
+	// Invalid HEAVY_FLUSH_CONCURRENCY fails the startup.
+	bufferOpts, err := mongodb.OptionsFromEnv(logger)
+	if err != nil {
+		logger.Error("invalid live step buffer configuration", "error", err)
+		os.Exit(1)
 	}
+	bufferRepo := mongodb.NewMongoRepositoryWithOptions(mongoDB.LiveStepBuffersCollection(), logger, bufferOpts)
 
 	natsConsumer, err := consumer.NewNATSConsumer(cfg, logger, bufferRepo, pgRepo)
 	if err != nil {
@@ -90,59 +137,119 @@ func main() {
 	}
 	defer natsConsumer.Close()
 
+	removeChecks := registerReadiness(natsConsumer.Connected, pgSQL, mongoDB.Client)
+	defer removeChecks()
 	logger.Info("processor service starting",
 		"version", version.Version,
 		"commit", version.Commit,
-		"nats_url", *natsURL,
-		"stream", *streamName,
-		"consumer", *consumerName,
-		"max_deliver", *maxDeliver,
-		"ack_wait", *ackWait,
-		"dlq_subject", *dlqSubject,
-		"defer_max_attempts", *deferMaxAttempts,
-		"defer_ttl", *deferTTL,
-		"retain_messages", *retainMessages)
+		"nats_url", cfg.URL,
+		"stream", cfg.StreamName,
+		"consumer", cfg.ConsumerName,
+		"partitions", cfg.Partitions,
+		"workers", cfg.Workers,
+		"max_deliver", cfg.MaxDeliver,
+		"ack_wait", cfg.AckWait,
+		"nak_schedule", cfg.NakSchedule,
+		"legacy_drain", cfg.LegacyDrain,
+		"shutdown_timeout", cfg.ShutdownTimeout,
+		"stats_debounce", cfg.StatsDebounce,
+		"run_end_barrier_timeout", cfg.RunEndBarrierTimeout,
+		"dlq_subject", cfg.DLQSubject)
 
-	errChan := make(chan error, 1)
-	go func() {
-		if err := natsConsumer.Start(ctx, cfg); err != nil && err != context.Canceled {
-			errChan <- err
-		}
-		close(errChan)
-	}()
+	// SIGINT/SIGTERM cancel ctx; Start then drains for at most the shutdown
+	// timeout and returns.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	// Fail /readyz first, before the consumer starts draining.
+	context.AfterFunc(ctx, telemetry.SetDraining)
 
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-
-	select {
-	case sig := <-sigCh:
-		logger.Info("shutdown signal received", "signal", sig)
-	case err := <-errChan:
-		if err != nil {
-			logger.Error("consumer error", "error", err)
-			os.Exit(1)
-		}
+	if err := natsConsumer.Start(ctx); err != nil {
+		logger.Error("consumer error", "error", err)
+		// os.Exit skips defers: release the connections explicitly.
+		stop()
+		_ = natsConsumer.Close()
+		_ = mongoDB.Close(context.Background())
+		stopTelemetry(tel, logger)
+		os.Exit(1)
 	}
+	logger.Info("processor service stopped gracefully")
+}
 
-	cancel()
+// rawConfig holds the unparsed text of every consumer setting.
+type rawConfig struct {
+	url, stream, subjectPrefix, consumer, dlqSubject string
+	maxDeliver, ackWait, partitions, workers         string
+	nakSchedule, legacyDrain                         string
+	shutdownTimeout, handlerTimeout                  string
+	statsDebounce                                    string
+	barrierTimeout                                   string
+}
 
-	// Allow up to 5s for graceful stop
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer shutdownCancel()
-
-	done := make(chan struct{})
-	go func() {
-		// Wait for consumer to finish
-		<-errChan
-		close(done)
-	}()
-
-	select {
-	case <-shutdownCtx.Done():
-		logger.Warn("graceful stop timeout")
-	case <-done:
-		logger.Info("processor service stopped gracefully")
+// buildConsumerConfig parses and validates the settings; any malformed value
+// is an error so that a typo in a deployment fails at startup instead of
+// silently falling back to a default.
+func buildConsumerConfig(raw rawConfig) (consumer.NATSConsumerConfig, error) {
+	cfg := consumer.NATSConsumerConfig{
+		URL: raw.url, StreamName: raw.stream, SubjectPrefix: raw.subjectPrefix,
+		ConsumerName: raw.consumer, DLQSubject: raw.dlqSubject,
 	}
+	if cfg.SubjectPrefix == "" {
+		cfg.SubjectPrefix = publisher.DefaultSubjectPrefix
+	}
+	if cfg.DLQSubject == "" {
+		cfg.DLQSubject = cfg.SubjectPrefix + ".dlq"
+	}
+	var err error
+	if cfg.MaxDeliver, err = positiveInt("NATS_MAX_DELIVER", raw.maxDeliver); err != nil {
+		return cfg, err
+	}
+	if cfg.AckWait, err = positiveDuration("NATS_ACK_WAIT", raw.ackWait); err != nil {
+		return cfg, err
+	}
+	if cfg.Partitions, err = positiveInt("NATS_PARTITIONS", raw.partitions); err != nil {
+		return cfg, err
+	}
+	if cfg.Partitions > partition.MaxPartitions {
+		return cfg, fmt.Errorf("NATS_PARTITIONS=%d exceeds the maximum of %d", cfg.Partitions, partition.MaxPartitions)
+	}
+	if cfg.Workers, err = positiveInt("PROCESSOR_WORKERS", raw.workers); err != nil {
+		return cfg, err
+	}
+	if cfg.NakSchedule, err = consumer.ParseNakSchedule(raw.nakSchedule); err != nil {
+		return cfg, fmt.Errorf("NATS_NAK_SCHEDULE: %w", err)
+	}
+	if cfg.LegacyDrain, err = strconv.ParseBool(raw.legacyDrain); err != nil {
+		return cfg, fmt.Errorf("NATS_LEGACY_DRAIN=%q: %w", raw.legacyDrain, err)
+	}
+	if cfg.ShutdownTimeout, err = positiveDuration("PROCESSOR_SHUTDOWN_TIMEOUT", raw.shutdownTimeout); err != nil {
+		return cfg, err
+	}
+	if cfg.HandlerTimeout, err = positiveDuration("PROCESSOR_HANDLER_TIMEOUT", raw.handlerTimeout); err != nil {
+		return cfg, err
+	}
+	if cfg.StatsDebounce, err = positiveDuration("STATS_DEBOUNCE", raw.statsDebounce); err != nil {
+		return cfg, err
+	}
+	if cfg.RunEndBarrierTimeout, err = positiveDuration("RUN_END_BARRIER_TIMEOUT", raw.barrierTimeout); err != nil {
+		return cfg, err
+	}
+	return cfg, nil
+}
+
+func positiveInt(name, s string) (int, error) {
+	n, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil || n < 1 {
+		return 0, fmt.Errorf("%s=%q must be a positive integer", name, s)
+	}
+	return n, nil
+}
+
+func positiveDuration(name, s string) (time.Duration, error) {
+	d, err := time.ParseDuration(strings.TrimSpace(s))
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("%s=%q must be a positive duration such as 15s", name, s)
+	}
+	return d, nil
 }
 
 func envOr(key, def string) string {

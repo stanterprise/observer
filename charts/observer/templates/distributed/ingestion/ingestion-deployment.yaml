@@ -16,9 +16,9 @@ spec:
       app.kubernetes.io/component: ingestion
   template:
     metadata:
-      {{- with .Values.podAnnotations }}
+      {{- with include "observer.podAnnotations" (dict "root" . "metrics" .Values.distributed.ingestion.metrics) }}
       annotations:
-        {{- toYaml . | nindent 8 }}
+        {{- . | nindent 8 }}
       {{- end }}
       labels:
         {{- include "observer.selectorLabels" . | nindent 8 }}
@@ -45,6 +45,9 @@ spec:
         - name: grpc
           containerPort: 50051
           protocol: TCP
+        - name: metrics
+          containerPort: {{ include "observer.metricsPort" .Values.distributed.ingestion }}
+          protocol: TCP
         env:
         - name: NATS_URL
           valueFrom:
@@ -60,6 +63,9 @@ spec:
               key: INGESTION_AUTH_KEY
         - name: GRPC_REFLECTION
           value: "false"
+        {{- with include "observer.ingestion.tuningEnv" . | trim }}
+        {{- . | nindent 8 }}
+        {{- end }}
 {{ include "observer.renderFilteredEnv" (dict "env" .Values.distributed.ingestion.env "excluded" (list "NATS_URL")) | nindent 8 }}
 {{ include "observer.renderFilteredEnv" (dict "env" .Values.extraEnv) | nindent 8 }}
         {{- with .Values.extraEnvFrom }}

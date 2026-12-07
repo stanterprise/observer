@@ -222,22 +222,17 @@ func (h *PostgresHandler) handleTestDetailByRunAndTest(w http.ResponseWriter, r 
 		return
 	}
 
-	doc, err := h.repo.GetRun(r.Context(), runID, true)
+	test, err := h.repo.GetTest(r.Context(), runID, testID)
 	if err != nil {
-		h.logger.Error("failed to fetch run from postgres", "run_id", runID, "error", err)
+		h.logger.Error("failed to fetch test from postgres", "run_id", runID, "test_id", testID, "error", err)
 		h.internalError(w)
 		return
 	}
-	if doc == nil {
-		h.notFound(w, "Run not found")
-		return
-	}
-
-	foundTests := findTestsInRun(doc, testID)
-	if len(foundTests) == 0 {
+	if test == nil {
 		h.notFound(w, "Test not found")
 		return
 	}
+	foundTests := []*m.Test{test}
 
 	liveTests, err := h.loadLiveRunningTestDetails(r.Context(), runID, foundTests)
 	if err != nil {

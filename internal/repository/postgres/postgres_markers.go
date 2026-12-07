@@ -109,7 +109,10 @@ func (r *PostgresRepository) MutateRunsMarker(ctx context.Context, runIDs []stri
 	result := &MarkerMutationResult{Runs: []RunMarkers{}, MissingRunIDs: []string{}}
 	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var runs []m.TestRun
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id IN ?", ids).Order("id").Find(&runs).Error; err != nil {
+		// FOR NO KEY UPDATE still serialises concurrent marker mutations (and run start/end) of the same
+		// runs, but does not block the KEY SHARE locks foreign keys take on a run while its tests are
+		// being written; the run's key is never changed here.
+		if err := tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).Where("id IN ?", ids).Order("id").Find(&runs).Error; err != nil {
 			return fmt.Errorf("lock runs for marker mutation: %w", err)
 		}
 		existing := make(map[string]bool, len(runs))

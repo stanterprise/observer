@@ -98,7 +98,7 @@ func TestMarkerNATSIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := postgres.NewPostgresRepository(db, logger)
-	processor := &NATSConsumer{pgRepo: repo, logger: logger, runIntegrityByID: make(map[string]*runIntegrity)}
+	processor := &NATSConsumer{pgRepo: repo, logger: logger}
 	listener := bufconn.Listen(1024 * 1024)
 	grpcServer := server.NewGRPCServer(logger)
 	server.RegisterServicesWithPublisher(grpcServer, logger, nil, pub)

@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"github.com/stanterprise/observer/pkg/healthhttp"
+	"github.com/stanterprise/observer/pkg/partition"
 	"github.com/stanterprise/observer/pkg/publisher"
 	"github.com/stanterprise/observer/pkg/server"
+	"github.com/stanterprise/observer/pkg/telemetry"
 	"github.com/stanterprise/observer/pkg/version"
 	"google.golang.org/grpc"
 )
@@ -44,6 +46,17 @@ func main() {
 		os.Exit(1)
 	}
 
+	partitions, err := parsePartitions(os.Getenv("NATS_PARTITIONS"))
+	if err != nil {
+		logger.Error("invalid NATS_PARTITIONS value", "error", err)
+		os.Exit(1)
+	}
+
+	// Metrics and health server (/metrics, /healthz, /readyz). Not fatal when
+	// it cannot start. The gRPC server keeps its own health service and
+	// HEALTH_PORT endpoint for existing probes.
+	tel := startTelemetry(context.Background(), logger)
+
 	addr := ":" + *port
 	lis, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -58,6 +71,7 @@ func main() {
 			URL:           natsURL,
 			StreamName:    envOr("NATS_STREAM", publisher.DefaultStreamName),
 			SubjectPrefix: envOr("NATS_SUBJECT_PREFIX", publisher.DefaultSubjectPrefix),
+			Partitions:    partitions,
 		}
 		pub, err = publisher.NewNATSPublisher(cfg, logger)
 		if err != nil {
@@ -65,6 +79,8 @@ func main() {
 			os.Exit(1)
 		}
 		defer pub.Close()
+		removeChecks := registerReadiness(pub.Connected)
+		defer removeChecks()
 		logger.Info("NATS publisher enabled", "url", natsURL)
 	} else {
 		logger.Info("NATS publisher disabled - NATS_URL not set")
@@ -112,6 +128,9 @@ func main() {
 		}
 	}
 
+	// Fail /readyz before draining so that traffic stops first.
+	telemetry.SetDraining()
+
 	// Allow up to 5s for graceful stop.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -133,6 +152,7 @@ func main() {
 	case <-done:
 		logger.Info("ingestion server stopped gracefully")
 	}
+	stopTelemetry(tel, logger)
 
 	// If Serve returned an error earlier, exit non-zero.
 	select {
@@ -159,6 +179,22 @@ func newIngestionGRPCServer(logger *slog.Logger, mode, authKey string) (*grpc.Se
 	default:
 		return nil, fmt.Errorf("OBSERVER_MODE must be either local or distributed")
 	}
+}
+
+// parsePartitions parses NATS_PARTITIONS: empty selects the default (64),
+// 0 selects the legacy subjects, otherwise 1..partition.MaxPartitions.
+func parsePartitions(v string) (int, error) {
+	if v == "" {
+		return partition.DefaultPartitions, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return 0, fmt.Errorf("NATS_PARTITIONS must be an integer: %w", err)
+	}
+	if err := publisher.ValidatePartitions(n); err != nil {
+		return 0, fmt.Errorf("NATS_PARTITIONS: %w", err)
+	}
+	return n, nil
 }
 
 func envOr(key, def string) string {

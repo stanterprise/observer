@@ -1,0 +1,24 @@
+{{- if and (eq .Values.mode "distributed") .Values.distributed.enabled (include "observer.metricsServiceEnabled" .Values.distributed.processor) }}
+{{- /*
+  The processor has no client-facing Service. This ClusterIP Service only exposes the
+  metrics/health port for Prometheus (ServiceMonitor) and operators. It carries its own
+  component label so selectors on app.kubernetes.io/component=processor are unaffected.
+*/}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ printf "%s-processor-metrics" (include "observer.fullname" .) | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "observer.labels" . | nindent 4 }}
+    app.kubernetes.io/component: processor-metrics
+spec:
+  type: ClusterIP
+  ports:
+  - port: {{ include "observer.metricsPort" .Values.distributed.processor }}
+    targetPort: metrics
+    protocol: TCP
+    name: metrics
+  selector:
+    {{- include "observer.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: processor
+{{- end }}

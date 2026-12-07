@@ -4,7 +4,7 @@
 
 - Accepts gRPC calls from reporters.
 - Validates protobuf payloads.
-- Publishes messages to NATS (`tests.events.v1`).
+- Publishes messages to NATS on partitioned subjects `tests.events.v1.pNN.<type>` (`NATS_PARTITIONS`, default 64) with a `Nats-Msg-Id`; fans `run.end` out to every partition.
 - Handles backpressure and transient errors.
 - Durable run data is persisted by the processor to PostgreSQL; MongoDB is limited to live-step buffering.
 
@@ -12,16 +12,16 @@
 
 - Default: **NATS JetStream** (lightweight, simple).
 - Alternative: Kafka for higher scale (planned; not implemented).
-- Topics:
-  - `tests.events.v1` (current)
-  - `tests.summaries.v1` (planned/design topic)
-  - `tests.errors.v1` (planned/design topic)
+- Subjects (stream `tests_events`):
+  - `tests.events.v1.p<NN>.<type>` (partitioned events), `tests.events.v1.live.<type>` (stdout/stderr/heartbeat), `tests.events.v1.<type>` (legacy), `tests.events.v1.dlq` (dead letters). See [Data flow](02-dataflow.md#partitioned-subjects) and [ADR 0001](adr-0001-fixed-64-partitions.md).
+  - `tests.summaries.v1`, `tests.errors.v1` are planned/design topics only.
 
 ## 3. Processor / Indexer
 
-- Consumes test events.
-- Writes structured data to PostgreSQL.
-- Uses MongoDB for `live_step_buffers` live-step buffering.
+- Consumes test events through one durable consumer per partition (`MaxAckPending=1`) and a per-replica worker pool (`PROCESSOR_WORKERS`).
+- Writes structured data to PostgreSQL; run statistics are recomputed by a debounced scheduler and runs are finalized by the run-end barrier and its sweeper.
+- Uses MongoDB `live_steps` (one document per step) for live-step buffering; the legacy `live_step_buffers` collection is still read during migration.
+- Serves `/metrics`, `/healthz` and `/readyz`. See [Data flow](02-dataflow.md) and the [processor runbook](../PROCESSOR_RUNBOOK.md).
 - Uploads artifacts through the configured artifact storage driver.
 - Summary emission for fast UI queries remains a design goal, not a separate current stream.
 

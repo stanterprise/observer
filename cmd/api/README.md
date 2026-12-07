@@ -62,7 +62,7 @@ PORT=3000 ./bin/api
 | `/health` | GET       | Health check              |
 | `/ws`     | WebSocket | Real-time event stream ✅ |
 
-GraphQL (`/api/graphql`, `/api/playground`), Prometheus metrics (`/metrics`), and authentication/OIDC are not currently registered or implemented by this service. Do not use them as available interfaces.
+GraphQL (`/api/graphql`, `/api/playground`) and authentication/OIDC are not currently registered or implemented by this service. Prometheus metrics are served on a separate listener (`METRICS_PORT`, default 9090), not on the API port. Do not use unlisted endpoints as available interfaces.
 
 ### REST API
 
@@ -170,9 +170,17 @@ The WebSocket implementation is maintained alongside the service code in `pkg/ap
 | `PORT`             | `8080`         | HTTP listening port                                  |
 | `DATABASE_URL`     | -              | PostgreSQL connection string (required for REST API) |
 | `POSTGRES_DSN`     | -              | Alternate PostgreSQL DSN env var                     |
+| `POSTGRES_MAX_OPEN_CONNS` | `25`    | Connection pool size (positive integer; invalid values fail startup) |
+| `POSTGRES_MAX_IDLE_CONNS` | `5`     | Idle connections (lowered to the open limit if larger) |
+| `POSTGRES_CONN_MAX_LIFETIME` | `30m` | Connection lifetime (positive duration)             |
 | `NATS_URL`         | -              | NATS server URL for WebSocket (optional)             |
 | `NATS_STREAM`      | `tests_events` | JetStream stream name                                |
 | `NATS_WS_CONSUMER` | `websocket`    | Consumer name for WebSocket                          |
+| `CORS_ALLOWED_ORIGINS` | `*`        | Allowed CORS origins                                 |
+| `METRICS_PORT`     | `9090`         | Separate listener for `/metrics`, `/healthz`, `/readyz` (readiness checks PostgreSQL); `off` disables, `0` picks a free port. AIO uses `API_METRICS_PORT`=9092 |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | OTLP metrics collector (see the [processor README](../processor/README.md#telemetry)) |
+
+The API does not use MongoDB. The WebSocket consumer sees the partitioned and live subjects (`tests.events.v1.>`) and de-duplicates the per-partition `run.end` markers.
 
 ## Testing
 

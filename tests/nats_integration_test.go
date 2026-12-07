@@ -207,6 +207,7 @@ func TestNATSIntegration(t *testing.T) {
 	t.Run("ReportStepBegin publishes to NATS", func(t *testing.T) {
 		req := &events.StepBeginEventRequest{
 			Step: &entities.StepRun{
+				Id:         "step-nats-3",
 				TestCaseId: "test-nats-3",
 			},
 		}
@@ -251,6 +252,7 @@ func TestNATSIntegration(t *testing.T) {
 	t.Run("ReportStepEnd publishes to NATS", func(t *testing.T) {
 		req := &events.StepEndEventRequest{
 			Step: &entities.StepRun{
+				Id:         "step-nats-4",
 				TestCaseId: "test-nats-4",
 				Status:     common.TestStatus_PASSED,
 			},

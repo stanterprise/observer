@@ -47,6 +47,63 @@ type LiveStepBufferDocument struct {
 	UpdatedAt      time.Time       `bson:"updated_at" json:"updatedAt"`
 }
 
+// LiveStepMetaEntry is a single metadata key/value pair of a LiveStepDocument.
+// Metadata is stored as a list instead of a sub-document so that arbitrary keys
+// (containing dots or a leading "$") never collide with MongoDB field-name rules.
+type LiveStepMetaEntry struct {
+	Key   string      `bson:"k"`
+	Value interface{} `bson:"v"`
+}
+
+// LiveStepDocument is the transient, per-step document stored in the
+// live_steps collection. Every step of an in-flight test attempt is its own
+// document so step.begin and step.end are O(1) upserts that commute: the begin
+// and end halves are kept in separate fields and only merged when the test is
+// flushed to the relational store.
+//
+// _id is "<bufferKey>#<stepId>", where bufferKey identifies the test attempt
+// ("run:execution:<exec>:<test>:a<attempt>"). Documents expire through the TTL
+// index on ttl_at; they are normally deleted right after a successful flush.
+type LiveStepDocument struct {
+	ID           string `bson:"_id"`
+	BufferKey    string `bson:"b"`
+	StepID       string `bson:"sid"`
+	ParentStepID string `bson:"p"`
+	// Ordinal is the smallest JetStream stream sequence seen for the step
+	// ($min). It orders siblings in begin order and is stable across redelivery.
+	Ordinal int64 `bson:"o"`
+
+	// Begin half, written by step.begin.
+	Begun            bool                     `bson:"bs,omitempty"`
+	Title            string                   `bson:"ti,omitempty"`
+	Description      string                   `bson:"ds,omitempty"`
+	StartTime        *time.Time               `bson:"st,omitempty"`
+	Type             string                   `bson:"ty,omitempty"`
+	WorkerIndex      string                   `bson:"w,omitempty"`
+	Category         string                   `bson:"cat,omitempty"`
+	Location         string                   `bson:"loc,omitempty"`
+	Tags             []string                 `bson:"tg,omitempty"`
+	BeginStatus      string                   `bson:"bst,omitempty"`
+	BeginMetadata    []LiveStepMetaEntry      `bson:"bmd,omitempty"`
+	BeginError       string                   `bson:"berr,omitempty"`
+	BeginErrors      []string                 `bson:"berrs,omitempty"`
+	BeginAttachments []map[string]interface{} `bson:"batt,omitempty"`
+	BeginDuration    *int64                   `bson:"bdur,omitempty"`
+
+	// End half, written by step.end.
+	Ended          bool                     `bson:"es,omitempty"`
+	EndStatus      string                   `bson:"est,omitempty"`
+	EndMetadata    []LiveStepMetaEntry      `bson:"emd,omitempty"`
+	EndError       string                   `bson:"eerr,omitempty"`
+	EndErrors      []string                 `bson:"eerrs,omitempty"`
+	EndAttachments []map[string]interface{} `bson:"eatt,omitempty"`
+	EndDuration    *int64                   `bson:"dur,omitempty"`
+
+	CreatedAt time.Time `bson:"ca"`
+	UpdatedAt time.Time `bson:"ua"`
+	TTLAt     time.Time `bson:"ttl_at"`
+}
+
 // StepDocument represents a test step embedded within a test or parent step.
 type StepDocument struct {
 	ID            string                   `bson:"id" json:"id"`

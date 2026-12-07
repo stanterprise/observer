@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -492,6 +493,95 @@ func TestPostgresHandleRuns_DerivesStatisticsFromAttemptStatusWhenTestWasResetTo
 	}
 	if got := int(response.Runs[0].Statistics["unknown"].(float64)); got != 0 {
 		t.Fatalf("unknown count = %d, want 0", got)
+	}
+}
+
+func TestPostgresHandleTestDetailLoadsOnlyRequestedTest(t *testing.T) {
+	handler, db := setupPostgresHandler(t)
+	now := time.Date(2026, 4, 18, 12, 45, 0, 0, time.UTC)
+	seedRuns(t, db, m.TestRun{ID: "run-1", Name: "Release", Status: "PASSED", CreatedAt: now, UpdatedAt: now})
+	suiteID := "suite-1"
+	retryIndex := int32(1)
+	seedSuites(t, db, m.Suite{ID: suiteID, RunID: "run-1", Name: "Suite", CreatedAt: now, UpdatedAt: now})
+	seedTests(t, db,
+		m.Test{ID: "test-requested", RunID: "run-1", SuiteID: &suiteID, Title: "Requested", Status: "NOT_RUN", RetryIndex: &retryIndex, CreatedAt: now, UpdatedAt: now},
+		m.Test{ID: "test-other", RunID: "run-1", SuiteID: &suiteID, Title: "Other", Status: "PASSED", CreatedAt: now, UpdatedAt: now},
+	)
+	seedAttempts(t, db,
+		m.TestAttempt{
+			ID: "attempt-requested-0", RunID: "run-1", ExecutionID: "exec-1", TestID: "test-requested",
+			AttemptIndex: 0, Status: "FAILED", ErrorMessage: "first attempt failed", CreatedAt: now, UpdatedAt: now,
+			Steps: stepPayload(t, []*m.StepDocument{{ID: "failed-step", Title: "Failed step"}}), StepsCount: 1,
+		},
+		m.TestAttempt{
+			ID: "attempt-requested-1", RunID: "run-1", ExecutionID: "exec-1", TestID: "test-requested",
+			AttemptIndex: 1, Status: "PASSED", CreatedAt: now.Add(time.Second), UpdatedAt: now.Add(time.Second),
+			Steps: stepPayload(t, []*m.StepDocument{{
+				ID: "step-requested", Title: "Requested step",
+				Steps: []*m.StepDocument{{ID: "nested-step", ParentStepID: "step-requested", Title: "Nested step"}},
+			}}), StepsCount: 1,
+			Attachments: []map[string]interface{}{{"name": "trace.txt", "storage": "inline", "content": "dGVzdA=="}},
+		},
+		m.TestAttempt{
+			ID: "attempt-other", RunID: "run-1", TestID: "test-other", AttemptIndex: 0, Status: "PASSED",
+			Steps: stepPayload(t, []*m.StepDocument{{ID: "step-other", Title: "Unrequested step"}}),
+		},
+	)
+
+	run, err := handler.repo.GetRun(context.Background(), "run-1", true)
+	if err != nil {
+		t.Fatalf("load original run detail: %v", err)
+	}
+	expectedJSON, err := json.Marshal(map[string]interface{}{
+		"runId": "run-1",
+		"tests": findTestsInRun(run, "test-requested"),
+	})
+	if err != nil {
+		t.Fatalf("encode original test detail: %v", err)
+	}
+
+	router := chi.NewRouter()
+	handler.RegisterRoutes(router)
+	req := httptest.NewRequest(http.MethodGet, "/api/runs/run-1/tests/test-requested", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d with body %s", rec.Code, rec.Body.String())
+	}
+
+	var response struct {
+		RunID string   `json:"runId"`
+		Tests []m.Test `json:"tests"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if response.RunID != "run-1" || len(response.Tests) != 1 || response.Tests[0].ID != "test-requested" {
+		t.Fatalf("unexpected test detail response: %+v", response)
+	}
+	if response.Tests[0].Status != "FLAKY" || len(response.Tests[0].Attempts) != 2 || response.Tests[0].Attempts[1].Steps == nil {
+		t.Fatalf("requested attempt steps missing: %+v", response.Tests[0].Attempts)
+	}
+	var steps []*m.StepDocument
+	if err := json.Unmarshal(*response.Tests[0].Attempts[1].Steps, &steps); err != nil {
+		t.Fatalf("decode requested steps: %v", err)
+	}
+	if len(steps) != 1 || len(steps[0].Steps) != 1 || steps[0].Steps[0].ID != "nested-step" {
+		t.Fatalf("nested step tree changed: %+v", steps)
+	}
+	if strings.Contains(rec.Body.String(), "test-other") || strings.Contains(rec.Body.String(), "Unrequested step") {
+		t.Fatalf("response contains another test's data: %s", rec.Body.String())
+	}
+	var expected, actual interface{}
+	if err := json.Unmarshal(expectedJSON, &expected); err != nil {
+		t.Fatalf("decode original response: %v", err)
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &actual); err != nil {
+		t.Fatalf("decode new response: %v", err)
+	}
+	if !reflect.DeepEqual(actual, expected) {
+		t.Fatalf("test detail changed:\n got: %s\nwant: %s", rec.Body.Bytes(), expectedJSON)
 	}
 }
 

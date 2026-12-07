@@ -26,4 +26,8 @@ until wget --spider -q http://127.0.0.1:8222/healthz; do
 	sleep 1
 done
 
+# Services of this container share one network namespace: each gets its own
+# metrics port. Set <SERVICE>_METRICS_PORT to move it, or to "off" to disable.
+export METRICS_PORT="${PROCESSOR_METRICS_PORT:-9090}"
+
 exec /usr/local/bin/processor

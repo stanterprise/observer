@@ -51,6 +51,19 @@ aio:
     size: 10Gi
     # existingClaim: ""
 
+  # Environment of the single AIO container. Ingestion, processor, API, NATS, MongoDB,
+  # PostgreSQL and nginx all run under s6-overlay and share this one environment, so
+  # every variable set here applies to every service in the container.
+  #
+  # The structured processor/ingestion tuning values (distributed.processor.* and
+  # distributed.ingestion.*) are NOT used in AIO mode. Set the raw variables here (for
+  # example PROCESSOR_WORKERS or NATS_ACK_WAIT) to change an image default; the chart
+  # itself sets none of them for AIO.
+  #
+  # Do NOT set METRICS_PORT here. Ingestion and processor both default to 9090 and
+  # cannot bind the same port inside one container, so a shared value would make the
+  # second service fail to start. The AIO image is expected to give each service its
+  # own port (processor 9090, ingestion 9091). The AIO Service does not expose them.
   env:
     OBSERVER_MODE: local
     STORAGE_DRIVER: local
@@ -108,6 +121,54 @@ distributed:
       targetCPUUtilizationPercentage: 80
       targetMemoryUtilizationPercentage: 80
 
+    # Event routing (NATS_PARTITIONS).
+    nats:
+      # Number of partition subjects ingestion publishes to: 1-1024, or 0 to publish to
+      # the legacy (pre-partition) subjects. Events of one test run always map to the
+      # same partition, which keeps them ordered.
+      #
+      # Must be 0 or equal to distributed.processor.nats.partitions. The value is kept
+      # separate from the processor's so that an existing install can be upgraded in two
+      # steps: upgrade the processor first with this set to 0, verify, then set it to
+      # the processor's value. Roll back in the reverse order. See "Upgrading To
+      # Partitioned Processing" in the chart README (also printed in the install notes).
+      partitions: 64
+
+    # Telemetry. The pod serves Prometheus /metrics (and /healthz, /readyz) on this
+    # port. The pod probes stay on the gRPC port.
+    metrics:
+      # METRICS_PORT. Must be >= 1024 (the container runs unprivileged without
+      # capabilities) and different from the gRPC port.
+      port: 9090
+      service:
+        # Create the ClusterIP Service <release>-ingestion-metrics (port name "metrics").
+        # It is separate from the gRPC Service, which may be a LoadBalancer or NodePort.
+        enabled: true
+      # Add prometheus.io/scrape, prometheus.io/port and prometheus.io/path annotations
+      # to the pods for annotation-based Prometheus discovery.
+      scrapeAnnotations: false
+      # Prometheus Operator ServiceMonitor. Requires the monitoring.coreos.com CRDs and
+      # metrics.service.enabled=true.
+      serviceMonitor:
+        enabled: false
+        namespace: ""  # Defaults to the release namespace
+        interval: 30s
+        scrapeTimeout: 10s
+        labels: {}  # For example {release: kube-prometheus-stack}
+        relabelings: []
+        metricRelabelings: []
+
+    # OTLP metrics export (OTEL_EXPORTER_OTLP_ENDPOINT), for example
+    # http://otel-collector.monitoring.svc:4317. Empty disables the export (the
+    # variable is not set).
+    otlp:
+      endpoint: ""
+
+    # Additional ingestion environment variables. The values above are rendered as
+    # environment variables automatically; an entry here with the same name wins and
+    # suppresses the generated one. NATS_PARTITIONS and METRICS_PORT are managed by
+    # the chart (rollout checks, ports) and are rejected here, as are NATS_URL,
+    # POSTGRES_DSN and MONGODB_URI.
     env:
       PORT: "50051"
       NATS_STREAM: tests_events
@@ -117,14 +178,119 @@ distributed:
   processor:
     replicaCount: 1
 
+    # Per-replica sizing. The defaults target the partitioned processor with 8 workers.
+    #  - memory: Go runtime plus transient heavy flushes. Rebuilding the step tree of a
+    #    very large test costs roughly 50-100 MB per concurrent heavy flush, bounded by
+    #    heavyFlushConcurrency (default 2, so about 200 MB), on top of `workers` events in
+    #    flight (payloads can reach the 48 MiB NATS max_payload) and GC headroom. Raise
+    #    the memory limit before raising workers or heavyFlushConcurrency.
+    #  - cpu: not the limit at 8-16 workers; the processor is bound by database round
+    #    trip latency, so CPU utilisation is a weak autoscaling signal (see keda below).
+    #  - PostgreSQL connections: each worker can hold a pooled connection, and a heavy
+    #    flush keeps one for the whole write. Total connections = replicas x
+    #    postgres.maxOpenConns (see below).
     resources:
       limits:
-        cpu: 1000m
-        memory: 1Gi
+        cpu: 2000m
+        memory: 2Gi
       requests:
-        cpu: 200m
-        memory: 256Mi
+        cpu: 500m
+        memory: 512Mi
 
+    # Event processing. The processor runs one durable JetStream consumer per partition
+    # (NATS_PARTITIONS durables named <NATS_CONSUMER>-pNN) and executes at most `workers`
+    # events at a time per replica.
+    nats:
+      # NATS_PARTITIONS: 1-1024. The partition count is recorded in the stream metadata
+      # and validated at startup, so choose it once per stream. It must equal
+      # distributed.ingestion.nats.partitions unless that is 0 (legacy subjects). Set
+      # the two separately when upgrading an existing install (see the README).
+      partitions: 64
+      # NATS_ACK_WAIT: time JetStream waits for an ack before it redelivers an event.
+      # Keep it above the slowest expected handler.
+      ackWait: 15s
+      # NATS_NAK_SCHEDULE: comma-separated redelivery delays (no spaces) applied to
+      # retryable failures.
+      nakSchedule: 250ms,1s,5s,15s
+      # NATS_LEGACY_DRAIN: also run the legacy consumer so events published before the
+      # partition cutover are drained. Keep true while migrating an existing install.
+      # Set false once the legacy consumer has no pending messages (then delete its
+      # durable). It cannot be false while distributed.ingestion.nats.partitions is 0.
+      legacyDrain: true
+
+    # PROCESSOR_WORKERS: concurrent event handlers per replica, shared by all partitions.
+    # Partitions are processed serially, so partitions (64) caps the useful parallelism:
+    # replicas beyond ceil(partitions / workers) add no throughput. Keep workers <=
+    # postgres.maxOpenConns.
+    workers: 8
+    # PROCESSOR_SHUTDOWN_TIMEOUT: how long a replica drains in-flight events after
+    # SIGTERM. Go duration built from h/m/s (for example 25s or 1m30s). The pod's
+    # terminationGracePeriodSeconds is derived from it (shutdownTimeout + 15s).
+    shutdownTimeout: 25s
+    # Optional override of the derived terminationGracePeriodSeconds (40 by default).
+    # It must be at least shutdownTimeout in seconds.
+    # terminationGracePeriodSeconds: 60
+    # STATS_DEBOUNCE: coalescing window for run statistics recomputation.
+    statsDebounce: 1s
+    # RUN_END_BARRIER_TIMEOUT: how long the sweeper waits for the run.end markers of all
+    # partitions before it finalizes a run with what it has.
+    runEndBarrierTimeout: 2m
+    # HEAVY_FLUSH_CONCURRENCY: concurrent flushes of very large tests (memory bound,
+    # see resources).
+    heavyFlushConcurrency: 2
+
+    # Database connection pools (per replica).
+    postgres:
+      # POSTGRES_MAX_OPEN_CONNS, POSTGRES_MAX_IDLE_CONNS, POSTGRES_CONN_MAX_LIFETIME.
+      # Total PostgreSQL connections from the processor = replicas x maxOpenConns, in
+      # addition to the API, the migration job and admin sessions. Keep the total below
+      # the server's max_connections (PostgreSQL defaults to 100); otherwise lower
+      # maxOpenConns or put a pooler such as PgBouncer in front of PostgreSQL (the
+      # driver is pgx: check prepared-statement support of the pool mode).
+      maxOpenConns: 25
+      maxIdleConns: 5
+      connMaxLifetime: 30m
+    mongodb:
+      # MONGODB_MAX_POOL_SIZE and MONGODB_MIN_POOL_SIZE: driver pool bounds.
+      maxPoolSize: 50
+      minPoolSize: 10
+      # MONGO_STEP_BUFFER_TTL: expiry of the buffered step documents. Only a backstop:
+      # they are deleted after the flush commits.
+      stepBufferTTL: 15m
+
+    # Telemetry. The pod serves Prometheus /metrics, /healthz (liveness and startup)
+    # and /readyz (readiness) on this port; the probes use the named container port
+    # "metrics".
+    metrics:
+      # METRICS_PORT. Must be >= 1024 (the container runs unprivileged without
+      # capabilities).
+      port: 9090
+      service:
+        # Create the ClusterIP Service <release>-processor-metrics (port name "metrics").
+        enabled: true
+      # Add prometheus.io/scrape, prometheus.io/port and prometheus.io/path annotations
+      # to the pods for annotation-based Prometheus discovery.
+      scrapeAnnotations: false
+      # Prometheus Operator ServiceMonitor. Requires the monitoring.coreos.com CRDs and
+      # metrics.service.enabled=true.
+      serviceMonitor:
+        enabled: false
+        namespace: ""  # Defaults to the release namespace
+        interval: 30s
+        scrapeTimeout: 10s
+        labels: {}  # For example {release: kube-prometheus-stack}
+        relabelings: []
+        metricRelabelings: []
+
+    # OTLP metrics export (OTEL_EXPORTER_OTLP_ENDPOINT), for example
+    # http://otel-collector.monitoring.svc:4317. Empty disables the export (the
+    # variable is not set).
+    otlp:
+      endpoint: ""
+
+    # CPU/memory HPA: the default autoscaling mechanism. It is not rendered when
+    # keda.enabled=true. Go memory rarely shrinks and heavy flushes spike it, so the
+    # memory target is a weak signal; consider keda below.
     autoscaling:
       enabled: false
       minReplicas: 1
@@ -132,6 +298,50 @@ distributed:
       targetCPUUtilizationPercentage: 80
       targetMemoryUtilizationPercentage: 80
 
+    # Optional queue-depth autoscaling with KEDA (https://keda.sh), disabled by default.
+    # keda.enabled=true renders a ScaledObject and takes precedence over `autoscaling`:
+    # the HPA above is not rendered (KEDA manages its own HPA) and the Deployment no
+    # longer sets `replicas`. Requires the KEDA CRDs and a Prometheus that scrapes the
+    # processor metrics Service (see metrics.serviceMonitor).
+    # A partition is processed serially, so a backlog concentrated in one partition
+    # cannot be parallelised by adding replicas: the summed backlog can over-estimate
+    # the replicas needed.
+    keda:
+      enabled: false
+      minReplicas: 1
+      # Replicas beyond ceil(partitions / workers) (8 for 64 partitions x 8 workers) add
+      # no throughput. Also keep maxReplicas x postgres.maxOpenConns below the
+      # PostgreSQL max_connections.
+      maxReplicas: 8
+      # Seconds between trigger evaluations.
+      pollingInterval: 15
+      # Seconds the HPA waits before scaling down (avoids flapping while a backlog drains).
+      scaleDownStabilizationSeconds: 300
+      # Pending messages (summed over all partitions) one replica is expected to absorb:
+      # desiredReplicas = ceil(total pending / threshold).
+      threshold: 1000
+      prometheus:
+        # Prometheus API holding observer_processor_pending_messages, for example
+        # http://prometheus-operated.monitoring.svc:9090. Required when keda.enabled.
+        serverAddress: ""
+        # Every replica reports all partitions, so take the max per partition before
+        # summing. Add label matchers (for example {namespace="observer"}) when several
+        # releases share one Prometheus.
+        query: "sum(max by (partition) (observer_processor_pending_messages))"
+        # Extra trigger metadata (string values), merged over the keys above.
+        extraMetadata: {}
+      # Optional KEDA TriggerAuthentication used to reach Prometheus:
+      #   authenticationRef:
+      #     name: prometheus-auth
+      #     kind: TriggerAuthentication  # or ClusterTriggerAuthentication
+      authenticationRef: {}
+
+    # Additional processor environment variables. The values above are rendered as
+    # environment variables automatically; an entry here with the same name wins and
+    # suppresses the generated one. NATS_PARTITIONS, NATS_LEGACY_DRAIN, METRICS_PORT,
+    # PROCESSOR_SHUTDOWN_TIMEOUT and NATS_SUBJECT_PREFIX are managed by the chart
+    # (rollout checks, ports, grace period, shared ingestion subject prefix) and are
+    # rejected here, as are NATS_URL, POSTGRES_DSN and MONGODB_URI.
     env:
       NATS_STREAM: tests_events
       NATS_CONSUMER: processor

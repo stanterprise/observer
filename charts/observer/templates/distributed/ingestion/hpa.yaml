@@ -32,7 +32,8 @@ spec:
   {{- end }}
 {{- end }}
 ---
-{{- if and (eq .Values.mode "distributed") .Values.distributed.enabled .Values.distributed.processor.autoscaling.enabled }}
+{{- if and (eq .Values.mode "distributed") .Values.distributed.enabled .Values.distributed.processor.autoscaling.enabled (not (include "observer.processor.kedaEnabled" .)) }}
+{{- /* With KEDA enabled its ScaledObject manages the processor HPA; a second HPA would fight over the replica count. */}}
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
