@@ -66,12 +66,13 @@ type NATSConsumer struct {
 // NATSConsumerConfig holds configuration for NATS consumer. Zero values select
 // the defaults in config.go, except LegacyDrain, which is false unless set.
 type NATSConsumerConfig struct {
-	URL          string
-	StreamName   string
-	ConsumerName string // legacy durable name; partition durables are <name>-pNN
-	MaxDeliver   int    // legacy durable only; partition consumers redeliver without limit
-	AckWait      time.Duration
-	DLQSubject   string
+	URL           string
+	StreamName    string
+	SubjectPrefix string
+	ConsumerName  string // legacy durable name; partition durables are <name>-pNN
+	MaxDeliver    int    // legacy durable only; partition consumers redeliver without limit
+	AckWait       time.Duration
+	DLQSubject    string
 
 	// Partitions is the stream's partition count, validated against the
 	// stream metadata at startup.
@@ -165,7 +166,7 @@ func NewNATSConsumer(cfg NATSConsumerConfig, logger *slog.Logger, bufferRepo *mo
 		pgRepo:         pgRepo,
 		storageDriver:  storageDriver,
 		stream:         cfg.StreamName,
-		prefix:         publisher.DefaultSubjectPrefix,
+		prefix:         cfg.SubjectPrefix,
 		maxDeliver:     cfg.MaxDeliver,
 		ackWait:        cfg.AckWait,
 		dlqSubject:     cfg.DLQSubject,

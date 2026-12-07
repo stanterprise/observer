@@ -58,11 +58,14 @@ func (cfg *NATSConsumerConfig) normalize() error {
 	if cfg.StreamName == "" {
 		cfg.StreamName = publisher.DefaultStreamName
 	}
+	if cfg.SubjectPrefix == "" {
+		cfg.SubjectPrefix = publisher.DefaultSubjectPrefix
+	}
 	if cfg.ConsumerName == "" {
 		cfg.ConsumerName = "processor"
 	}
 	if cfg.DLQSubject == "" {
-		cfg.DLQSubject = publisher.DefaultSubjectPrefix + ".dlq"
+		cfg.DLQSubject = cfg.SubjectPrefix + ".dlq"
 	}
 	if cfg.BatchSize <= 0 {
 		cfg.BatchSize = 10

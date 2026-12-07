@@ -353,7 +353,7 @@ values.schema.json cannot express.
 {{- define "observer.validateTuning" -}}
 {{- $processor := .Values.distributed.processor -}}
 {{- $ingestion := .Values.distributed.ingestion -}}
-{{- $managedProcessor := dict "NATS_PARTITIONS" "distributed.processor.nats.partitions" "NATS_LEGACY_DRAIN" "distributed.processor.nats.legacyDrain" "METRICS_PORT" "distributed.processor.metrics.port" "PROCESSOR_SHUTDOWN_TIMEOUT" "distributed.processor.shutdownTimeout" -}}
+{{- $managedProcessor := dict "NATS_PARTITIONS" "distributed.processor.nats.partitions" "NATS_LEGACY_DRAIN" "distributed.processor.nats.legacyDrain" "NATS_SUBJECT_PREFIX" "distributed.ingestion.env.NATS_SUBJECT_PREFIX" "METRICS_PORT" "distributed.processor.metrics.port" "PROCESSOR_SHUTDOWN_TIMEOUT" "distributed.processor.shutdownTimeout" -}}
 {{- $managedIngestion := dict "NATS_PARTITIONS" "distributed.ingestion.nats.partitions" "METRICS_PORT" "distributed.ingestion.metrics.port" -}}
 {{- $managedGlobal := dict "NATS_PARTITIONS" "distributed.processor.nats.partitions and distributed.ingestion.nats.partitions" "NATS_LEGACY_DRAIN" "distributed.processor.nats.legacyDrain" "METRICS_PORT" "distributed.processor.metrics.port and distributed.ingestion.metrics.port" "PROCESSOR_SHUTDOWN_TIMEOUT" "distributed.processor.shutdownTimeout" -}}
 {{- include "observer.validateNoManagedTuningEnv" (dict "path" "distributed.processor.env" "env" $processor.env "managed" $managedProcessor) -}}

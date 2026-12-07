@@ -7,11 +7,36 @@ import (
 
 func validRaw() rawConfig {
 	return rawConfig{
-		url: "nats://x", stream: "s", consumer: "processor", dlqSubject: "dlq",
+		url: "nats://x", stream: "s", subjectPrefix: "tests.events.v1", consumer: "processor", dlqSubject: "dlq",
 		maxDeliver: "5", ackWait: "15s", partitions: "64", workers: "8",
 		nakSchedule: "250ms,1s,5s,15s", legacyDrain: "true",
 		shutdownTimeout: "25s", handlerTimeout: "1m", statsDebounce: "1s",
 		barrierTimeout: "2m",
+	}
+}
+
+func TestBuildConsumerConfigUsesCustomSubjectPrefix(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		dlqSubject string
+		wantDLQ    string
+	}{
+		{name: "default DLQ", wantDLQ: "custom.events.dlq"},
+		{name: "explicit DLQ", dlqSubject: "custom.deadletters", wantDLQ: "custom.deadletters"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			raw := validRaw()
+			raw.subjectPrefix = "custom.events"
+			raw.dlqSubject = tt.dlqSubject
+
+			cfg, err := buildConsumerConfig(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.SubjectPrefix != "custom.events" || cfg.DLQSubject != tt.wantDLQ {
+				t.Fatalf("subject prefix = %q, DLQ subject = %q; want custom.events and %s", cfg.SubjectPrefix, cfg.DLQSubject, tt.wantDLQ)
+			}
+		})
 	}
 }
 

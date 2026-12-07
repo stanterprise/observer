@@ -52,6 +52,7 @@ Most NATS and processing variables also have a command-line flag (see `./bin/pro
 | `MONGO_HOST`, `MONGO_PORT`, `MONGO_USER`, `MONGO_PASSWORD`, `MONGO_DATABASE`, `MONGO_AUTH_SOURCE` | -                       | Split MongoDB vars (alternative to `MONGODB_URI`)             |
 | `NATS_URL`                                                                                         | `nats://localhost:4222` | NATS server URL                                               |
 | `NATS_STREAM`                                                                                      | `tests_events`          | JetStream stream name (must already exist)                    |
+| `NATS_SUBJECT_PREFIX`                                                                              | `tests.events.v1`        | Shared subject prefix used by ingestion and processor         |
 | `NATS_CONSUMER`                                                                                    | `processor`             | Durable name prefix; partition consumers are `<name>-pNN`, the legacy durable is `<name>` |
 
 ### Processing
@@ -65,7 +66,7 @@ Most NATS and processing variables also have a command-line flag (see `./bin/pro
 | `NATS_NAK_SCHEDULE`          | `250ms,1s,5s,15s`      | Comma-separated delays for retryable failures                                                    |
 | `NATS_LEGACY_DRAIN`          | `true`                 | Boolean. Also consume the pre-partition legacy durable; set `false` after draining it            |
 | `NATS_MAX_DELIVER`           | `5`                    | Legacy durable only: deliveries before dead-lettering                                            |
-| `NATS_DLQ_SUBJECT`           | `tests.events.v1.dlq`  | Dead-letter subject (inside the stream)                                                          |
+| `NATS_DLQ_SUBJECT`           | `<NATS_SUBJECT_PREFIX>.dlq` | Dead-letter subject (inside the stream)                                                          |
 | `PROCESSOR_SHUTDOWN_TIMEOUT` | `25s`                  | Duration, *strict*. Drain time after SIGTERM                                                     |
 | `STATS_DEBOUNCE`             | `1s`                   | Duration, *strict*. `run_stats` recompute interval                                               |
 | `RUN_END_BARRIER_TIMEOUT`    | `2m`                   | Duration, *strict*. Wait for all partitions' `run.end` markers before a partial finalization     |

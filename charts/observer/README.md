@@ -270,6 +270,7 @@ helm install observer ./charts/observer -f ./charts/observer/values-aio-gateway.
 | `distributed.web.service.type`       | Service type for the distributed web workload                                | `ClusterIP`   |
 | `distributed.processor.nats.partitions` | NATS partitions the processor consumes (`NATS_PARTITIONS`)                | `64`          |
 | `distributed.ingestion.nats.partitions` | NATS partitions ingestion publishes to; `0` publishes to the legacy subjects. Separate from the processor value so upgrades can be done in two steps | `64` |
+| `distributed.ingestion.env.NATS_SUBJECT_PREFIX` | Shared NATS subject prefix used by ingestion and processor | `tests.events.v1` |
 | `distributed.processor.nats.legacyDrain` | Keep draining the pre-partition consumer (`NATS_LEGACY_DRAIN`) while migrating | `true`    |
 | `distributed.processor.workers`      | Concurrent event handlers per processor replica (`PROCESSOR_WORKERS`)        | `8`           |
 | `distributed.processor.shutdownTimeout` | Drain time on SIGTERM; `terminationGracePeriodSeconds` is this plus 15s   | `25s`         |
@@ -345,7 +346,8 @@ The distributed processor and ingestion workloads are tuned through structured v
 ### Environment Overrides And Validation
 
 - An entry in `distributed.<workload>.env` or `extraEnv` with the same name as a generated variable wins and suppresses the generated one, so existing overrides keep working.
-- `NATS_PARTITIONS`, `NATS_LEGACY_DRAIN`, `METRICS_PORT`, and `PROCESSOR_SHUTDOWN_TIMEOUT` drive rollout checks, container ports, probes, and the grace period. They are therefore managed by the chart: setting them in `distributed.processor.env` or `extraEnv` (or `NATS_PARTITIONS`/`METRICS_PORT` in `distributed.ingestion.env`) fails with a message naming the structured value to use.
+- `NATS_SUBJECT_PREFIX` is sourced from `distributed.ingestion.env` and passed to both ingestion and processor; the processor derives its default dead-letter subject as `<prefix>.dlq`. Set an explicit `NATS_DLQ_SUBJECT` only to use a different subject. Do not set the prefix in `distributed.processor.env`; `extraEnv` overrides it for both services.
+- `NATS_PARTITIONS`, `NATS_LEGACY_DRAIN`, `METRICS_PORT`, and `PROCESSOR_SHUTDOWN_TIMEOUT` drive rollout checks, container ports, probes, and the grace period. They are therefore managed by the chart: setting them in `distributed.processor.env` or `extraEnv` (or `NATS_PARTITIONS`/`METRICS_PORT` in `distributed.ingestion.env`) fails with a message naming the structured value to use. `NATS_SUBJECT_PREFIX` is also rejected in `distributed.processor.env` to prevent it diverging from ingestion.
 - `NATS_URL`, `POSTGRES_DSN`, and `MONGODB_URI` stay rejected in every `distributed.*.env` block.
 - `values.schema.json` rejects out-of-range numbers and malformed durations. Cross-checks reject: ingestion partitions that are neither `0` nor equal to the processor's, `legacyDrain=false` while ingestion partitions is `0`, a `terminationGracePeriodSeconds` below `shutdownTimeout`, `maxIdleConns > maxOpenConns`, `minPoolSize > maxPoolSize`, a ServiceMonitor without its metrics Service, an ingestion metrics port that collides with the gRPC or health port, and KEDA without a Prometheus address.
 

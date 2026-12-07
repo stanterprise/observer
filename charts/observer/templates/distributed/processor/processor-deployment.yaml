@@ -76,6 +76,8 @@ spec:
             secretKeyRef:
               name: {{ include "observer.runtimeSecretName" . }}
               key: NATS_URL
+        - name: NATS_SUBJECT_PREFIX
+          value: {{ index (.Values.distributed.ingestion.env | default dict) "NATS_SUBJECT_PREFIX" | default "tests.events.v1" | quote }}
         {{- if and (not .Values.runtime.existingSecret) .Values.postgresql.enabled }}
         - name: POSTGRES_HOST
           value: {{ include "observer.postgres.host" . | quote }}
@@ -131,7 +133,7 @@ spec:
         {{- with include "observer.processor.tuningEnv" . | trim }}
         {{- . | nindent 8 }}
         {{- end }}
-{{ include "observer.renderFilteredEnv" (dict "env" .Values.distributed.processor.env "excluded" (list "NATS_URL" "POSTGRES_DSN" "MONGODB_URI")) | nindent 8 }}
+{{ include "observer.renderFilteredEnv" (dict "env" .Values.distributed.processor.env "excluded" (list "NATS_URL" "NATS_SUBJECT_PREFIX" "POSTGRES_DSN" "MONGODB_URI")) | nindent 8 }}
         {{- with .Values.extraEnv }}
         {{- range $key, $value := . }}
         - name: {{ $key }}

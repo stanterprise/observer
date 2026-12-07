@@ -338,9 +338,10 @@ distributed:
 
     # Additional processor environment variables. The values above are rendered as
     # environment variables automatically; an entry here with the same name wins and
-    # suppresses the generated one. NATS_PARTITIONS, NATS_LEGACY_DRAIN, METRICS_PORT and
-    # PROCESSOR_SHUTDOWN_TIMEOUT are managed by the chart (rollout checks, ports, grace
-    # period) and are rejected here, as are NATS_URL, POSTGRES_DSN and MONGODB_URI.
+    # suppresses the generated one. NATS_PARTITIONS, NATS_LEGACY_DRAIN, METRICS_PORT,
+    # PROCESSOR_SHUTDOWN_TIMEOUT and NATS_SUBJECT_PREFIX are managed by the chart
+    # (rollout checks, ports, grace period, shared ingestion subject prefix) and are
+    # rejected here, as are NATS_URL, POSTGRES_DSN and MONGODB_URI.
     env:
       NATS_STREAM: tests_events
       NATS_CONSUMER: processor

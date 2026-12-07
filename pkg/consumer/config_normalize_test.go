@@ -34,9 +34,19 @@ func TestNATSConsumerConfigNormalize(t *testing.T) {
 		}
 		if cfg.Partitions != 64 || cfg.Workers != 8 || cfg.AckWait != 15*time.Second ||
 			cfg.ShutdownTimeout != 25*time.Second || cfg.MaxDeliver != 5 ||
-			cfg.ConsumerName != "processor" || cfg.LegacyDrain ||
+			cfg.ConsumerName != "processor" || cfg.SubjectPrefix != "tests.events.v1" ||
+			cfg.DLQSubject != "tests.events.v1.dlq" || cfg.LegacyDrain ||
 			!reflect.DeepEqual(cfg.NakSchedule, defaultNakSchedule) {
 			t.Fatalf("unexpected defaults: %+v", cfg)
+		}
+	})
+	t.Run("custom subject prefix derives DLQ subject", func(t *testing.T) {
+		cfg := NATSConsumerConfig{URL: "nats://x", SubjectPrefix: "custom.events"}
+		if err := cfg.normalize(); err != nil {
+			t.Fatal(err)
+		}
+		if cfg.DLQSubject != "custom.events.dlq" {
+			t.Fatalf("DLQSubject = %q, want custom.events.dlq", cfg.DLQSubject)
 		}
 	})
 	tests := []struct {

@@ -20,6 +20,7 @@ import (
 	"github.com/stanterprise/observer/internal/repository/postgres"
 	"github.com/stanterprise/observer/pkg/consumer"
 	"github.com/stanterprise/observer/pkg/partition"
+	"github.com/stanterprise/observer/pkg/publisher"
 	"github.com/stanterprise/observer/pkg/telemetry"
 	"github.com/stanterprise/observer/pkg/version"
 )
@@ -30,10 +31,11 @@ func main() {
 	var (
 		natsURL         = flag.String("nats-url", envOr("NATS_URL", "nats://localhost:4222"), "NATS server URL")
 		streamName      = flag.String("stream", envOr("NATS_STREAM", "tests_events"), "NATS stream name")
+		subjectPrefix   = flag.String("subject-prefix", envOr("NATS_SUBJECT_PREFIX", "tests.events.v1"), "NATS subject prefix shared with ingestion")
 		consumerName    = flag.String("consumer", envOr("NATS_CONSUMER", "processor"), "NATS consumer name (partition durables are <name>-pNN)")
 		maxDeliver      = flag.String("max-deliver", envOr("NATS_MAX_DELIVER", "5"), "Maximum delivery attempts before DLQ (legacy durable only)")
 		ackWait         = flag.String("ack-wait", envOr("NATS_ACK_WAIT", consumer.DefaultAckWait.String()), "JetStream ack wait timeout")
-		dlqSubject      = flag.String("dlq-subject", envOr("NATS_DLQ_SUBJECT", "tests.events.v1.dlq"), "JetStream subject for dead-letter messages")
+		dlqSubject      = flag.String("dlq-subject", envOr("NATS_DLQ_SUBJECT", ""), "JetStream subject for dead-letter messages (defaults to <subject-prefix>.dlq)")
 		partitions      = flag.String("partitions", envOr("NATS_PARTITIONS", strconv.Itoa(partition.DefaultPartitions)), "Number of stream partitions, validated against the stream metadata")
 		workers         = flag.String("workers", envOr("PROCESSOR_WORKERS", strconv.Itoa(consumer.DefaultWorkers)), "Concurrent handlers per processor")
 		nakSchedule     = flag.String("nak-schedule", envOr("NATS_NAK_SCHEDULE", consumer.DefaultNakSchedule), "Comma-separated retry delays for failed messages")
@@ -64,7 +66,7 @@ func main() {
 	}
 
 	cfg, err := buildConsumerConfig(rawConfig{
-		url: *natsURL, stream: *streamName, consumer: *consumerName, dlqSubject: *dlqSubject,
+		url: *natsURL, stream: *streamName, subjectPrefix: *subjectPrefix, consumer: *consumerName, dlqSubject: *dlqSubject,
 		maxDeliver: *maxDeliver, ackWait: *ackWait, partitions: *partitions, workers: *workers,
 		nakSchedule: *nakSchedule, legacyDrain: *legacyDrain,
 		shutdownTimeout: *shutdownTimeout, handlerTimeout: *handlerTimeout,
@@ -175,12 +177,12 @@ func main() {
 
 // rawConfig holds the unparsed text of every consumer setting.
 type rawConfig struct {
-	url, stream, consumer, dlqSubject        string
-	maxDeliver, ackWait, partitions, workers string
-	nakSchedule, legacyDrain                 string
-	shutdownTimeout, handlerTimeout          string
-	statsDebounce                            string
-	barrierTimeout                           string
+	url, stream, subjectPrefix, consumer, dlqSubject string
+	maxDeliver, ackWait, partitions, workers         string
+	nakSchedule, legacyDrain                         string
+	shutdownTimeout, handlerTimeout                  string
+	statsDebounce                                    string
+	barrierTimeout                                   string
 }
 
 // buildConsumerConfig parses and validates the settings; any malformed value
@@ -188,7 +190,14 @@ type rawConfig struct {
 // silently falling back to a default.
 func buildConsumerConfig(raw rawConfig) (consumer.NATSConsumerConfig, error) {
 	cfg := consumer.NATSConsumerConfig{
-		URL: raw.url, StreamName: raw.stream, ConsumerName: raw.consumer, DLQSubject: raw.dlqSubject,
+		URL: raw.url, StreamName: raw.stream, SubjectPrefix: raw.subjectPrefix,
+		ConsumerName: raw.consumer, DLQSubject: raw.dlqSubject,
+	}
+	if cfg.SubjectPrefix == "" {
+		cfg.SubjectPrefix = publisher.DefaultSubjectPrefix
+	}
+	if cfg.DLQSubject == "" {
+		cfg.DLQSubject = cfg.SubjectPrefix + ".dlq"
 	}
 	var err error
 	if cfg.MaxDeliver, err = positiveInt("NATS_MAX_DELIVER", raw.maxDeliver); err != nil {
