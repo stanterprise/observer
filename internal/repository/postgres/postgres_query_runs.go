@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	m "github.com/stanterprise/observer/internal/models"
@@ -59,6 +60,40 @@ func (r *PostgresRepository) GetRun(ctx context.Context, runID string, includeSt
 	}
 
 	return runDocs[0], nil
+}
+
+func (r *PostgresRepository) GetTest(ctx context.Context, runID, testID string) (*m.Test, error) {
+	if err := repository.ValidateRunID(runID); err != nil {
+		return nil, err
+	}
+	if testID == "" {
+		return nil, fmt.Errorf("test id is required")
+	}
+	if err := r.ensureDB(); err != nil {
+		return nil, err
+	}
+
+	var test m.Test
+	if err := r.db.WithContext(ctx).
+		Where("run_id = ? AND id = ?", runID, testID).
+		First(&test).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("load test: %w", err)
+	}
+
+	var attempts []m.TestAttempt
+	if err := r.db.WithContext(ctx).
+		Where("run_id = ? AND test_id = ?", runID, testID).
+		Order("attempt_index asc, execution_id asc").
+		Find(&attempts).Error; err != nil {
+		return nil, fmt.Errorf("load test attempts: %w", err)
+	}
+
+	test.Attempts = attempts
+	hydrateTestFromAttempts(&test)
+	return &test, nil
 }
 
 func (r *PostgresRepository) GetRuns(ctx context.Context, filter ListRunsFilter, limit, offset int64, includeSteps bool) ([]*m.TestRun, int64, error) {

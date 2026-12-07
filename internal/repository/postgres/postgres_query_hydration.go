@@ -50,17 +50,14 @@ func (r *PostgresRepository) buildRuns(ctx context.Context, runIDs []string, inc
 	}
 
 	var attempts []m.TestAttempt
-	if err := r.db.WithContext(ctx).
+	attemptsQuery := r.db.WithContext(ctx).
 		Where("run_id IN ?", runIDs).
-		Order("test_id asc, attempt_index asc").
-		Find(&attempts).Error; err != nil {
-		return nil, fmt.Errorf("load test attempts: %w", err)
-	}
-
+		Order("test_id asc, attempt_index asc")
 	if !includeSteps {
-		for i := range attempts {
-			attempts[i].Steps = nil
-		}
+		attemptsQuery = attemptsQuery.Omit("Steps")
+	}
+	if err := attemptsQuery.Find(&attempts).Error; err != nil {
+		return nil, fmt.Errorf("load test attempts: %w", err)
 	}
 
 	attemptsByTestID := make(map[string][]m.TestAttempt, len(attempts))
