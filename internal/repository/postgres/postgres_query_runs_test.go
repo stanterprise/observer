@@ -105,6 +105,9 @@ func TestGetRunSummary_ProjectsOutAttemptDiagnostics(t *testing.T) {
 	if run == nil || len(run.Suites) != 1 || len(run.Suites[0].Tests) != 1 {
 		t.Fatalf("summary hierarchy missing: %+v", run)
 	}
+	if !run.UpdatedAt.Equal(now) {
+		t.Fatalf("summary run updatedAt = %s, want %s", run.UpdatedAt, now)
+	}
 	test := run.Suites[0].Tests[0]
 	if test.Title != "Test" || len(test.Tags) != 1 || len(test.Attempts) != 1 || test.Attempts[0].Status != "FAILED" {
 		t.Fatalf("summary fields missing: %+v", test)
@@ -114,6 +117,9 @@ func TestGetRunSummary_ProjectsOutAttemptDiagnostics(t *testing.T) {
 		len(attempt.StdErr) != 0 || attempt.StackTrace != "" {
 		t.Fatalf("summary loaded attempt diagnostics: %+v", attempt)
 	}
+	if !attempt.CreatedAt.Equal(now) || !attempt.UpdatedAt.Equal(now) {
+		t.Fatalf("summary attempt timestamps = %s/%s, want %s/%s", attempt.CreatedAt, attempt.UpdatedAt, now, now)
+	}
 	if !strings.Contains(strings.ToLower(attemptQuery), "select") {
 		t.Fatalf("summary attempt query was not captured: %s", attemptQuery)
 	}
@@ -121,6 +127,129 @@ func TestGetRunSummary_ProjectsOutAttemptDiagnostics(t *testing.T) {
 		if strings.Contains(strings.ToLower(attemptQuery), diagnosticColumn) {
 			t.Fatalf("summary attempt query selected %q: %s", diagnosticColumn, attemptQuery)
 		}
+	}
+}
+
+func TestGetRunSummary_SelectsLatestExecutionUsingAttemptTimestamps(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+	startedAt := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	olderUpdatedAt := startedAt.Add(time.Minute)
+	newerUpdatedAt := startedAt.Add(2 * time.Minute)
+	olderStart := startedAt
+	newerStart := startedAt.Add(time.Hour)
+	if err := repo.db.Create(&m.TestRun{ID: "run-summary-latest", CreatedAt: startedAt, UpdatedAt: newerUpdatedAt}).Error; err != nil {
+		t.Fatalf("seed run: %v", err)
+	}
+	suiteID := "suite-summary-latest"
+	if err := repo.db.Create(&m.Suite{ID: suiteID, RunID: "run-summary-latest", CreatedAt: startedAt, UpdatedAt: startedAt}).Error; err != nil {
+		t.Fatalf("seed suite: %v", err)
+	}
+	if err := repo.db.Create(&m.Test{
+		ID: "test-summary-latest", RunID: "run-summary-latest", SuiteID: &suiteID,
+		Status: "FAILED", CreatedAt: startedAt, UpdatedAt: startedAt,
+	}).Error; err != nil {
+		t.Fatalf("seed test: %v", err)
+	}
+	if err := repo.db.Create(&[]m.TestAttempt{
+		{
+			ID: "attempt-old-execution", RunID: "run-summary-latest", ExecutionID: "execution-old",
+			TestID: "test-summary-latest", AttemptIndex: 0, Status: "FAILED",
+			StartTime: &olderStart, CreatedAt: startedAt, UpdatedAt: olderUpdatedAt,
+		},
+		{
+			ID: "attempt-new-execution", RunID: "run-summary-latest", ExecutionID: "execution-new",
+			TestID: "test-summary-latest", AttemptIndex: 0, Status: "PASSED",
+			StartTime: &newerStart, CreatedAt: newerStart, UpdatedAt: newerUpdatedAt,
+		},
+	}).Error; err != nil {
+		t.Fatalf("seed attempts: %v", err)
+	}
+
+	run, err := repo.GetRunSummary(ctx, "run-summary-latest")
+	if err != nil {
+		t.Fatalf("GetRunSummary failed: %v", err)
+	}
+	if run == nil || len(run.Suites) != 1 || len(run.Suites[0].Tests) != 1 {
+		t.Fatalf("summary hierarchy missing: %+v", run)
+	}
+	test := run.Suites[0].Tests[0]
+	if test.Status != "PASSED" || len(test.Attempts) != 2 {
+		t.Fatalf("summary selected wrong execution: status=%q attempts=%+v", test.Status, test.Attempts)
+	}
+}
+
+func TestGetRunDetailVersionDetectsNonMaximumChildUpdates(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+	start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	maxUpdatedAt := start.Add(time.Hour)
+	if err := repo.db.Create(&m.TestRun{ID: "run-version", CreatedAt: start, UpdatedAt: maxUpdatedAt}).Error; err != nil {
+		t.Fatalf("seed run: %v", err)
+	}
+	suiteID := "suite-version"
+	if err := repo.db.Create(&m.Suite{ID: suiteID, RunID: "run-version", CreatedAt: start, UpdatedAt: maxUpdatedAt}).Error; err != nil {
+		t.Fatalf("seed suite: %v", err)
+	}
+	if err := repo.db.Create(&[]m.Test{
+		{ID: "test-version-old", RunID: "run-version", SuiteID: &suiteID, Status: "RUNNING", CreatedAt: start, UpdatedAt: start},
+		{ID: "test-version-max", RunID: "run-version", SuiteID: &suiteID, Status: "RUNNING", CreatedAt: start, UpdatedAt: maxUpdatedAt},
+	}).Error; err != nil {
+		t.Fatalf("seed tests: %v", err)
+	}
+
+	before, exists, err := repo.GetRunDetailVersion(ctx, "run-version")
+	if err != nil || !exists {
+		t.Fatalf("GetRunDetailVersion before update = %q, %t, %v", before, exists, err)
+	}
+	if err := repo.db.Model(&m.Test{}).Where("run_id = ? AND id = ?", "run-version", "test-version-old").
+		Update("updated_at", start.Add(30*time.Minute)).Error; err != nil {
+		t.Fatalf("update non-maximum test: %v", err)
+	}
+	after, exists, err := repo.GetRunDetailVersion(ctx, "run-version")
+	if err != nil || !exists {
+		t.Fatalf("GetRunDetailVersion after update = %q, %t, %v", after, exists, err)
+	}
+	if after == before {
+		t.Fatal("non-maximum child update did not change run detail version")
+	}
+}
+
+func TestGetRunDetailVersionDetectsPostgresUpdatesWithoutTimestampChange(t *testing.T) {
+	repo := newTestRepository(t)
+	if repo.db.Dialector.Name() != "postgres" {
+		t.Skip("PostgreSQL row versions are only available in PostgreSQL")
+	}
+	ctx := context.Background()
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	if err := repo.db.Create(&m.TestRun{ID: "run-version-xmin", CreatedAt: now, UpdatedAt: now}).Error; err != nil {
+		t.Fatalf("seed run: %v", err)
+	}
+	suiteID := "suite-version-xmin"
+	if err := repo.db.Create(&m.Suite{ID: suiteID, RunID: "run-version-xmin", CreatedAt: now, UpdatedAt: now}).Error; err != nil {
+		t.Fatalf("seed suite: %v", err)
+	}
+	if err := repo.db.Create(&m.Test{
+		ID: "test-version-xmin", RunID: "run-version-xmin", SuiteID: &suiteID, Status: "RUNNING",
+		CreatedAt: now, UpdatedAt: now,
+	}).Error; err != nil {
+		t.Fatalf("seed test: %v", err)
+	}
+
+	before, _, err := repo.GetRunDetailVersion(ctx, "run-version-xmin")
+	if err != nil {
+		t.Fatalf("GetRunDetailVersion before update: %v", err)
+	}
+	if err := repo.db.Model(&m.Test{}).Where("run_id = ? AND id = ?", "run-version-xmin", "test-version-xmin").
+		UpdateColumn("status", "PASSED").Error; err != nil {
+		t.Fatalf("update status without timestamp: %v", err)
+	}
+	after, _, err := repo.GetRunDetailVersion(ctx, "run-version-xmin")
+	if err != nil {
+		t.Fatalf("GetRunDetailVersion after update: %v", err)
+	}
+	if after == before {
+		t.Fatal("PostgreSQL row update without timestamp change did not change run detail version")
 	}
 }
 

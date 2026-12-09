@@ -17,7 +17,7 @@ func (r *PostgresRepository) buildRuns(ctx context.Context, runIDs []string, inc
 	runsQuery := r.db.WithContext(ctx).Where("id IN ?", runIDs)
 	if summaryOnly {
 		runsQuery = runsQuery.Select([]string{
-			"id", "name", "status", "duration", "started_at", "finished_at", "created_at",
+			"id", "name", "status", "duration", "started_at", "finished_at", "created_at", "updated_at",
 		})
 	}
 	if err := runsQuery.Find(&runs).Error; err != nil {
@@ -75,7 +75,7 @@ func (r *PostgresRepository) buildRuns(ctx context.Context, runIDs []string, inc
 	if summaryOnly {
 		attemptsQuery = attemptsQuery.Select([]string{
 			"id", "run_id", "execution_id", "test_id", "attempt_index", "status",
-			"started_at", "finished_at", "duration",
+			"started_at", "finished_at", "duration", "created_at", "updated_at",
 		})
 	} else if !includeSteps {
 		attemptsQuery = attemptsQuery.Omit("Steps")

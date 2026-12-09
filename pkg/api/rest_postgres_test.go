@@ -458,6 +458,13 @@ func TestPostgresHandleRunSummary_ExcludesDiagnosticsAndSupportsConditionalReque
 	if rec.Code != http.StatusOK {
 		t.Fatalf("summary status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
+	var response m.TestRun
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode summary response: %v", err)
+	}
+	if !response.UpdatedAt.Equal(now) {
+		t.Fatalf("summary updatedAt = %s, want %s", response.UpdatedAt, now)
+	}
 	etag := rec.Header().Get("ETag")
 	if etag == "" {
 		t.Fatal("summary response omitted ETag")

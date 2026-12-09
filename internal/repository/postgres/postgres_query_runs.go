@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"strings"
 
 	m "github.com/stanterprise/observer/internal/models"
 	"github.com/stanterprise/observer/internal/repository"
@@ -92,63 +91,63 @@ func (r *PostgresRepository) GetRunDetailVersion(ctx context.Context, runID stri
 		return "", false, err
 	}
 
-	var version struct {
-		RunCount        int64  `gorm:"column:run_count"`
-		RunUpdatedAt    string `gorm:"column:run_updated_at"`
-		ExecutionCount  int64  `gorm:"column:execution_count"`
-		ExecutionUpdate string `gorm:"column:execution_updated_at"`
-		SuiteCount      int64  `gorm:"column:suite_count"`
-		SuiteUpdatedAt  string `gorm:"column:suite_updated_at"`
-		TestCount       int64  `gorm:"column:test_count"`
-		TestUpdatedAt   string `gorm:"column:test_updated_at"`
-		AttemptCount    int64  `gorm:"column:attempt_count"`
-		AttemptUpdated  string `gorm:"column:attempt_updated_at"`
+	rowVersion := "CAST(updated_at AS TEXT)"
+	if r.db.Dialector.Name() == "postgres" {
+		rowVersion = "xmin::text"
 	}
-	if err := r.db.WithContext(ctx).Raw(`
-		SELECT
-			(SELECT COUNT(*) FROM runs WHERE id = ?) AS run_count,
-			COALESCE((SELECT CAST(updated_at AS TEXT) FROM runs WHERE id = ?), '') AS run_updated_at,
-			(SELECT COUNT(*) FROM run_executions WHERE run_id = ?) AS execution_count,
-			COALESCE((SELECT CAST(MAX(updated_at) AS TEXT) FROM run_executions WHERE run_id = ?), '') AS execution_updated_at,
-			(SELECT COUNT(*) FROM suites WHERE run_id = ?) AS suite_count,
-			COALESCE((SELECT CAST(MAX(updated_at) AS TEXT) FROM suites WHERE run_id = ?), '') AS suite_updated_at,
-			(SELECT COUNT(*) FROM tests WHERE run_id = ?) AS test_count,
-			COALESCE((SELECT CAST(MAX(updated_at) AS TEXT) FROM tests WHERE run_id = ?), '') AS test_updated_at,
-			(SELECT COUNT(*) FROM test_attempts WHERE run_id = ?) AS attempt_count,
-			COALESCE((SELECT CAST(MAX(updated_at) AS TEXT) FROM test_attempts WHERE run_id = ?), '') AS attempt_updated_at
-	`, runID, runID, runID, runID, runID, runID, runID, runID, runID, runID).Scan(&version).Error; err != nil {
+	query := fmt.Sprintf(`
+		SELECT entity, row_id, row_version, marker_key, marker_value
+		FROM (
+			SELECT 'runs' AS entity, CAST(id AS TEXT) AS row_id, %s AS row_version, '' AS marker_key, '' AS marker_value
+			FROM runs WHERE id = ?
+			UNION ALL
+			SELECT 'run_executions', CAST(id AS TEXT), %s, '', ''
+			FROM run_executions WHERE run_id = ?
+			UNION ALL
+			SELECT 'suites', CAST(id AS TEXT), %s, '', ''
+			FROM suites WHERE run_id = ?
+			UNION ALL
+			SELECT 'tests', CAST(id AS TEXT), %s, '', ''
+			FROM tests WHERE run_id = ?
+			UNION ALL
+			SELECT 'test_attempts', CAST(id AS TEXT), %s, '', ''
+			FROM test_attempts WHERE run_id = ?
+			UNION ALL
+			SELECT 'run_markers', CAST(id AS TEXT), '', key, value
+			FROM run_markers WHERE run_id = ?
+		) AS versions
+		ORDER BY entity, row_id, marker_key, marker_value
+	`, rowVersion, rowVersion, rowVersion, rowVersion, rowVersion)
+	rows, err := r.db.WithContext(ctx).Raw(query, runID, runID, runID, runID, runID, runID).Rows()
+	if err != nil {
 		return "", false, fmt.Errorf("load run detail version: %w", err)
 	}
-	if version.RunCount == 0 {
+	defer rows.Close()
+
+	versionHash := sha256.New()
+	hasRun := false
+	for rows.Next() {
+		var entity, rowID, rowVersionValue, markerKey, markerValue string
+		if err := rows.Scan(&entity, &rowID, &rowVersionValue, &markerKey, &markerValue); err != nil {
+			return "", false, fmt.Errorf("scan run detail version: %w", err)
+		}
+		if entity == "runs" {
+			hasRun = true
+		}
+		for _, part := range []string{entity, rowID, rowVersionValue, markerKey, markerValue} {
+			if _, err := fmt.Fprintf(versionHash, "%d:%s", len(part), part); err != nil {
+				return "", false, fmt.Errorf("hash run detail version: %w", err)
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return "", false, fmt.Errorf("iterate run detail versions: %w", err)
+	}
+	if !hasRun {
 		return "", false, nil
 	}
 
-	var markers []struct {
-		Key   string `gorm:"column:key"`
-		Value string `gorm:"column:value"`
-	}
-	if err := r.db.WithContext(ctx).Model(&m.RunMarker{}).
-		Select("key", "value").
-		Where("run_id = ?", runID).
-		Order("key asc, value asc").
-		Scan(&markers).Error; err != nil {
-		return "", false, fmt.Errorf("load run marker version: %w", err)
-	}
-
-	var markerVersion strings.Builder
-	for _, marker := range markers {
-		fmt.Fprintf(&markerVersion, "%d:%s:%d:%s;", len(marker.Key), marker.Key, len(marker.Value), marker.Value)
-	}
-	versionData := fmt.Sprintf(
-		"%d:%s:%d:%s:%d:%s:%d:%s:%d:%s",
-		version.RunCount, version.RunUpdatedAt,
-		version.ExecutionCount, version.ExecutionUpdate,
-		version.SuiteCount, version.SuiteUpdatedAt,
-		version.TestCount, version.TestUpdatedAt,
-		version.AttemptCount, version.AttemptUpdated,
-	)
-	sum := sha256.Sum256([]byte(versionData + ":" + markerVersion.String()))
-	return `"` + hex.EncodeToString(sum[:]) + `"`, true, nil
+	return `"` + hex.EncodeToString(versionHash.Sum(nil)) + `"`, true, nil
 }
 
 func (r *PostgresRepository) GetTest(ctx context.Context, runID, testID string) (*m.Test, error) {
