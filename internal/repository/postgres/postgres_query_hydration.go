@@ -72,6 +72,9 @@ func (r *PostgresRepository) buildRuns(ctx context.Context, runIDs []string, inc
 	attemptsQuery := r.db.WithContext(ctx).
 		Where("run_id IN ?", runIDs).
 		Order("test_id asc, attempt_index asc")
+	if !summaryOnly {
+		attemptsQuery = attemptsQuery.Omit("Attachments")
+	}
 	if summaryOnly {
 		attemptsQuery = attemptsQuery.Select([]string{
 			"id", "run_id", "execution_id", "test_id", "attempt_index", "status",

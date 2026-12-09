@@ -227,6 +227,11 @@ func (h *PostgresHandler) handleRunDetail(w http.ResponseWriter, r *http.Request
 		h.notFound(w, "Run not found")
 		return
 	}
+	if err := stripRunAttachmentBodies(doc); err != nil {
+		h.logger.Error("failed to remove attachment bodies from run response", "run_id", runID, "error", err)
+		h.internalError(w)
+		return
+	}
 
 	h.writeJSON(w, doc)
 }
@@ -326,6 +331,13 @@ func (h *PostgresHandler) handleTestDetailByRunAndTest(w http.ResponseWriter, r 
 	}
 	if liveTests != nil {
 		foundTests = liveTests
+	}
+	for _, test := range foundTests {
+		if err := stripTestAttachmentBodies(test); err != nil {
+			h.logger.Error("failed to remove attachment bodies from test response", "run_id", runID, "test_id", testID, "error", err)
+			h.internalError(w)
+			return
+		}
 	}
 
 	h.writeJSON(w, map[string]interface{}{

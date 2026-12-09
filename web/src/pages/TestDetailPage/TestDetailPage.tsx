@@ -8,10 +8,10 @@ import type { TestStatus } from "@/types/common";
 import { ArrowLeft, AlertCircle, TrendingUp } from "lucide-react";
 import StepContainer from "./StepContainer";
 import type { Test } from "@/types/testCase";
-import { getTestAttachments } from "@/lib/attemptUtils";
 import AttemptsAccordion from "./AttemptsAccordion";
 import AttachmentsCard from "./AttachmentsCard";
 import SummaryCard from "./SummaryCard";
+import type { ActiveAttachment, AttachmentMetadata } from "./utils";
 
 interface TestDetailResponse {
   runId: string;
@@ -25,15 +25,10 @@ export function TestDetailPage() {
   const [testDetail, setTestDetail] = useState<TestDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [activeAttachment, setActiveAttachment] = useState<{
-    attachment: Record<string, any>;
-    url?: string;
-    inlineUrl?: string;
-    isImage: boolean;
-    isVideo: boolean;
-    isAudio: boolean;
-    contentText: string;
-  } | null>(null);
+  const [attachments, setAttachments] = useState<AttachmentMetadata[]>([]);
+  const [attachmentsLoading, setAttachmentsLoading] = useState(true);
+  const [attachmentsError, setAttachmentsError] = useState<string | null>(null);
+  const [activeAttachment, setActiveAttachment] = useState<ActiveAttachment | null>(null);
 
   const fetchTestDetail = async (
     id: string,
@@ -71,6 +66,44 @@ export function TestDetailPage() {
       fetchTestDetail(testId);
     }
   }, [testId]);
+
+  useEffect(() => {
+    if (!runId || !testId) return;
+    const controller = new AbortController();
+    const fetchAttachments = async () => {
+      setAttachmentsLoading(true);
+      setAttachmentsError(null);
+      try {
+        const response = await fetch(
+          apiUrl(`/runs/${encodeURIComponent(runId)}/tests/${encodeURIComponent(testId)}/attachments`),
+          { signal: controller.signal },
+        );
+        if (!response.ok) {
+          throw new Error(`Failed to fetch attachments: ${response.statusText}`);
+        }
+        const data: unknown = await response.json();
+        if (
+          typeof data !== "object" || data === null ||
+          !("attachments" in data) || !Array.isArray(data.attachments)
+        ) {
+          throw new Error("Invalid attachment list response");
+        }
+        const validAttachments = data.attachments.filter(
+          (item): item is AttachmentMetadata =>
+            typeof item === "object" && item !== null && !Array.isArray(item),
+        );
+        setAttachments(validAttachments);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        console.error("Error fetching test attachments:", err);
+        setAttachmentsError(err instanceof Error ? err.message : "Failed to fetch attachments");
+      } finally {
+        if (!controller.signal.aborted) setAttachmentsLoading(false);
+      }
+    };
+    void fetchAttachments();
+    return () => controller.abort();
+  }, [runId, testId]);
 
   useEffect(() => {
     if (!testId || !autoRefreshEnabled) return;
@@ -183,8 +216,6 @@ export function TestDetailPage() {
   const hasAttempts = test.attempts && test.attempts.length > 0;
   const attempts = test.attempts || [];
   const legacySteps = test.steps || [];
-  const attachments = getTestAttachments(test);
-
   console.log(
     "Rendering TestDetailPage for test:",
     test.id,
@@ -256,10 +287,12 @@ export function TestDetailPage() {
         />
       )}
 
-      {attachments.length > 0 && (
+      {(attachments.length > 0 || attachmentsLoading || attachmentsError) && (
         <AttachmentsCard
           attachments={attachments}
           setActiveAttachment={setActiveAttachment}
+          loading={attachmentsLoading}
+          error={attachmentsError}
         />
       )}
 

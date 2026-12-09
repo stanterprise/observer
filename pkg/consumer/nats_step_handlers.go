@@ -132,7 +132,13 @@ func (c *NATSConsumer) handleStepEnd(ctx context.Context, data json.RawMessage) 
 
 	// Extract step attachments from metadata if present
 	scope := storage.AttachmentScope{RunID: runID, TestID: testID, AttemptIndex: retryIndex, StepID: req.Step.Id}
-	stepAttachments := c.extractStepAttachments(ctx, req.Step.Metadata, scope)
+	stepAttachments, err := c.extractStepAttachments(ctx, req.Step.Metadata, scope)
+	if err != nil {
+		return fmt.Errorf("process step metadata attachments: %w", err)
+	}
+	for _, key := range []string{"attachments", "attachments_json", "step.attachments", "pw:attachments"} {
+		delete(metadata, key)
+	}
 	for _, att := range req.Step.Attachments {
 		attachment, err := c.processAttachment(ctx, att, scope)
 		if err != nil {
@@ -191,7 +197,7 @@ type stepAttachmentPayload struct {
 	URI         string `json:"uri"`
 }
 
-func (c *NATSConsumer) extractStepAttachments(ctx context.Context, metadata map[string]string, scope storage.AttachmentScope) []map[string]interface{} {
+func (c *NATSConsumer) extractStepAttachments(ctx context.Context, metadata map[string]string, scope storage.AttachmentScope) ([]map[string]interface{}, error) {
 	keys := []string{"attachments", "attachments_json", "step.attachments", "pw:attachments"}
 	var raw string
 	for _, key := range keys {
@@ -201,7 +207,7 @@ func (c *NATSConsumer) extractStepAttachments(ctx context.Context, metadata map[
 		}
 	}
 	if raw == "" {
-		return nil
+		return nil, nil
 	}
 
 	var payloads []stepAttachmentPayload
@@ -209,7 +215,7 @@ func (c *NATSConsumer) extractStepAttachments(ctx context.Context, metadata map[
 		var single stepAttachmentPayload
 		if err := json.Unmarshal([]byte(raw), &single); err != nil {
 			c.logger.Warn("failed to parse step attachments", "error", err)
-			return nil
+			return nil, nil
 		}
 		payloads = []stepAttachmentPayload{single}
 	}
@@ -228,11 +234,11 @@ func (c *NATSConsumer) extractStepAttachments(ctx context.Context, metadata map[
 				MimeType: mimeType,
 				Payload:  &common.Attachment_Uri{Uri: payload.URI},
 			}
-			if attMap, err := c.processAttachment(ctx, att, scope); err == nil {
-				attachments = append(attachments, attMap)
-			} else {
-				c.logger.Warn("failed to process step attachment", "error", err)
+			attMap, err := c.processAttachment(ctx, att, scope)
+			if err != nil {
+				return nil, fmt.Errorf("process step attachment URI: %w", err)
 			}
+			attachments = append(attachments, attMap)
 			continue
 		}
 
@@ -260,11 +266,10 @@ func (c *NATSConsumer) extractStepAttachments(ctx context.Context, metadata map[
 		}
 		attMap, err := c.processAttachment(ctx, att, scope)
 		if err != nil {
-			c.logger.Warn("failed to process step attachment", "error", err)
-			continue
+			return nil, fmt.Errorf("process step attachment body: %w", err)
 		}
 		attachments = append(attachments, attMap)
 	}
 
-	return attachments
+	return attachments, nil
 }

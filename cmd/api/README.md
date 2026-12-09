@@ -73,8 +73,15 @@ GraphQL (`/api/graphql`, `/api/playground`) and authentication/OIDC are not curr
 | `/api/runs`                        | GET    | List runs                                |
 | `/api/runs/stats`                  | GET    | List run statistics                      |
 | `/api/runs/{runId}`                | GET    | Get run statistics and tests             |
-| `/api/runs/{runId}/tests/{testId}` | GET    | Get a test within a run                  |
+| `/api/runs/{runId}/tests/{testId}` | GET    | Get test data without attachment bodies  |
+| `/api/runs/{runId}/tests/{testId}/attachments` | GET | List test attachment metadata |
+| `/api/runs/{runId}/tests/{testId}/attachments/{attachmentId}/content` | GET | Retrieve one test attachment |
 | `/api/attachments/{storageKey}`    | GET    | Retrieve an attachment or redirect to its signed storage URL |
+
+Test and run detail responses omit attachment bodies. Fetch attachment
+metadata from the test attachments endpoint; each item includes a `content_url`
+for retrieving or previewing its bytes. The older storage-key endpoint remains
+available for existing links.
 
 Attachment storage keys may contain slashes and other URL-sensitive characters.
 Encode the key when building the URL (for example,
@@ -90,6 +97,27 @@ object metadata. Existing flat UUID object keys remain readable.
 Test and step events use their reported retry index. Standalone failure/error
 events have no retry index in the current protocol and retain the existing
 attempt-0 behavior.
+
+When `STORAGE_DRIVER=s3` is configured, ingestion uploads attachment bodies,
+including legacy step attachments embedded in metadata, before publishing
+events to JetStream and replaces them with scoped S3 references. If S3 is
+unavailable, ingestion returns an error instead of publishing or storing a
+fallback inline copy. The processor also uploads S3 attachments from older
+queued events and does not fall back inline on upload failure.
+
+To inventory existing inline attachment bodies without changing data:
+
+```bash
+STORAGE_DRIVER=s3 go run ./cmd/migrate-attachments --dry-run
+```
+
+After confirming the inventory and available bucket/database capacity, run the
+same command without `--dry-run` to migrate inline bodies in bounded,
+resumable batches. The migration verifies S3 object metadata before replacing
+PostgreSQL bodies and safely stops if an attempt changes concurrently. Keep
+the PostgreSQL and S3 settings pointed at the intended production resources;
+the command does not migrate local filesystem objects or external URI
+references.
 
 Text attachments support `?preview=1` for a bounded 4 KiB snippet and
 `?preview=full` for full text up to 16 MiB. These JSON responses are served

@@ -1,16 +1,22 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"runtime/debug"
 	"strings"
 	"time"
 
+	"github.com/stanterprise/observer/pkg/partition"
 	"github.com/stanterprise/observer/pkg/publisher"
+	"github.com/stanterprise/observer/pkg/storage"
 	"github.com/stanterprise/observer/pkg/telemetry"
+	"github.com/stanterprise/proto-go/testsystem/v1/common"
 	events "github.com/stanterprise/proto-go/testsystem/v1/events"
 	observer "github.com/stanterprise/proto-go/testsystem/v1/observer"
 	grpc "google.golang.org/grpc"
@@ -29,6 +35,7 @@ type EventServer struct {
 	observer.UnimplementedTestEventCollectorServer
 	logger    *slog.Logger
 	publisher *publisher.NATSPublisher
+	storage   storage.Driver
 }
 
 // New returns a new EventServer. If logger is nil, a no-op logger is used.
@@ -42,10 +49,14 @@ func New(logger *slog.Logger) *EventServer {
 // NewWithPublisher returns a new EventServer with NATS publisher support.
 // If logger is nil, a no-op logger is used. The publisher parameter is optional.
 func NewWithPublisher(logger *slog.Logger, pub *publisher.NATSPublisher) *EventServer {
+	return NewWithPublisherAndStorage(logger, pub, nil)
+}
+
+func NewWithPublisherAndStorage(logger *slog.Logger, pub *publisher.NATSPublisher, driver storage.Driver) *EventServer {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(&noopWriter{}, nil))
 	}
-	return &EventServer{logger: logger, publisher: pub}
+	return &EventServer{logger: logger, publisher: pub, storage: driver}
 }
 
 // noopWriter implements io.Writer but drops logs when no logger provided.
@@ -74,6 +85,9 @@ func (s *EventServer) ReportTestBegin(ctx context.Context, in *events.TestBeginE
 
 	// Publish to NATS if publisher is configured
 	if s.publisher != nil {
+		if err := s.prepareAttachments(ctx, in.TestCase.Attachments, storage.AttachmentScope{RunID: in.TestCase.RunId, TestID: in.TestCase.Id, AttemptIndex: in.TestCase.RetryIndex}); err != nil {
+			return nil, err
+		}
 		if err := s.publisher.Publish(ctx, publisher.EventTypeTestBegin, in); err != nil {
 			s.logger.Error("publish to NATS failed", "id", in.TestCase.Id, "error", err)
 			return nil, status.Error(codes.Internal, "failed to publish event")
@@ -97,6 +111,9 @@ func (s *EventServer) ReportTestEnd(ctx context.Context, in *events.TestEndEvent
 
 	// Publish to NATS if publisher is configured
 	if s.publisher != nil {
+		if err := s.prepareAttachments(ctx, in.TestCase.Attachments, storage.AttachmentScope{RunID: in.TestCase.RunId, TestID: in.TestCase.Id, AttemptIndex: in.TestCase.RetryIndex}); err != nil {
+			return nil, err
+		}
 		if err := s.publisher.Publish(ctx, publisher.EventTypeTestEnd, in); err != nil {
 			s.logger.Error("publish to NATS failed", "id", in.TestCase.Id, "error", err)
 			return nil, status.Error(codes.Internal, "failed to publish event")
@@ -120,6 +137,13 @@ func (s *EventServer) ReportStepBegin(ctx context.Context, in *events.StepBeginE
 
 	// Publish to NATS if publisher is configured
 	if s.publisher != nil {
+		scope := storage.AttachmentScope{RunID: in.Step.RunId, TestID: partition.ExtractTestID(in.Step.TestCaseId, in.Step.RunId), AttemptIndex: in.Step.RetryIndex, StepID: in.Step.Id}
+		if err := s.prepareAttachments(ctx, in.Step.Attachments, scope); err != nil {
+			return nil, err
+		}
+		if err := s.prepareStepMetadataAttachments(ctx, in.Step.Metadata, scope); err != nil {
+			return nil, err
+		}
 		if err := s.publisher.Publish(ctx, publisher.EventTypeStepBegin, in); err != nil {
 			s.logger.Error("publish to NATS failed", "id", in.Step.Id, "error", err)
 			return nil, status.Error(codes.Internal, "failed to publish event")
@@ -143,6 +167,13 @@ func (s *EventServer) ReportStepEnd(ctx context.Context, in *events.StepEndEvent
 
 	// Publish to NATS if publisher is configured
 	if s.publisher != nil {
+		scope := storage.AttachmentScope{RunID: in.Step.RunId, TestID: partition.ExtractTestID(in.Step.TestCaseId, in.Step.RunId), AttemptIndex: in.Step.RetryIndex, StepID: in.Step.Id}
+		if err := s.prepareAttachments(ctx, in.Step.Attachments, scope); err != nil {
+			return nil, err
+		}
+		if err := s.prepareStepMetadataAttachments(ctx, in.Step.Metadata, scope); err != nil {
+			return nil, err
+		}
 		if err := s.publisher.Publish(ctx, publisher.EventTypeStepEnd, in); err != nil {
 			s.logger.Error("publish to NATS failed", "id", in.Step.Id, "error", err)
 			return nil, status.Error(codes.Internal, "failed to publish event")
@@ -209,6 +240,9 @@ func (s *EventServer) ReportTestFailure(ctx context.Context, in *events.TestFail
 
 	// Publish to NATS if publisher is configured
 	if s.publisher != nil {
+		if err := s.prepareAttachments(ctx, in.Attachments, storage.AttachmentScope{RunID: in.RunId, TestID: in.TestId, AttemptIndex: in.RetryIndex}); err != nil {
+			return nil, err
+		}
 		if err := s.publisher.Publish(ctx, publisher.EventTypeTestFailure, in); err != nil {
 			s.logger.Error("publish to NATS failed", "test_id", in.TestId, "error", err)
 			return nil, status.Error(codes.Internal, "failed to publish event")
@@ -229,6 +263,9 @@ func (s *EventServer) ReportTestError(ctx context.Context, in *events.TestErrorE
 
 	// Publish to NATS if publisher is configured
 	if s.publisher != nil {
+		if err := s.prepareAttachments(ctx, in.Attachments, storage.AttachmentScope{RunID: in.RunId, TestID: in.TestId, AttemptIndex: in.RetryIndex}); err != nil {
+			return nil, err
+		}
 		if err := s.publisher.Publish(ctx, publisher.EventTypeTestError, in); err != nil {
 			s.logger.Error("publish to NATS failed", "test_id", in.TestId, "error", err)
 			return nil, status.Error(codes.Internal, "failed to publish event")
@@ -236,6 +273,131 @@ func (s *EventServer) ReportTestError(ctx context.Context, in *events.TestErrorE
 	}
 
 	return &observer.AckResponse{Success: true, Message: "Test error received"}, nil
+}
+
+func (s *EventServer) prepareAttachments(ctx context.Context, attachments []*common.Attachment, scope storage.AttachmentScope) error {
+	if s.storage == nil || s.storage.Name() != "s3" {
+		return nil
+	}
+	for _, attachment := range attachments {
+		if attachment == nil {
+			return status.Error(codes.InvalidArgument, "attachment is required")
+		}
+		if storageKey, isReference, err := storage.ParseS3ReferenceURI(attachment.GetUri()); err != nil {
+			return status.Error(codes.InvalidArgument, "invalid S3 attachment reference")
+		} else if isReference {
+			if err := storage.ValidateStorageKeyScope(storageKey, scope); err != nil {
+				return status.Error(codes.InvalidArgument, "S3 attachment reference is outside its scope")
+			}
+			continue
+		}
+		content, ok := attachment.GetPayload().(*common.Attachment_Content)
+		if !ok {
+			continue
+		}
+		metadata, err := s.storage.Upload(ctx, scope, attachment.Name, attachment.MimeType, bytes.NewReader(content.Content))
+		if err != nil {
+			s.logger.Error("failed to upload attachment before NATS publish", "run_id", scope.RunID, "test_id", scope.TestID, "error", err)
+			return status.Error(codes.Unavailable, "attachment storage unavailable")
+		}
+		if metadata == nil {
+			s.logger.Error("S3 upload returned no attachment metadata", "run_id", scope.RunID, "test_id", scope.TestID)
+			return status.Error(codes.Unavailable, "attachment storage unavailable")
+		}
+		attachment.Payload = &common.Attachment_Uri{Uri: storage.S3ReferenceURIWithMetadata(storage.S3AttachmentReference{
+			StorageKey: metadata.StorageKey,
+			Size:       metadata.Size,
+		})}
+	}
+	return nil
+}
+
+type stepMetadataAttachment struct {
+	Name        string `json:"name"`
+	ContentType string `json:"contentType"`
+	MimeType    string `json:"mime_type"`
+	Body        string `json:"body"`
+	Encoding    string `json:"encoding"`
+	URI         string `json:"uri"`
+}
+
+func (s *EventServer) prepareStepMetadataAttachments(ctx context.Context, metadata map[string]string, scope storage.AttachmentScope) error {
+	if s.storage == nil || s.storage.Name() != "s3" {
+		return nil
+	}
+	for _, key := range []string{"attachments", "attachments_json", "step.attachments", "pw:attachments"} {
+		raw := metadata[key]
+		if raw == "" {
+			continue
+		}
+
+		isArray := strings.HasPrefix(strings.TrimSpace(raw), "[")
+		var attachments []stepMetadataAttachment
+		if isArray {
+			if err := json.Unmarshal([]byte(raw), &attachments); err != nil {
+				return status.Error(codes.InvalidArgument, "invalid step attachment metadata")
+			}
+		} else {
+			var attachment stepMetadataAttachment
+			if err := json.Unmarshal([]byte(raw), &attachment); err != nil {
+				return status.Error(codes.InvalidArgument, "invalid step attachment metadata")
+			}
+			attachments = []stepMetadataAttachment{attachment}
+		}
+
+		changed := false
+		for i := range attachments {
+			attachment := &attachments[i]
+			if attachment.Body == "" {
+				continue
+			}
+			content := []byte(attachment.Body)
+			if attachment.Encoding == "base64" {
+				decoded, err := base64.StdEncoding.DecodeString(attachment.Body)
+				if err != nil {
+					return status.Error(codes.InvalidArgument, "invalid base64 step attachment")
+				}
+				content = decoded
+			}
+			mimeType := attachment.MimeType
+			if mimeType == "" {
+				mimeType = attachment.ContentType
+			}
+			if mimeType == "" {
+				mimeType = "application/octet-stream"
+			}
+			uploaded, err := s.storage.Upload(ctx, scope, attachment.Name, mimeType, bytes.NewReader(content))
+			if err != nil {
+				s.logger.Error("failed to upload step attachment before NATS publish", "run_id", scope.RunID, "test_id", scope.TestID, "step_id", scope.StepID, "error", err)
+				return status.Error(codes.Unavailable, "attachment storage unavailable")
+			}
+			if uploaded == nil {
+				s.logger.Error("S3 upload returned no step attachment metadata", "run_id", scope.RunID, "test_id", scope.TestID, "step_id", scope.StepID)
+				return status.Error(codes.Unavailable, "attachment storage unavailable")
+			}
+			attachment.Body = ""
+			attachment.Encoding = ""
+			attachment.URI = storage.S3ReferenceURIWithMetadata(storage.S3AttachmentReference{
+				StorageKey: uploaded.StorageKey,
+				Size:       uploaded.Size,
+			})
+			changed = true
+		}
+		if changed {
+			var encoded []byte
+			var err error
+			if isArray {
+				encoded, err = json.Marshal(attachments)
+			} else {
+				encoded, err = json.Marshal(attachments[0])
+			}
+			if err != nil {
+				return status.Error(codes.Internal, "failed to encode step attachment metadata")
+			}
+			metadata[key] = string(encoded)
+		}
+	}
+	return nil
 }
 
 func (s *EventServer) ReportStdError(ctx context.Context, in *events.StdErrorEventRequest) (*observer.AckResponse, error) {
@@ -515,6 +677,17 @@ func RegisterServicesWithPublisher(s *grpc.Server, logger *slog.Logger, _ interf
 	observer.RegisterTestEventCollectorServer(s, srv)
 
 	// Register health service
+	healthServer := health.NewServer()
+	healthServer.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
+	healthpb.RegisterHealthServer(s, healthServer)
+
+	return srv
+}
+
+func RegisterServicesWithPublisherAndStorage(s *grpc.Server, logger *slog.Logger, pub *publisher.NATSPublisher, driver storage.Driver) *EventServer {
+	srv := NewWithPublisherAndStorage(logger, pub, driver)
+	observer.RegisterTestEventCollectorServer(s, srv)
+
 	healthServer := health.NewServer()
 	healthServer.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	healthpb.RegisterHealthServer(s, healthServer)

@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"log/slog"
@@ -15,6 +16,49 @@ import (
 	"time"
 	"unicode"
 )
+
+const s3ReferenceURIPrefix = "observer+s3://"
+
+type S3AttachmentReference struct {
+	StorageKey string `json:"storage_key"`
+	Size       int64  `json:"size,omitempty"`
+}
+
+func S3ReferenceURI(storageKey string) string {
+	return S3ReferenceURIWithMetadata(S3AttachmentReference{StorageKey: storageKey})
+}
+
+func S3ReferenceURIWithMetadata(reference S3AttachmentReference) string {
+	data := []byte(strconv.FormatInt(reference.Size, 10) + "\x00")
+	data = append(data, reference.StorageKey...)
+	return s3ReferenceURIPrefix + base64.RawURLEncoding.EncodeToString(data)
+}
+
+func ParseS3Reference(uri string) (S3AttachmentReference, bool, error) {
+	if !strings.HasPrefix(uri, s3ReferenceURIPrefix) {
+		return S3AttachmentReference{}, false, nil
+	}
+	encoded := strings.TrimPrefix(uri, s3ReferenceURIPrefix)
+	data, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil {
+		return S3AttachmentReference{}, true, fmt.Errorf("invalid S3 attachment reference")
+	}
+	size, key, ok := strings.Cut(string(data), "\x00")
+	if !ok || key == "" {
+		return S3AttachmentReference{}, true, fmt.Errorf("invalid S3 attachment reference")
+	}
+	sizeBytes, err := strconv.ParseInt(size, 10, 64)
+	if err != nil || sizeBytes < 0 {
+		return S3AttachmentReference{}, true, fmt.Errorf("invalid S3 attachment reference")
+	}
+	reference := S3AttachmentReference{StorageKey: key, Size: sizeBytes}
+	return reference, true, nil
+}
+
+func ParseS3ReferenceURI(uri string) (string, bool, error) {
+	reference, isReference, err := ParseS3Reference(uri)
+	return reference.StorageKey, isReference, err
+}
 
 // noopWriter implements io.Writer but drops logs when no logger provided.
 type noopWriter struct{}
@@ -64,8 +108,33 @@ type AttachmentScope struct {
 }
 
 func attachmentStorageKey(scope AttachmentScope, content []byte, mimeType string) (string, string, error) {
+	prefix, err := attachmentScopePrefix(scope)
+	if err != nil {
+		return "", "", err
+	}
+	id := fmt.Sprintf("%x", sha256.Sum256(content))
+	mediaType, _, err := mime.ParseMediaType(mimeType)
+	if err != nil {
+		return "", "", fmt.Errorf("invalid attachment MIME type: %w", err)
+	}
+	return prefix + id + inferExtensionFromMimeType(mediaType), id, nil
+}
+
+func ValidateStorageKeyScope(storageKey string, scope AttachmentScope) error {
+	prefix, err := attachmentScopePrefix(scope)
+	if err != nil {
+		return err
+	}
+	objectName := strings.TrimPrefix(storageKey, prefix)
+	if objectName == storageKey || objectName == "" || strings.Contains(objectName, "/") {
+		return fmt.Errorf("attachment storage key is outside its declared scope")
+	}
+	return nil
+}
+
+func attachmentScopePrefix(scope AttachmentScope) (string, error) {
 	if scope.AttemptIndex < 0 {
-		return "", "", fmt.Errorf("attachment attempt index must be non-negative")
+		return "", fmt.Errorf("attachment attempt index must be non-negative")
 	}
 	stepID := scope.StepID
 	if stepID == "" {
@@ -74,16 +143,11 @@ func attachmentStorageKey(scope AttachmentScope, content []byte, mimeType string
 	segments := []string{scope.RunID, scope.TestID, strconv.FormatInt(int64(scope.AttemptIndex), 10), stepID}
 	for i, segment := range segments {
 		if segment == "" || segment == "." || segment == ".." || strings.ContainsRune(segment, 0) {
-			return "", "", fmt.Errorf("invalid attachment scope segment %d", i)
+			return "", fmt.Errorf("invalid attachment scope segment %d", i)
 		}
 		segments[i] = url.PathEscape(segment)
 	}
-	id := fmt.Sprintf("%x", sha256.Sum256(content))
-	mediaType, _, err := mime.ParseMediaType(mimeType)
-	if err != nil {
-		return "", "", fmt.Errorf("invalid attachment MIME type: %w", err)
-	}
-	return strings.Join(segments, "/") + "/" + id + inferExtensionFromMimeType(mediaType), id, nil
+	return strings.Join(segments, "/") + "/", nil
 }
 
 // DisplayName retains a filename for display, never for constructing an object key.
