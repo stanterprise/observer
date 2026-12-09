@@ -102,16 +102,13 @@ func (h *PostgresAttachmentHandler) handleTestAttachmentContent(w http.ResponseW
 	runID := chi.URLParam(r, "runId")
 	testID := chi.URLParam(r, "testId")
 	attachmentID := chi.URLParam(r, "attachmentID")
-	attachments, err := h.repo.GetTestAttachments(r.Context(), runID, testID)
+	item, err := h.repo.GetTestAttachmentByID(r.Context(), runID, testID, attachmentID)
 	if err != nil {
 		h.logger.Error("failed to find test attachment", "run_id", runID, "test_id", testID, "attachment_id", attachmentID, "error", err)
 		http.Error(w, "Failed to retrieve attachment", http.StatusInternalServerError)
 		return
 	}
-	for _, item := range attachments {
-		if item.ID != attachmentID {
-			continue
-		}
+	if item != nil {
 		if preview := r.URL.Query().Get("preview"); preview != "" {
 			storageKey, _ := item.Attachment["storage_key"].(string)
 			h.handleTextPreview(w, r, storageKey, item.Attachment, preview)

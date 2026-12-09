@@ -45,10 +45,17 @@ func TestTestAttachmentsAreListedWithoutBodiesAndDownloadedSeparately(t *testing
 		t.Fatalf("attachment content URL missing: %v", response.Attachments[0])
 	}
 
+	seedAttempts(t, db, m.TestAttempt{
+		ID: "attempt-earlier", RunID: "run-1", TestID: "test-1", AttemptIndex: -1,
+		Attachments: []map[string]interface{}{{
+			"name": "earlier.txt", "mime_type": "text/plain", "storage": "inline",
+			"content_encoding": "base64", "content": "ZWFybGllcg==",
+		}},
+	})
 	content := httptest.NewRecorder()
 	router.ServeHTTP(content, httptest.NewRequest(http.MethodGet, contentURL, nil))
 	if content.Code != http.StatusOK || content.Body.String() != "inline" {
-		t.Fatalf("attachment content response = %d %q, want 200 %q", content.Code, content.Body.String(), "inline")
+		t.Fatalf("content URL changed after an earlier attachment was added: response = %d %q, want 200 %q", content.Code, content.Body.String(), "inline")
 	}
 }
 
