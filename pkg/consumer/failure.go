@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/aws/smithy-go"
 	"go.mongodb.org/mongo-driver/mongo"
 
 	"github.com/stanterprise/observer/internal/repository/mongodb"
@@ -105,6 +106,23 @@ func isInfraError(err error) bool {
 	}
 	if mongo.IsNetworkError(err) || mongo.IsTimeout(err) {
 		return true
+	}
+	var responseError interface{ HTTPStatusCode() int }
+	if errors.As(err, &responseError) {
+		code := responseError.HTTPStatusCode()
+		if code == 408 || code == 429 || code >= 500 {
+			return true
+		}
+	}
+	var apiError smithy.APIError
+	if errors.As(err, &apiError) {
+		switch strings.ToLower(apiError.ErrorCode()) {
+		case "slowdown", "requesttimeout", "internalerror", "internalfailure",
+			"serviceunavailable", "throttling", "throttlingexception",
+			"toomanyrequestsexception", "priorrequestnotcomplete",
+			"requestlimitexceeded", "requestthrottled", "bandwidthlimitexceeded":
+			return true
+		}
 	}
 	msg := strings.ToLower(err.Error())
 	for _, frag := range infraMessages {

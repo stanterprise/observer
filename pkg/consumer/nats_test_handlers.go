@@ -52,8 +52,7 @@ func (c *NATSConsumer) handleTestBegin(ctx context.Context, data json.RawMessage
 	for _, att := range req.TestCase.Attachments {
 		attMap, err := c.processAttachment(ctx, att, storage.AttachmentScope{RunID: req.TestCase.RunId, TestID: req.TestCase.Id, AttemptIndex: req.TestCase.RetryIndex})
 		if err != nil {
-			c.logger.Error("failed to process attachment", "error", err)
-			continue
+			return fmt.Errorf("process test begin attachment: %w", err)
 		}
 		attachments = append(attachments, attMap)
 	}
@@ -106,8 +105,7 @@ func (c *NATSConsumer) handleTestEnd(ctx context.Context, data json.RawMessage) 
 	for _, att := range req.TestCase.Attachments {
 		attMap, err := c.processAttachment(ctx, att, storage.AttachmentScope{RunID: req.TestCase.RunId, TestID: req.TestCase.Id, AttemptIndex: req.TestCase.RetryIndex})
 		if err != nil {
-			c.logger.Error("failed to process attachment", "error", err)
-			continue
+			return fmt.Errorf("process test end attachment: %w", err)
 		}
 		attachments = append(attachments, attMap)
 	}
@@ -195,10 +193,9 @@ func (c *NATSConsumer) handleTestFailure(ctx context.Context, data json.RawMessa
 	// Convert attachments to map slice
 	attachments := make([]map[string]interface{}, 0, len(req.Attachments))
 	for _, att := range req.Attachments {
-		attMap, err := c.processAttachment(ctx, att, storage.AttachmentScope{RunID: req.RunId, TestID: req.TestId})
+		attMap, err := c.processAttachment(ctx, att, storage.AttachmentScope{RunID: req.RunId, TestID: req.TestId, AttemptIndex: req.RetryIndex})
 		if err != nil {
-			c.logger.Error("failed to process attachment", "error", err)
-			continue
+			return fmt.Errorf("process test failure attachment: %w", err)
 		}
 		attachments = append(attachments, attMap)
 	}
@@ -253,10 +250,9 @@ func (c *NATSConsumer) handleTestError(ctx context.Context, data json.RawMessage
 	// Convert attachments to map slice
 	attachments := make([]map[string]interface{}, 0, len(req.Attachments))
 	for _, att := range req.Attachments {
-		attMap, err := c.processAttachment(ctx, att, storage.AttachmentScope{RunID: req.RunId, TestID: req.TestId})
+		attMap, err := c.processAttachment(ctx, att, storage.AttachmentScope{RunID: req.RunId, TestID: req.TestId, AttemptIndex: req.RetryIndex})
 		if err != nil {
-			c.logger.Error("failed to process attachment", "error", err)
-			continue
+			return fmt.Errorf("process test error attachment: %w", err)
 		}
 		attachments = append(attachments, attMap)
 	}
@@ -282,10 +278,6 @@ func (c *NATSConsumer) handleTestError(ctx context.Context, data json.RawMessage
 }
 
 // processAttachment processes an attachment and returns a map suitable for storage.
-// It uses a size-based strategy:
-// - < 100KB: Store inline as base64 content
-// - >= 100KB: Store in external storage (if configured)
-// Falls back to inline storage if external storage is not configured.
 func (c *NATSConsumer) processAttachment(ctx context.Context, att *common.Attachment, scope storage.AttachmentScope) (map[string]interface{}, error) {
 	if att == nil {
 		return nil, fmt.Errorf("attachment is required")
@@ -294,49 +286,48 @@ func (c *NATSConsumer) processAttachment(ctx context.Context, att *common.Attach
 	attMap["name"] = storage.DisplayName(att.Name)
 	attMap["mime_type"] = att.MimeType
 
-	// Handle attachment content
-	if content := att.GetContent(); len(content) > 0 {
-		const inlineThreshold = 100 * 1024 // 100KB
-
-		if len(content) < inlineThreshold {
-			// Small attachments: store inline
-			attMap["content"] = base64.StdEncoding.EncodeToString(content)
-			attMap["content_encoding"] = "base64"
-			attMap["storage"] = "inline"
-			attMap["size"] = len(content)
-		} else if c.storageDriver != nil {
-			// Large attachments: store in external storage
-			reader := bytes.NewReader(content)
-			metadata, err := c.storageDriver.Upload(ctx, scope, att.Name, att.MimeType, reader)
+	switch payload := att.GetPayload().(type) {
+	case *common.Attachment_Content:
+		content := payload.Content
+		const inlineThreshold = 100 * 1024
+		if c.storageDriver != nil && (c.storageDriver.Name() == "s3" || len(content) >= inlineThreshold) {
+			metadata, err := c.storageDriver.Upload(ctx, scope, att.Name, att.MimeType, bytes.NewReader(content))
 			if err != nil {
-				// Log error but don't fail the event processing
-				c.logger.Error("storage upload failed, falling back to inline",
-					"size", len(content),
-					"error", err)
-				attMap["content"] = base64.StdEncoding.EncodeToString(content)
-				attMap["content_encoding"] = "base64"
-				attMap["storage"] = "inline"
-				attMap["size"] = len(content)
+				if c.storageDriver.Name() == "s3" {
+					return nil, fmt.Errorf("upload attachment to S3: %w", err)
+				}
+				c.logger.Error("storage upload failed, falling back to inline", "size", len(content), "error", err)
+			} else if metadata == nil {
+				if c.storageDriver.Name() == "s3" {
+					return nil, fmt.Errorf("upload attachment to S3 returned no metadata")
+				}
+				c.logger.Error("storage upload returned no metadata, falling back to inline", "size", len(content))
 			} else {
 				attMap["storage_key"] = metadata.StorageKey
 				attMap["storage_uri"] = metadata.StorageURI
 				attMap["size"] = metadata.Size
 				attMap["storage"] = c.storageDriver.Name()
 				attMap["uploaded_at"] = metadata.UploadedAt
-				c.logger.Debug("attachment stored externally",
-					"size", metadata.Size,
-					"storage", c.storageDriver.Name())
+				return attMap, nil
 			}
-		} else {
-			// No storage driver configured: store inline
-			attMap["content"] = base64.StdEncoding.EncodeToString(content)
-			attMap["content_encoding"] = "base64"
-			attMap["storage"] = "inline"
-			attMap["size"] = len(content)
 		}
-	} else if uri := att.GetUri(); uri != "" {
-		// External URI reference
-		attMap["uri"] = uri
+		attMap["content"] = base64.StdEncoding.EncodeToString(content)
+		attMap["content_encoding"] = "base64"
+		attMap["storage"] = "inline"
+		attMap["size"] = len(content)
+	case *common.Attachment_Uri:
+		if reference, isS3Reference, err := storage.ParseS3Reference(payload.Uri); err != nil {
+			return nil, err
+		} else if isS3Reference {
+			if err := storage.ValidateStorageKeyScope(reference.StorageKey, scope); err != nil {
+				return nil, err
+			}
+			attMap["storage"] = "s3"
+			attMap["storage_key"] = reference.StorageKey
+			attMap["size"] = reference.Size
+			return attMap, nil
+		}
+		attMap["uri"] = payload.Uri
 		attMap["storage"] = "external"
 	}
 

@@ -22,6 +22,7 @@ func TestScopedUploads(t *testing.T) {
 		if r.Header.Get("X-Amz-Meta-Original-Name") != "" {
 			t.Error("original name leaked into S3 metadata")
 		}
+
 		if r.Method != http.MethodPut {
 			t.Errorf("unexpected request method: %s", r.Method)
 		}
@@ -103,5 +104,26 @@ func TestScopedUploads(t *testing.T) {
 	}
 	if _, err := localDriver.Download(ctx, filepath.Base(key)); err == nil {
 		t.Fatal("unexpected flat upload")
+	}
+}
+
+func TestS3ReferenceURIEncodesSizeAndScope(t *testing.T) {
+	scope := AttachmentScope{RunID: "run-1", TestID: "test-1", AttemptIndex: 2, StepID: "step-1"}
+	key := "run-1/test-1/2/step-1/hash.txt"
+	uri := S3ReferenceURIWithMetadata(S3AttachmentReference{StorageKey: key, Size: 42})
+	reference, isS3, err := ParseS3Reference(uri)
+	if err != nil || !isS3 || reference.StorageKey != key || reference.Size != 42 {
+		t.Fatalf("parsed reference = %+v, %v, %v", reference, isS3, err)
+	}
+	if err := ValidateStorageKeyScope(reference.StorageKey, scope); err != nil {
+		t.Fatalf("valid scoped reference rejected: %v", err)
+	}
+	if err := ValidateStorageKeyScope(reference.StorageKey, AttachmentScope{
+		RunID: "run-2", TestID: "test-1", AttemptIndex: 2, StepID: "step-1",
+	}); err == nil {
+		t.Fatal("accepted a reference outside its declared run")
+	}
+	if _, isS3, err := ParseS3Reference(s3ReferenceURIPrefix + "not-base64!"); err == nil || !isS3 {
+		t.Fatal("accepted a malformed internal reference")
 	}
 }

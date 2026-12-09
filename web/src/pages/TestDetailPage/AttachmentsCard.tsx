@@ -5,11 +5,15 @@ import {
   decodeInlineContent,
   getInlineMediaUrl,
   formatBytes,
+  type ActiveAttachment,
+  type AttachmentMetadata,
 } from "./utils";
 
 type AttachmentsCardProps = {
-  attachments: Array<Record<string, any>>;
-  setActiveAttachment: (attachment: any) => void;
+  attachments: AttachmentMetadata[];
+  setActiveAttachment: (attachment: ActiveAttachment | null) => void;
+  loading?: boolean;
+  error?: string | null;
 };
 
 type TextPreview = { text: string; truncated: boolean };
@@ -118,6 +122,8 @@ function TextAttachmentPreview({ url, content }: { url?: string; content: string
 export default function AttachmentsCard({
   attachments,
   setActiveAttachment,
+  loading = false,
+  error = null,
 }: AttachmentsCardProps) {
   return (
     <Card>
@@ -129,6 +135,12 @@ export default function AttachmentsCard({
         </p>
       </CardHeader>
       <CardContent>
+        {loading && (
+          <p className="text-sm text-(--stitch-on-surface-muted)">Loading attachments...</p>
+        )}
+        {error && (
+          <p role="alert" className="text-sm text-(--stitch-error)">{error}</p>
+        )}
         <div className="space-y-3">
           {attachments.map((attachment, index) => {
             const url = getAttachmentUrl(attachment);
@@ -169,7 +181,7 @@ export default function AttachmentsCard({
                 <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0">
                     <p className="font-medium text-(--stitch-on-surface) truncate">
-                      {attachment.name || "Attachment"}
+                      {typeof attachment.name === "string" ? attachment.name : "Attachment"}
                     </p>
                     <p className="text-xs text-(--stitch-on-surface-subtle) mt-1">
                       {attachment.mime_type || "unknown"} •{" "}
@@ -206,13 +218,13 @@ export default function AttachmentsCard({
                   >
                     <img
                       src={mediaUrl}
-                      alt={attachment.name || "Attachment"}
+                      alt={typeof attachment.name === "string" ? attachment.name : "Attachment"}
                       className="max-h-64 rounded-md border border-(--stitch-outline) bg-(--stitch-surface-low)"
                     />
                   </button>
                 )}
-                {isText && (storageType === "inline" || attachment.storage_key) && (
-                  <TextAttachmentPreview url={storageType === "inline" ? undefined : url} content={content} />
+                {isText && url && (
+                  <TextAttachmentPreview url={url} content={content} />
                 )}
               </div>
             );

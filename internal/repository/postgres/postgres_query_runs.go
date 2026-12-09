@@ -175,6 +175,7 @@ func (r *PostgresRepository) GetTest(ctx context.Context, runID, testID string) 
 	if err := r.db.WithContext(ctx).
 		Where("run_id = ? AND test_id = ?", runID, testID).
 		Order("attempt_index asc, execution_id asc").
+		Omit("Attachments").
 		Find(&attempts).Error; err != nil {
 		return nil, fmt.Errorf("load test attempts: %w", err)
 	}

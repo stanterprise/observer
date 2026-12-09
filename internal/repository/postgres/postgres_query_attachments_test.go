@@ -92,6 +92,49 @@ func TestFindAttachmentByStorageKeySkipsFallbackForScopedMiss(t *testing.T) {
 	}
 }
 
+func TestGetTestAttachmentsCollectsAttemptStepFailureAndErrorItems(t *testing.T) {
+	repo := newSQLitePostgresRepository(t)
+	ctx := context.Background()
+	steps := m.Step(mustJSON(t, []*m.StepDocument{{
+		ID: "step-1",
+		Attachments: []map[string]interface{}{{
+			"name": "step.txt", "storage": "inline", "content": "c3RlcA==",
+		}},
+		Steps: []*m.StepDocument{{
+			ID: "child",
+			Attachments: []map[string]interface{}{{
+				"name": "child.txt", "storage": "inline", "content": "Y2hpbGQ=",
+			}},
+		}},
+		Metadata: map[string]interface{}{
+			"attachments": `[{"name":"metadata.txt","mime_type":"text/plain","body":"metadata body"}]`,
+		},
+	}}))
+	attempt := m.TestAttempt{
+		ID: "attempt-1", RunID: "run-1", TestID: "test-1", AttemptIndex: 0,
+		Attachments: []map[string]interface{}{{"name": "test.txt", "storage": "inline", "content": "dGVzdA=="}},
+		Steps:       &steps,
+		Failures:    []*m.TestFailureDocument{{Attachments: []map[string]interface{}{{"name": "failure.txt", "storage": "inline", "content": "ZmFpbHVyZQ=="}}}},
+		Errors:      []*m.TestErrorDocument{{Attachments: []map[string]interface{}{{"name": "error.txt", "storage": "inline", "content": "ZXJyb3I="}}}},
+	}
+	if err := repo.db.Create(&attempt).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := repo.GetTestAttachments(ctx, "run-1", "test-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 6 {
+		t.Fatalf("attachment count = %d, want 6", len(got))
+	}
+	for i, name := range []string{"test.txt", "step.txt", "metadata.txt", "child.txt", "failure.txt", "error.txt"} {
+		if got[i].Attachment["name"] != name || got[i].ID == "" {
+			t.Fatalf("attachment %d = %+v, want %q and an ID", i, got[i], name)
+		}
+	}
+}
+
 func mustJSON(t *testing.T, v interface{}) []byte {
 	t.Helper()
 	b, err := json.Marshal(v)

@@ -16,6 +16,7 @@ import (
 	"github.com/stanterprise/observer/pkg/partition"
 	"github.com/stanterprise/observer/pkg/publisher"
 	"github.com/stanterprise/observer/pkg/server"
+	"github.com/stanterprise/observer/pkg/storage"
 	"github.com/stanterprise/observer/pkg/telemetry"
 	"github.com/stanterprise/observer/pkg/version"
 	"google.golang.org/grpc"
@@ -29,6 +30,18 @@ func main() {
 	flag.Parse()
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	storageDriver, err := storage.NewDriverFromEnv(logger)
+	if err != nil {
+		logger.Error("failed to initialize storage driver", "error", err)
+		os.Exit(1)
+	}
+	if storageDriver != nil {
+		defer func() {
+			if err := storageDriver.Close(); err != nil {
+				logger.Warn("failed to close storage driver", "error", err)
+			}
+		}()
+	}
 	mode := envOr("OBSERVER_MODE", "distributed")
 	grpcServer, err := newIngestionGRPCServer(logger, mode, os.Getenv("INGESTION_AUTH_KEY"))
 	if err != nil {
@@ -97,7 +110,7 @@ func main() {
 	// Ingestion service does not use database directly - it publishes to NATS
 	// For now, we run without DB to maintain stateless ingestion pattern
 	if pub != nil {
-		server.RegisterServicesWithPublisher(grpcServer, logger, nil, pub)
+		server.RegisterServicesWithPublisherAndStorage(grpcServer, logger, pub, storageDriver)
 	} else {
 		server.RegisterServices(grpcServer, logger, nil)
 	}

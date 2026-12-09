@@ -483,6 +483,13 @@ storage:
     existingSecret: observer-s3-config
 ```
 
+The secret is supplied to ingestion, processor, and API workloads. With S3
+selected, ingestion uploads attachment bodies, including legacy step
+attachments embedded in metadata, before publishing to JetStream. S3 upload
+failures are returned to the reporter rather than falling back to inline
+database storage. The same S3 bucket and credentials must be available to all
+three workloads.
+
 ## Custom CA Certificate Configuration
 
 For private S3 endpoints or private image registries, supply a custom CA certificate:

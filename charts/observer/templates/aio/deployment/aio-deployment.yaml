@@ -61,9 +61,18 @@ spec:
           value: {{ $value | quote }}
         {{- end }}
         {{- include "observer.renderFilteredEnv" (dict "env" .Values.extraEnv) | nindent 8 }}
+        {{- if and .Values.storage .Values.storage.s3 .Values.storage.s3.existingSecret }}
+        envFrom:
+        - secretRef:
+            name: {{ .Values.storage.s3.existingSecret }}
+        {{- with .Values.extraEnvFrom }}
+          {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- else }}
         {{- with .Values.extraEnvFrom }}
         envFrom:
           {{- toYaml . | nindent 8 }}
+        {{- end }}
         {{- end }}
         livenessProbe:
           grpc:

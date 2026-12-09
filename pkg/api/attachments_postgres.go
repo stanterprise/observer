@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -31,6 +32,8 @@ func NewPostgresAttachmentHandler(repo *pgRepo.PostgresRepository, storageDriver
 
 func (h *PostgresAttachmentHandler) RegisterRoutes(r chi.Router) {
 	r.Get("/api/attachments/*", h.handleAttachment)
+	r.Get("/api/runs/{runId}/tests/{testId}/attachments", h.handleTestAttachments)
+	r.Get("/api/runs/{runId}/tests/{testId}/attachments/{attachmentID}/content", h.handleTestAttachmentContent)
 }
 
 func (h *PostgresAttachmentHandler) handleAttachment(w http.ResponseWriter, r *http.Request) {
@@ -62,6 +65,66 @@ func (h *PostgresAttachmentHandler) handleAttachment(w http.ResponseWriter, r *h
 		return
 	}
 
+	h.deliverAttachment(w, r, storageKey, attachment)
+}
+
+func (h *PostgresAttachmentHandler) handleTestAttachments(w http.ResponseWriter, r *http.Request) {
+	runID := chi.URLParam(r, "runId")
+	testID := chi.URLParam(r, "testId")
+	attachments, err := h.repo.GetTestAttachments(r.Context(), runID, testID)
+	if err != nil {
+		h.logger.Error("failed to list test attachments", "run_id", runID, "test_id", testID, "error", err)
+		http.Error(w, "Failed to retrieve attachments", http.StatusInternalServerError)
+		return
+	}
+	response := make([]map[string]interface{}, 0, len(attachments))
+	for _, item := range attachments {
+		metadata := make(map[string]interface{}, len(item.Attachment)+2)
+		for key, value := range item.Attachment {
+			if key == "content" || key == "content_encoding" {
+				continue
+			}
+			metadata[key] = value
+		}
+		metadata["id"] = item.ID
+		metadata["content_url"] = fmt.Sprintf("/api/runs/%s/tests/%s/attachments/%s/content",
+			url.PathEscape(runID), url.PathEscape(testID), url.PathEscape(item.ID))
+		response = append(response, metadata)
+	}
+	w.Header().Set("Cache-Control", "private, no-cache")
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(map[string]interface{}{"attachments": response}); err != nil {
+		h.logger.Error("failed to write test attachment list", "run_id", runID, "test_id", testID, "error", err)
+	}
+}
+
+func (h *PostgresAttachmentHandler) handleTestAttachmentContent(w http.ResponseWriter, r *http.Request) {
+	runID := chi.URLParam(r, "runId")
+	testID := chi.URLParam(r, "testId")
+	attachmentID := chi.URLParam(r, "attachmentID")
+	attachments, err := h.repo.GetTestAttachments(r.Context(), runID, testID)
+	if err != nil {
+		h.logger.Error("failed to find test attachment", "run_id", runID, "test_id", testID, "attachment_id", attachmentID, "error", err)
+		http.Error(w, "Failed to retrieve attachment", http.StatusInternalServerError)
+		return
+	}
+	for _, item := range attachments {
+		if item.ID != attachmentID {
+			continue
+		}
+		if preview := r.URL.Query().Get("preview"); preview != "" {
+			storageKey, _ := item.Attachment["storage_key"].(string)
+			h.handleTextPreview(w, r, storageKey, item.Attachment, preview)
+			return
+		}
+		storageKey, _ := item.Attachment["storage_key"].(string)
+		h.deliverAttachment(w, r, storageKey, item.Attachment)
+		return
+	}
+	http.Error(w, "Attachment not found", http.StatusNotFound)
+}
+
+func (h *PostgresAttachmentHandler) deliverAttachment(w http.ResponseWriter, r *http.Request, storageKey string, attachment map[string]interface{}) {
 	storageType, _ := attachment["storage"].(string)
 	switch storageType {
 	case "inline":
@@ -161,7 +224,7 @@ func (h *PostgresAttachmentHandler) handleTextPreview(w http.ResponseWriter, r *
 
 func handleInlineAttachment(w http.ResponseWriter, logger *slog.Logger, attachment map[string]interface{}) {
 	content, ok := attachment["content"].(string)
-	if !ok || content == "" {
+	if !ok {
 		http.Error(w, "Inline content not found", http.StatusInternalServerError)
 		return
 	}

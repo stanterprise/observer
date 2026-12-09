@@ -16,6 +16,11 @@ type sqlStateErr string
 func (e sqlStateErr) Error() string    { return "sql error " + string(e) }
 func (e sqlStateErr) SQLState() string { return string(e) }
 
+type httpStatusErr int
+
+func (e httpStatusErr) Error() string       { return fmt.Sprintf("HTTP %d", e) }
+func (e httpStatusErr) HTTPStatusCode() int { return int(e) }
+
 func TestClassifyError(t *testing.T) {
 	tests := []struct {
 		name string
@@ -39,6 +44,9 @@ func TestClassifyError(t *testing.T) {
 		{"syntax is data", sqlStateErr("42601"), classData},
 		{"pool exhausted text", errors.New("pgxpool: connection pool exhausted"), classInfra},
 		{"mongo server selection", errors.New("server selection error: context deadline"), classInfra},
+		{"S3 throttled", httpStatusErr(429), classInfra},
+		{"S3 unavailable", httpStatusErr(503), classInfra},
+		{"S3 bad request", httpStatusErr(400), classData},
 		{"unmarshal is data", errors.New("unmarshal test begin event: proto: syntax error (unexpected end of input)"), classData},
 		{"unknown is data", errors.New("something unexpected"), classData},
 	}

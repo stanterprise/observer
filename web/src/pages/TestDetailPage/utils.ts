@@ -8,6 +8,29 @@ export type StepTimelineContext = {
   totalDurationLabel: string;
 };
 
+export type AttachmentMetadata = Record<string, unknown> & {
+  content_url?: string;
+  content?: string;
+  content_encoding?: string;
+  mime_type?: string;
+  name?: string;
+  size?: number;
+  storage?: string;
+  storage_key?: string;
+  storage_uri?: string;
+  uri?: string;
+};
+
+export type ActiveAttachment = {
+  attachment: AttachmentMetadata;
+  url?: string;
+  inlineUrl?: string;
+  isImage: boolean;
+  isVideo: boolean;
+  isAudio: boolean;
+  contentText: string;
+};
+
 // Utility function to format duration
 const formatDuration = (nanoseconds?: number) => {
   if (!nanoseconds) return "N/A";
@@ -36,20 +59,23 @@ const formatBytes = (bytes?: number) => {
   return `${gb.toFixed(2)} GB`;
 };
 
-const getAttachmentUrl = (attachment: Record<string, any>) => {
-  if (attachment.storage_key) {
+const getAttachmentUrl = (attachment: AttachmentMetadata) => {
+  if (typeof attachment.content_url === "string") {
+    return apiUrl(attachment.content_url);
+  }
+  if (typeof attachment.storage_key === "string" && attachment.storage_key) {
     return apiUrl(`/attachments/${encodeURIComponent(attachment.storage_key)}`);
   }
-  if (attachment.storage_uri) {
-    return attachment.storage_uri as string;
+  if (typeof attachment.storage_uri === "string" && attachment.storage_uri) {
+    return attachment.storage_uri;
   }
-  if (attachment.uri) {
-    return attachment.uri as string;
+  if (typeof attachment.uri === "string" && attachment.uri) {
+    return attachment.uri;
   }
   return undefined;
 };
 
-const getInlineMediaUrl = (attachment: Record<string, any>) => {
+const getInlineMediaUrl = (attachment: AttachmentMetadata) => {
   const mimeType = attachment.mime_type || "application/octet-stream";
   const content = attachment.content;
   if (!content || typeof content !== "string") return undefined;
@@ -74,7 +100,7 @@ const isLikelyBase64 = (value: string) => {
   return /^[A-Za-z0-9+/=\s]+$/.test(value);
 };
 
-const decodeInlineContent = (attachment: Record<string, any>) => {
+const decodeInlineContent = (attachment: AttachmentMetadata) => {
   const content = attachment.content;
   if (!content || typeof content !== "string") return "";
   if (attachment.content_encoding === "base64") {
