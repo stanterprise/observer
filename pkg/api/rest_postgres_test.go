@@ -433,6 +433,78 @@ func TestPostgresHandleRunDetail(t *testing.T) {
 	}
 }
 
+func TestPostgresHandleRunSummary_ExcludesDiagnosticsAndSupportsConditionalRequests(t *testing.T) {
+	handler, db := setupPostgresHandler(t)
+	now := time.Date(2026, 4, 18, 12, 0, 0, 0, time.UTC)
+	suiteID := "suite-summary"
+	seedRuns(t, db, m.TestRun{ID: "run-summary", Name: "Release", Status: "RUNNING", CreatedAt: now, UpdatedAt: now})
+	seedSuites(t, db, m.Suite{ID: suiteID, RunID: "run-summary", Name: "Suite", Type: "FILE", CreatedAt: now, UpdatedAt: now})
+	seedTests(t, db, m.Test{
+		ID: "test-summary", RunID: "run-summary", SuiteID: &suiteID, Title: "Test", Status: "FAILED",
+		Tags: []string{"smoke"}, CreatedAt: now, UpdatedAt: now,
+	})
+	seedAttempts(t, db, m.TestAttempt{
+		ID: "attempt-summary", RunID: "run-summary", TestID: "test-summary", AttemptIndex: 0, Status: "FAILED",
+		Steps:       stepPayload(t, []*m.StepDocument{{ID: "step-1", Title: "detail"}}),
+		Attachments: []map[string]interface{}{{"name": "trace.txt", "content": "sensitive inline content"}},
+		StdOut:      []*m.OutputDocument{{Message: "large stdout"}},
+		StackTrace:  "large stack trace",
+		CreatedAt:   now, UpdatedAt: now,
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/runs/run-summary/summary", nil)
+	rec := httptest.NewRecorder()
+	handler.handleRunSummary(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("summary status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	etag := rec.Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("summary response omitted ETag")
+	}
+	for _, diagnostic := range []string{"sensitive inline content", "large stdout", "large stack trace", `"steps"`, `"attachments"`, `"stdout"`} {
+		if strings.Contains(rec.Body.String(), diagnostic) {
+			t.Fatalf("summary response contains diagnostic %q: %s", diagnostic, rec.Body.String())
+		}
+	}
+	for _, summaryField := range []string{`"title":"Test"`, `"tags":["smoke"]`, `"attemptIndex":0`, `"status":"FAILED"`} {
+		if !strings.Contains(rec.Body.String(), summaryField) {
+			t.Fatalf("summary response omitted %s: %s", summaryField, rec.Body.String())
+		}
+	}
+
+	conditionalReq := httptest.NewRequest(http.MethodGet, "/api/runs/run-summary/summary", nil)
+	conditionalReq.Header.Set("If-None-Match", etag)
+	conditionalRec := httptest.NewRecorder()
+	handler.handleRunSummary(conditionalRec, conditionalReq)
+	if conditionalRec.Code != http.StatusNotModified || conditionalRec.Body.Len() != 0 {
+		t.Fatalf("conditional summary status/body = %d/%q, want 304/empty", conditionalRec.Code, conditionalRec.Body.String())
+	}
+
+	if err := db.Model(&m.Test{}).Where("run_id = ? AND id = ?", "run-summary", "test-summary").
+		Update("updated_at", now.Add(time.Second)).Error; err != nil {
+		t.Fatalf("update test version: %v", err)
+	}
+	updatedReq := httptest.NewRequest(http.MethodGet, "/api/runs/run-summary/summary", nil)
+	updatedReq.Header.Set("If-None-Match", etag)
+	updatedRec := httptest.NewRecorder()
+	handler.handleRunSummary(updatedRec, updatedReq)
+	if updatedRec.Code != http.StatusOK || updatedRec.Header().Get("ETag") == etag {
+		t.Fatalf("changed summary status/etag = %d/%q, want 200 with a new ETag", updatedRec.Code, updatedRec.Header().Get("ETag"))
+	}
+
+	if err := db.Create(&m.RunMarker{RunID: "run-summary", Key: "team", Value: "qa"}).Error; err != nil {
+		t.Fatalf("add run marker: %v", err)
+	}
+	markerReq := httptest.NewRequest(http.MethodGet, "/api/runs/run-summary/summary", nil)
+	markerReq.Header.Set("If-None-Match", updatedRec.Header().Get("ETag"))
+	markerRec := httptest.NewRecorder()
+	handler.handleRunSummary(markerRec, markerReq)
+	if markerRec.Code != http.StatusOK {
+		t.Fatalf("marker update did not invalidate summary ETag: status=%d", markerRec.Code)
+	}
+}
+
 func TestPostgresHandleRunDetail_RecomputesInflatedTotalTestsFromAttachedTests(t *testing.T) {
 	handler, db := setupPostgresHandler(t)
 	now := time.Date(2026, 4, 18, 12, 30, 0, 0, time.UTC)

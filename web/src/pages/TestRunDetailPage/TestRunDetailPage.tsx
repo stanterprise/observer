@@ -4,7 +4,16 @@ import { config } from "@/lib/config";
 import { Card, CardContent } from "@/components/Card";
 import { PageTitle } from "@/components/PageTitle";
 import { useRefresh } from "@/lib/refresh";
-import { fetchRunDetailData, invalidateRunDetailRequest } from "@/lib/runDetail";
+import {
+  fetchRunSummaryData,
+  invalidateRunDetailRequest,
+  releaseRunDetailCache,
+} from "@/lib/runDetail";
+import {
+  useRunAutoRefresh,
+  type RunFetchOptions,
+  type RunFetchOutcome,
+} from "@/lib/useRunAutoRefresh";
 import { MarkerChips, MarkerEditor } from "@/components/Markers";
 import {
   ArrowLeft,
@@ -26,11 +35,6 @@ import type { Test } from "@/types/testCase";
 import type { TestSuite } from "@/types/testSuite";
 import TestSuiteRecord from "./TestSuiteRecord";
 import type { TestRun } from "@/types/testRun";
-
-type FetchRunDetailOptions = {
-  silent?: boolean;
-  shouldIgnore?: () => boolean;
-};
 
 function isFlakyTest(test: Test): boolean {
   return test.status === "PASSED" && (test.attempts?.length ?? 0) > 1;
@@ -56,7 +60,10 @@ export function TestRunDetailPage() {
   const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set());
 
   const fetchRunDetail = useCallback(
-    async (id: string, options?: FetchRunDetailOptions) => {
+    async (
+      id: string,
+      options: RunFetchOptions,
+    ): Promise<RunFetchOutcome> => {
       const silent = options?.silent ?? false;
       const shouldIgnore = options?.shouldIgnore ?? (() => false);
       const revision = markerRevision.current;
@@ -65,23 +72,25 @@ export function TestRunDetailPage() {
         if (!silent) {
           setLoading(true);
         }
-        const data = await fetchRunDetailData(id);
+        const { data, unchanged } = await fetchRunSummaryData(id);
 
         if (shouldIgnore() || revision !== markerRevision.current) {
-          return;
+          return { unchanged: false, finalized: false };
         }
 
         setRunDetail(data);
         setError(null);
+        return { unchanged, finalized: Boolean(data.endTime) };
       } catch (err) {
         if (shouldIgnore() || revision !== markerRevision.current) {
-          return;
+          return { unchanged: false, finalized: false };
         }
 
         console.error("Error fetching run details:", err);
         setError(
           err instanceof Error ? err.message : "Failed to fetch run details",
         );
+        return { unchanged: false, finalized: false, failed: true };
       } finally {
         if (!silent && !shouldIgnore()) {
           setLoading(false);
@@ -90,6 +99,18 @@ export function TestRunDetailPage() {
     },
     [],
   );
+
+  useRunAutoRefresh(
+    runId,
+    autoRefreshEnabled,
+    pollIntervalMs,
+    fetchRunDetail,
+  );
+
+  useEffect(() => {
+    if (!runId) return;
+    return () => releaseRunDetailCache(runId, "summary");
+  }, [runId]);
 
   const countTests = useCallback((suites: TestSuite[]): number => {
     let total = 0;
@@ -100,39 +121,6 @@ export function TestRunDetailPage() {
 
     return total;
   }, []);
-
-  useEffect(() => {
-    if (runId) {
-      let cancelled = false;
-
-      void fetchRunDetail(runId, {
-        shouldIgnore: () => cancelled,
-      });
-
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    return undefined;
-  }, [runId, fetchRunDetail]);
-
-  useEffect(() => {
-    if (!runId || !autoRefreshEnabled) return;
-
-    let cancelled = false;
-    const intervalId = window.setInterval(() => {
-      void fetchRunDetail(runId, {
-        silent: true,
-        shouldIgnore: () => cancelled,
-      });
-    }, pollIntervalMs);
-
-    return () => {
-      cancelled = true;
-      window.clearInterval(intervalId);
-    };
-  }, [runId, autoRefreshEnabled, fetchRunDetail, pollIntervalMs]);
 
   // Compute root suite hierarchy (must be computed before early returns)
   const rootSuite = useMemo(() => {

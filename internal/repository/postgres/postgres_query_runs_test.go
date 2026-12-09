@@ -60,6 +60,70 @@ func TestGetRun_ExcludesStepsFromAttemptQuery(t *testing.T) {
 	}
 }
 
+func TestGetRunSummary_ProjectsOutAttemptDiagnostics(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+	now := time.Now()
+	if err := repo.db.Create(&m.TestRun{ID: "run-summary", CreatedAt: now, UpdatedAt: now}).Error; err != nil {
+		t.Fatalf("seed run: %v", err)
+	}
+	suiteID := "suite-summary"
+	if err := repo.db.Create(&m.Suite{ID: suiteID, RunID: "run-summary", Name: "Suite", Type: "FILE", CreatedAt: now, UpdatedAt: now}).Error; err != nil {
+		t.Fatalf("seed suite: %v", err)
+	}
+	if err := repo.db.Create(&m.Test{
+		ID: "test-summary", RunID: "run-summary", SuiteID: &suiteID, Title: "Test", Status: "FAILED",
+		Tags: []string{"smoke"}, CreatedAt: now, UpdatedAt: now,
+	}).Error; err != nil {
+		t.Fatalf("seed test: %v", err)
+	}
+	if err := repo.db.Create(&m.TestAttempt{
+		ID: "attempt-summary", RunID: "run-summary", TestID: "test-summary", AttemptIndex: 0, Status: "FAILED",
+		Steps:       stepPayload(t, []*m.StepDocument{{ID: "step-1", Title: "large detail omitted"}}),
+		Attachments: []map[string]interface{}{{"content": "large inline payload"}},
+		StdOut:      []*m.OutputDocument{{Message: "large stdout payload"}},
+		StdErr:      []*m.OutputDocument{{Message: "large stderr payload"}},
+		StackTrace:  "large stack trace",
+		CreatedAt:   now, UpdatedAt: now,
+	}).Error; err != nil {
+		t.Fatalf("seed attempt: %v", err)
+	}
+
+	var attemptQuery string
+	if err := repo.db.Callback().Query().After("gorm:query").Register("test:capture_summary_attempt_query", func(tx *gorm.DB) {
+		if tx.Statement.Table == "test_attempts" {
+			attemptQuery = tx.Statement.SQL.String()
+		}
+	}); err != nil {
+		t.Fatalf("register query callback: %v", err)
+	}
+
+	run, err := repo.GetRunSummary(ctx, "run-summary")
+	if err != nil {
+		t.Fatalf("GetRunSummary failed: %v", err)
+	}
+	if run == nil || len(run.Suites) != 1 || len(run.Suites[0].Tests) != 1 {
+		t.Fatalf("summary hierarchy missing: %+v", run)
+	}
+	test := run.Suites[0].Tests[0]
+	if test.Title != "Test" || len(test.Tags) != 1 || len(test.Attempts) != 1 || test.Attempts[0].Status != "FAILED" {
+		t.Fatalf("summary fields missing: %+v", test)
+	}
+	attempt := test.Attempts[0]
+	if attempt.Steps != nil || len(attempt.Attachments) != 0 || len(attempt.StdOut) != 0 ||
+		len(attempt.StdErr) != 0 || attempt.StackTrace != "" {
+		t.Fatalf("summary loaded attempt diagnostics: %+v", attempt)
+	}
+	if !strings.Contains(strings.ToLower(attemptQuery), "select") {
+		t.Fatalf("summary attempt query was not captured: %s", attemptQuery)
+	}
+	for _, diagnosticColumn := range []string{"steps", "attachments", "stdout", "stderr", "stack_trace", "metadata", "errors", "failures"} {
+		if strings.Contains(strings.ToLower(attemptQuery), diagnosticColumn) {
+			t.Fatalf("summary attempt query selected %q: %s", diagnosticColumn, attemptQuery)
+		}
+	}
+}
+
 func TestGetTestLoadsOnlyRequestedTestAttempts(t *testing.T) {
 	repo := newTestRepository(t)
 	ctx := context.Background()

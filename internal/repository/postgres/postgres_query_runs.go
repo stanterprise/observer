@@ -2,8 +2,11 @@ package postgres
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 
 	m "github.com/stanterprise/observer/internal/models"
 	"github.com/stanterprise/observer/internal/repository"
@@ -51,7 +54,7 @@ func (r *PostgresRepository) GetRun(ctx context.Context, runID string, includeSt
 		return nil, err
 	}
 
-	runDocs, err := r.buildRuns(ctx, []string{runID}, includeSteps)
+	runDocs, err := r.buildRuns(ctx, []string{runID}, includeSteps, false)
 	if err != nil {
 		return nil, err
 	}
@@ -60,6 +63,92 @@ func (r *PostgresRepository) GetRun(ctx context.Context, runID string, includeSt
 	}
 
 	return runDocs[0], nil
+}
+
+func (r *PostgresRepository) GetRunSummary(ctx context.Context, runID string) (*m.TestRun, error) {
+	if err := repository.ValidateRunID(runID); err != nil {
+		return nil, err
+	}
+	if err := r.ensureDB(); err != nil {
+		return nil, err
+	}
+
+	runDocs, err := r.buildRuns(ctx, []string{runID}, false, true)
+	if err != nil {
+		return nil, err
+	}
+	if len(runDocs) == 0 {
+		return nil, nil
+	}
+
+	return runDocs[0], nil
+}
+
+func (r *PostgresRepository) GetRunDetailVersion(ctx context.Context, runID string) (string, bool, error) {
+	if err := repository.ValidateRunID(runID); err != nil {
+		return "", false, err
+	}
+	if err := r.ensureDB(); err != nil {
+		return "", false, err
+	}
+
+	var version struct {
+		RunCount        int64  `gorm:"column:run_count"`
+		RunUpdatedAt    string `gorm:"column:run_updated_at"`
+		ExecutionCount  int64  `gorm:"column:execution_count"`
+		ExecutionUpdate string `gorm:"column:execution_updated_at"`
+		SuiteCount      int64  `gorm:"column:suite_count"`
+		SuiteUpdatedAt  string `gorm:"column:suite_updated_at"`
+		TestCount       int64  `gorm:"column:test_count"`
+		TestUpdatedAt   string `gorm:"column:test_updated_at"`
+		AttemptCount    int64  `gorm:"column:attempt_count"`
+		AttemptUpdated  string `gorm:"column:attempt_updated_at"`
+	}
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT
+			(SELECT COUNT(*) FROM runs WHERE id = ?) AS run_count,
+			COALESCE((SELECT CAST(updated_at AS TEXT) FROM runs WHERE id = ?), '') AS run_updated_at,
+			(SELECT COUNT(*) FROM run_executions WHERE run_id = ?) AS execution_count,
+			COALESCE((SELECT CAST(MAX(updated_at) AS TEXT) FROM run_executions WHERE run_id = ?), '') AS execution_updated_at,
+			(SELECT COUNT(*) FROM suites WHERE run_id = ?) AS suite_count,
+			COALESCE((SELECT CAST(MAX(updated_at) AS TEXT) FROM suites WHERE run_id = ?), '') AS suite_updated_at,
+			(SELECT COUNT(*) FROM tests WHERE run_id = ?) AS test_count,
+			COALESCE((SELECT CAST(MAX(updated_at) AS TEXT) FROM tests WHERE run_id = ?), '') AS test_updated_at,
+			(SELECT COUNT(*) FROM test_attempts WHERE run_id = ?) AS attempt_count,
+			COALESCE((SELECT CAST(MAX(updated_at) AS TEXT) FROM test_attempts WHERE run_id = ?), '') AS attempt_updated_at
+	`, runID, runID, runID, runID, runID, runID, runID, runID, runID, runID).Scan(&version).Error; err != nil {
+		return "", false, fmt.Errorf("load run detail version: %w", err)
+	}
+	if version.RunCount == 0 {
+		return "", false, nil
+	}
+
+	var markers []struct {
+		Key   string `gorm:"column:key"`
+		Value string `gorm:"column:value"`
+	}
+	if err := r.db.WithContext(ctx).Model(&m.RunMarker{}).
+		Select("key", "value").
+		Where("run_id = ?", runID).
+		Order("key asc, value asc").
+		Scan(&markers).Error; err != nil {
+		return "", false, fmt.Errorf("load run marker version: %w", err)
+	}
+
+	var markerVersion strings.Builder
+	for _, marker := range markers {
+		fmt.Fprintf(&markerVersion, "%d:%s:%d:%s;", len(marker.Key), marker.Key, len(marker.Value), marker.Value)
+	}
+	versionData := fmt.Sprintf(
+		"%d:%s:%d:%s:%d:%s:%d:%s:%d:%s",
+		version.RunCount, version.RunUpdatedAt,
+		version.ExecutionCount, version.ExecutionUpdate,
+		version.SuiteCount, version.SuiteUpdatedAt,
+		version.TestCount, version.TestUpdatedAt,
+		version.AttemptCount, version.AttemptUpdated,
+	)
+	sum := sha256.Sum256([]byte(versionData + ":" + markerVersion.String()))
+	return `"` + hex.EncodeToString(sum[:]) + `"`, true, nil
 }
 
 func (r *PostgresRepository) GetTest(ctx context.Context, runID, testID string) (*m.Test, error) {
@@ -110,7 +199,7 @@ func (r *PostgresRepository) GetRuns(ctx context.Context, filter ListRunsFilter,
 		runIDs = append(runIDs, run.ID)
 	}
 
-	docs, err := r.buildRuns(ctx, runIDs, includeSteps)
+	docs, err := r.buildRuns(ctx, runIDs, includeSteps, false)
 	if err != nil {
 		return nil, 0, err
 	}
