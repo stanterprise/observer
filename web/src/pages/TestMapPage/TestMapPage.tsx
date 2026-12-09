@@ -8,10 +8,19 @@ import {
   startTransition,
 } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
-import { apiUrl, config } from "@/lib/config";
+import { config } from "@/lib/config";
 import { Card, CardContent } from "@/components/Card";
 import { PageTitle } from "@/components/PageTitle";
 import { useRefresh } from "@/lib/refresh";
+import {
+  fetchRunDetailDataWithStatus,
+  releaseRunDetailCache,
+} from "@/lib/runDetail";
+import {
+  useRunAutoRefresh,
+  type RunFetchOptions,
+  type RunFetchOutcome,
+} from "@/lib/useRunAutoRefresh";
 import { ArrowLeft, Map, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { TestRun } from "@/types/testRun";
@@ -27,17 +36,6 @@ function flattenTests(run: TestRun): Test[] {
   };
   run.suites?.forEach(visitSuite);
   return flat;
-}
-
-function getRunRefreshFingerprint(run: TestRun): string {
-  return [
-    run.updatedAt,
-    run.statistics?.lastUpdated ?? "",
-    run.status ?? "",
-    run.totalTests ?? "",
-    run.tests?.length ?? 0,
-    run.suites?.length ?? 0,
-  ].join(":");
 }
 
 function calculateTileLayout(
@@ -191,39 +189,34 @@ export function TestMapPage() {
   const [isConstructingMap, setIsConstructingMap] = useState(false);
 
   const fetchRunDetail = useCallback(
-    async (id: string, options?: { silent?: boolean }) => {
+    async (
+      id: string,
+      options: RunFetchOptions,
+    ): Promise<RunFetchOutcome> => {
       const silent = options?.silent ?? false;
+      const shouldIgnore = options?.shouldIgnore ?? (() => false);
       try {
         if (!silent) {
           setLoading(true);
         }
-        const response = await fetch(apiUrl(`/runs/${id}`));
-        if (!response.ok) {
-          throw new Error(
-            `Failed to fetch run details: ${response.statusText}`,
-          );
+        const { data, unchanged } = await fetchRunDetailDataWithStatus(id);
+        if (shouldIgnore()) {
+          return { unchanged: false, finalized: false };
         }
-        const data = await response.json();
-        setRunDetail((previous) => {
-          if (
-            previous &&
-            silent &&
-            getRunRefreshFingerprint(previous) ===
-              getRunRefreshFingerprint(data)
-          ) {
-            return previous;
-          }
-
-          return data;
-        });
+        setRunDetail(data);
         setError(null);
+        return { unchanged, finalized: Boolean(data.endTime) };
       } catch (err) {
+        if (shouldIgnore()) {
+          return { unchanged: false, finalized: false };
+        }
         console.error("Error fetching run details:", err);
         setError(
           err instanceof Error ? err.message : "Failed to fetch run details",
         );
+        return { unchanged: false, finalized: false, failed: true };
       } finally {
-        if (!silent) {
+        if (!silent && !shouldIgnore()) {
           setLoading(false);
         }
       }
@@ -231,22 +224,12 @@ export function TestMapPage() {
     [],
   );
 
-  useEffect(() => {
-    if (runId) {
-      fetchRunDetail(runId);
-    }
-  }, [runId, fetchRunDetail]);
+  useRunAutoRefresh(runId, autoRefreshEnabled, pollIntervalMs, fetchRunDetail);
 
   useEffect(() => {
-    if (!runId || !autoRefreshEnabled) return;
-    const intervalId = window.setInterval(() => {
-      fetchRunDetail(runId, { silent: true });
-    }, pollIntervalMs);
-
-    return () => {
-      window.clearInterval(intervalId);
-    };
-  }, [runId, autoRefreshEnabled, fetchRunDetail, pollIntervalMs]);
+    if (!runId) return;
+    return () => releaseRunDetailCache(runId, "detail");
+  }, [runId]);
 
   // Flatten all tests from run and nested suites
   const allTests = useMemo<Test[]>(

@@ -8,13 +8,19 @@ import (
 	m "github.com/stanterprise/observer/internal/models"
 )
 
-func (r *PostgresRepository) buildRuns(ctx context.Context, runIDs []string, includeSteps bool) ([]*m.TestRun, error) {
+func (r *PostgresRepository) buildRuns(ctx context.Context, runIDs []string, includeSteps, summaryOnly bool) ([]*m.TestRun, error) {
 	if len(runIDs) == 0 {
 		return []*m.TestRun{}, nil
 	}
 
 	var runs []*m.TestRun
-	if err := r.db.WithContext(ctx).Where("id IN ?", runIDs).Find(&runs).Error; err != nil {
+	runsQuery := r.db.WithContext(ctx).Where("id IN ?", runIDs)
+	if summaryOnly {
+		runsQuery = runsQuery.Select([]string{
+			"id", "name", "status", "duration", "started_at", "finished_at", "created_at", "updated_at",
+		})
+	}
+	if err := runsQuery.Find(&runs).Error; err != nil {
 		return nil, fmt.Errorf("load runs: %w", err)
 	}
 
@@ -26,34 +32,52 @@ func (r *PostgresRepository) buildRuns(ctx context.Context, runIDs []string, inc
 	}
 
 	var suites []*m.Suite
-	if err := r.db.WithContext(ctx).
+	suitesQuery := r.db.WithContext(ctx).
 		Where("run_id IN ?", runIDs).
-		Order("created_at asc, id asc").
-		Find(&suites).Error; err != nil {
+		Order("created_at asc, id asc")
+	if summaryOnly {
+		suitesQuery = suitesQuery.Select([]string{
+			"id", "run_id", "parent_suite_id", "name", "type", "tags",
+		})
+	}
+	if err := suitesQuery.Find(&suites).Error; err != nil {
 		return nil, fmt.Errorf("load suites: %w", err)
 	}
 
 	var tests []*m.Test
-	if err := r.db.WithContext(ctx).
+	testsQuery := r.db.WithContext(ctx).
 		Where("run_id IN ?", runIDs).
-		Order("created_at asc, id asc").
-		Find(&tests).Error; err != nil {
+		Order("created_at asc, id asc")
+	if summaryOnly {
+		testsQuery = testsQuery.Select([]string{
+			"id", "run_id", "suite_id", "title", "status", "started_at", "finished_at",
+			"duration", "tags", "created_at",
+		})
+	}
+	if err := testsQuery.Find(&tests).Error; err != nil {
 		return nil, fmt.Errorf("load tests: %w", err)
 	}
 
 	var executions []*m.RunExecution
-	if err := r.db.WithContext(ctx).
-		Where("run_id IN ?", runIDs).
-		Order("created_at asc, id asc").
-		Find(&executions).Error; err != nil {
-		return nil, fmt.Errorf("load run executions: %w", err)
+	if !summaryOnly {
+		if err := r.db.WithContext(ctx).
+			Where("run_id IN ?", runIDs).
+			Order("created_at asc, id asc").
+			Find(&executions).Error; err != nil {
+			return nil, fmt.Errorf("load run executions: %w", err)
+		}
 	}
 
 	var attempts []m.TestAttempt
 	attemptsQuery := r.db.WithContext(ctx).
 		Where("run_id IN ?", runIDs).
 		Order("test_id asc, attempt_index asc")
-	if !includeSteps {
+	if summaryOnly {
+		attemptsQuery = attemptsQuery.Select([]string{
+			"id", "run_id", "execution_id", "test_id", "attempt_index", "status",
+			"started_at", "finished_at", "duration", "created_at", "updated_at",
+		})
+	} else if !includeSteps {
 		attemptsQuery = attemptsQuery.Omit("Steps")
 	}
 	if err := attemptsQuery.Find(&attempts).Error; err != nil {

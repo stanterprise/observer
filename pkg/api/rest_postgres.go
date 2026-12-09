@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/stanterprise/observer/internal/markers"
@@ -37,6 +38,7 @@ func (h *PostgresHandler) RegisterRoutes(r chi.Router) {
 	r.Get("/api/tests/{testId}/trends", h.handleTestTrends)
 	r.Get("/api/runs", h.handleRuns)
 	r.Get("/api/runs/stats", h.handleRunsStats)
+	r.Get("/api/runs/{runId}/summary", h.handleRunSummary)
 	r.Get("/api/runs/{runId}", h.handleRunDetail)
 	r.Get("/api/runs/{runId}/tests/{testId}", h.handleTestDetailByRunAndTest)
 	r.Delete("/api/runs/delete", h.handleDeleteRuns)
@@ -201,6 +203,20 @@ func (h *PostgresHandler) handleRunDetail(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	notModified, exists, err := h.runDetailNotModified(w, r, runID)
+	if err != nil {
+		h.logger.Error("failed to check run version", "run_id", runID, "error", err)
+		h.internalError(w)
+		return
+	}
+	if !exists {
+		h.notFound(w, "Run not found")
+		return
+	}
+	if notModified {
+		return
+	}
+
 	doc, err := h.repo.GetRun(r.Context(), runID, false)
 	if err != nil {
 		h.logger.Error("failed to fetch run from postgres", "run_id", runID, "error", err)
@@ -213,6 +229,74 @@ func (h *PostgresHandler) handleRunDetail(w http.ResponseWriter, r *http.Request
 	}
 
 	h.writeJSON(w, doc)
+}
+
+func (h *PostgresHandler) handleRunSummary(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		h.methodNotAllowed(w)
+		return
+	}
+
+	runID := routeParamOrPath(r, "runId", "/api/runs/", "/summary")
+	if runID == "" {
+		h.badRequest(w, "Run ID required")
+		return
+	}
+
+	notModified, exists, err := h.runDetailNotModified(w, r, runID)
+	if err != nil {
+		h.logger.Error("failed to check run summary version", "run_id", runID, "error", err)
+		h.internalError(w)
+		return
+	}
+	if !exists {
+		h.notFound(w, "Run not found")
+		return
+	}
+	if notModified {
+		return
+	}
+
+	doc, err := h.repo.GetRunSummary(r.Context(), runID)
+	if err != nil {
+		h.logger.Error("failed to fetch run summary from postgres", "run_id", runID, "error", err)
+		h.internalError(w)
+		return
+	}
+	if doc == nil {
+		h.notFound(w, "Run not found")
+		return
+	}
+
+	h.writeJSON(w, doc)
+}
+
+func (h *PostgresHandler) runDetailNotModified(w http.ResponseWriter, r *http.Request, runID string) (bool, bool, error) {
+	etag, exists, err := h.repo.GetRunDetailVersion(r.Context(), runID)
+	if err != nil {
+		return false, false, err
+	}
+	if !exists {
+		return false, false, nil
+	}
+
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "private, no-cache")
+	if ifNoneMatch(r.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return true, true, nil
+	}
+	return false, true, nil
+}
+
+func ifNoneMatch(header, etag string) bool {
+	for _, candidate := range strings.Split(header, ",") {
+		candidate = strings.TrimSpace(candidate)
+		if candidate == "*" || strings.TrimPrefix(candidate, "W/") == etag {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *PostgresHandler) handleTestDetailByRunAndTest(w http.ResponseWriter, r *http.Request) {

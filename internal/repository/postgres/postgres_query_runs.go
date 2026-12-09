@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 
@@ -51,7 +53,7 @@ func (r *PostgresRepository) GetRun(ctx context.Context, runID string, includeSt
 		return nil, err
 	}
 
-	runDocs, err := r.buildRuns(ctx, []string{runID}, includeSteps)
+	runDocs, err := r.buildRuns(ctx, []string{runID}, includeSteps, false)
 	if err != nil {
 		return nil, err
 	}
@@ -60,6 +62,92 @@ func (r *PostgresRepository) GetRun(ctx context.Context, runID string, includeSt
 	}
 
 	return runDocs[0], nil
+}
+
+func (r *PostgresRepository) GetRunSummary(ctx context.Context, runID string) (*m.TestRun, error) {
+	if err := repository.ValidateRunID(runID); err != nil {
+		return nil, err
+	}
+	if err := r.ensureDB(); err != nil {
+		return nil, err
+	}
+
+	runDocs, err := r.buildRuns(ctx, []string{runID}, false, true)
+	if err != nil {
+		return nil, err
+	}
+	if len(runDocs) == 0 {
+		return nil, nil
+	}
+
+	return runDocs[0], nil
+}
+
+func (r *PostgresRepository) GetRunDetailVersion(ctx context.Context, runID string) (string, bool, error) {
+	if err := repository.ValidateRunID(runID); err != nil {
+		return "", false, err
+	}
+	if err := r.ensureDB(); err != nil {
+		return "", false, err
+	}
+
+	rowVersion := "CAST(updated_at AS TEXT)"
+	if r.db.Dialector.Name() == "postgres" {
+		rowVersion = "xmin::text"
+	}
+	query := fmt.Sprintf(`
+		SELECT entity, row_id, row_version, marker_key, marker_value
+		FROM (
+			SELECT 'runs' AS entity, CAST(id AS TEXT) AS row_id, %s AS row_version, '' AS marker_key, '' AS marker_value
+			FROM runs WHERE id = ?
+			UNION ALL
+			SELECT 'run_executions', CAST(id AS TEXT), %s, '', ''
+			FROM run_executions WHERE run_id = ?
+			UNION ALL
+			SELECT 'suites', CAST(id AS TEXT), %s, '', ''
+			FROM suites WHERE run_id = ?
+			UNION ALL
+			SELECT 'tests', CAST(id AS TEXT), %s, '', ''
+			FROM tests WHERE run_id = ?
+			UNION ALL
+			SELECT 'test_attempts', CAST(id AS TEXT), %s, '', ''
+			FROM test_attempts WHERE run_id = ?
+			UNION ALL
+			SELECT 'run_markers', CAST(id AS TEXT), '', key, value
+			FROM run_markers WHERE run_id = ?
+		) AS versions
+		ORDER BY entity, row_id, marker_key, marker_value
+	`, rowVersion, rowVersion, rowVersion, rowVersion, rowVersion)
+	rows, err := r.db.WithContext(ctx).Raw(query, runID, runID, runID, runID, runID, runID).Rows()
+	if err != nil {
+		return "", false, fmt.Errorf("load run detail version: %w", err)
+	}
+	defer rows.Close()
+
+	versionHash := sha256.New()
+	hasRun := false
+	for rows.Next() {
+		var entity, rowID, rowVersionValue, markerKey, markerValue string
+		if err := rows.Scan(&entity, &rowID, &rowVersionValue, &markerKey, &markerValue); err != nil {
+			return "", false, fmt.Errorf("scan run detail version: %w", err)
+		}
+		if entity == "runs" {
+			hasRun = true
+		}
+		for _, part := range []string{entity, rowID, rowVersionValue, markerKey, markerValue} {
+			if _, err := fmt.Fprintf(versionHash, "%d:%s", len(part), part); err != nil {
+				return "", false, fmt.Errorf("hash run detail version: %w", err)
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return "", false, fmt.Errorf("iterate run detail versions: %w", err)
+	}
+	if !hasRun {
+		return "", false, nil
+	}
+
+	return `"` + hex.EncodeToString(versionHash.Sum(nil)) + `"`, true, nil
 }
 
 func (r *PostgresRepository) GetTest(ctx context.Context, runID, testID string) (*m.Test, error) {
@@ -110,7 +198,7 @@ func (r *PostgresRepository) GetRuns(ctx context.Context, filter ListRunsFilter,
 		runIDs = append(runIDs, run.ID)
 	}
 
-	docs, err := r.buildRuns(ctx, runIDs, includeSteps)
+	docs, err := r.buildRuns(ctx, runIDs, includeSteps, false)
 	if err != nil {
 		return nil, 0, err
 	}

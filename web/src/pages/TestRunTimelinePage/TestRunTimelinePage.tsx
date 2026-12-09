@@ -12,7 +12,15 @@ import { Card, CardContent } from "@/components/Card";
 import { PageTitle } from "@/components/PageTitle";
 import { config } from "@/lib/config";
 import { useRefresh } from "@/lib/refresh";
-import { fetchRunDetailData } from "@/lib/runDetail";
+import {
+  fetchRunDetailDataWithStatus,
+  releaseRunDetailCache,
+} from "@/lib/runDetail";
+import {
+  useRunAutoRefresh,
+  type RunFetchOptions,
+  type RunFetchOutcome,
+} from "@/lib/useRunAutoRefresh";
 import type { TestRun } from "@/types/testRun";
 import { humanizeMilliseconds } from "@/utils/duration";
 import { STATUS_ORDER } from "./constants";
@@ -23,11 +31,6 @@ import { metricValue, normalizeStatus } from "./timelineFormatting";
 import { TimelineRunWindowCard } from "./TimelineRunWindowCard";
 import { TimelineStatusBreakdown } from "./TimelineStatusBreakdown";
 
-type FetchRunDetailOptions = {
-  silent?: boolean;
-  shouldIgnore?: () => boolean;
-};
-
 export function TestRunTimelinePage() {
   const pollIntervalMs = config.pollingIntervalMs;
   const { autoRefreshEnabled } = useRefresh();
@@ -37,7 +40,10 @@ export function TestRunTimelinePage() {
   const [error, setError] = useState<string | null>(null);
 
   const fetchRunDetail = useCallback(
-    async (id: string, options?: FetchRunDetailOptions) => {
+    async (
+      id: string,
+      options: RunFetchOptions,
+    ): Promise<RunFetchOutcome> => {
       const silent = options?.silent ?? false;
       const shouldIgnore = options?.shouldIgnore ?? (() => false);
 
@@ -46,29 +52,27 @@ export function TestRunTimelinePage() {
           setLoading(true);
         }
 
-        const data = await fetchRunDetailData(id);
+        const { data, unchanged } = await fetchRunDetailDataWithStatus(id);
 
         if (shouldIgnore()) {
-          return;
+          return { unchanged: false, finalized: false };
         }
 
-        startTransition(() => {
-          setRunDetail(data);
-          setError(null);
-          if (!silent) {
-            setLoading(false);
-          }
-        });
+        startTransition(() => setRunDetail(data));
+        setError(null);
+        return { unchanged, finalized: Boolean(data.endTime) };
       } catch (err) {
         if (shouldIgnore()) {
-          return;
+          return { unchanged: false, finalized: false };
         }
 
         console.error("Error fetching run timeline:", err);
         setError(
           err instanceof Error ? err.message : "Failed to fetch run timeline",
         );
-        if (!silent) {
+        return { unchanged: false, finalized: false, failed: true };
+      } finally {
+        if (!silent && !shouldIgnore()) {
           setLoading(false);
         }
       }
@@ -76,40 +80,12 @@ export function TestRunTimelinePage() {
     [],
   );
 
-  useEffect(() => {
-    if (!runId) {
-      return undefined;
-    }
-
-    let cancelled = false;
-
-    void fetchRunDetail(runId, {
-      shouldIgnore: () => cancelled,
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [fetchRunDetail, runId]);
+  useRunAutoRefresh(runId, autoRefreshEnabled, pollIntervalMs, fetchRunDetail);
 
   useEffect(() => {
-    if (!runId || !autoRefreshEnabled) {
-      return;
-    }
-
-    let cancelled = false;
-    const intervalId = window.setInterval(() => {
-      void fetchRunDetail(runId, {
-        silent: true,
-        shouldIgnore: () => cancelled,
-      });
-    }, pollIntervalMs);
-
-    return () => {
-      cancelled = true;
-      window.clearInterval(intervalId);
-    };
-  }, [autoRefreshEnabled, fetchRunDetail, pollIntervalMs, runId]);
+    if (!runId) return;
+    return () => releaseRunDetailCache(runId, "detail");
+  }, [runId]);
 
   const timeline = useMemo(() => buildTimelineModel(runDetail), [runDetail]);
   const orderedStatuses = useMemo(
