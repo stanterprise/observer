@@ -2,8 +2,8 @@ apiVersion: v1
 entries:
   observer:
   - apiVersion: v2
-    appVersion: sha-320deb5
-    created: "2026-12-10T08:36:26.061844836Z"
+    appVersion: v0.18.0
+    created: "2026-12-10T08:36:41.813691343Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -18,7 +18,7 @@ entries:
       repository: https://nats-io.github.io/k8s/helm/charts/
       version: ~1.2.0
     description: A Helm chart for Observer - Test Observability System
-    digest: cfb44d1fb22484520330da8bcf05217f7384fbd2cd9307be1a12f3708a1cf263
+    digest: 628eaf5e2a7bbbe2ad31676d5bdd92ba35d4a647a4221aecb87caf09d0d09f1d
     home: https://github.com/stanterprise/observer
     icon: https://raw.githubusercontent.com/stanterprise/observer/master/web/public/favicon.ico
     keywords:
@@ -34,6 +34,6 @@ entries:
     - https://github.com/stanterprise/observer
     type: application
     urls:
-    - https://stanterprise.github.io/observer/observer-0.18.0-320deb5.tgz
-    version: 0.18.0-320deb5
-generated: "2026-12-10T08:36:26.044393708Z"
+    - https://stanterprise.github.io/observer/observer-0.18.0.tgz
+    version: 0.18.0
+generated: "2026-12-10T08:36:41.797831933Z"
