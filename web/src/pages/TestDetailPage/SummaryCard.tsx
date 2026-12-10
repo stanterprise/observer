@@ -34,6 +34,20 @@ export default function SummaryCard({
         0,
       )
     : legacySteps.length;
+  const latestExecutionAttempts = test.latestExecutionId
+    ? attempts.filter(
+        (attempt) => attempt.executionId === test.latestExecutionId,
+      )
+    : attempts;
+  const latestAttempt =
+    latestExecutionAttempts.find(
+      (attempt) => attempt.attemptIndex === test.retryIndex,
+    ) ?? latestExecutionAttempts.at(-1);
+  const isExpectedFailure =
+    testStatus === "PASSED" &&
+    latestAttempt?.status === "FAILED" &&
+    latestAttempt.expectedStatus === "failed" &&
+    latestAttempt.outcome === "expected";
 
   return (
     <Card>
@@ -47,10 +61,14 @@ export default function SummaryCard({
               {test.id}
             </p>
           </div>
-          <Badge
-            status={testStatus}
-            className="text-lg px-4 py-2 shrink-0 ml-4"
-          />
+          <div className="flex items-center gap-2 shrink-0 ml-4">
+            <Badge status={testStatus} className="text-lg px-4 py-2" />
+            {isExpectedFailure && (
+              <span className="rounded-full border border-(--status-success-border) bg-(--status-success-soft) px-3 py-1 text-xs font-medium text-(--status-success)">
+                Expected failure
+              </span>
+            )}
+          </div>
         </div>
       </CardHeader>
       <CardContent>

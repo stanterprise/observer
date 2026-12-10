@@ -11,6 +11,8 @@ export interface Attempt {
   steps?: Step[];
   stepsCount?: number;
   status?: TestStatus;
+  expectedStatus?: string;
+  outcome?: string;
   startTime?: string;
   endTime?: string;
   duration?: number; // Duration in nanoseconds
@@ -42,6 +44,7 @@ export interface Test {
   // Retry tracking
   retryCount?: number;
   retryIndex?: number;
+  latestExecutionId?: string;
   timeout?: number;
 
   // Attempts array: sized to retry_count+1, indexed by retry_index

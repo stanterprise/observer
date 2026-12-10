@@ -1,4 +1,4 @@
-import { apiUrl } from "@/lib/config";
+import { apiUrl, config } from "@/lib/config";
 import type { TestStatus } from "@/types/common";
 import type { Step, Test } from "@/types/testCase";
 
@@ -61,7 +61,10 @@ const formatBytes = (bytes?: number) => {
 
 const getAttachmentUrl = (attachment: AttachmentMetadata) => {
   if (typeof attachment.content_url === "string") {
-    return apiUrl(attachment.content_url);
+    return new URL(
+      attachment.content_url,
+      new URL(config.apiUrl, window.location.origin),
+    ).toString();
   }
   if (typeof attachment.storage_key === "string" && attachment.storage_key) {
     return apiUrl(`/attachments/${encodeURIComponent(attachment.storage_key)}`);

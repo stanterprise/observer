@@ -72,13 +72,14 @@ func TestGetRunSummary_ProjectsOutAttemptDiagnostics(t *testing.T) {
 		t.Fatalf("seed suite: %v", err)
 	}
 	if err := repo.db.Create(&m.Test{
-		ID: "test-summary", RunID: "run-summary", SuiteID: &suiteID, Title: "Test", Status: "FAILED",
+		ID: "test-summary", RunID: "run-summary", SuiteID: &suiteID, Title: "Test", Status: "PASSED",
 		Tags: []string{"smoke"}, CreatedAt: now, UpdatedAt: now,
 	}).Error; err != nil {
 		t.Fatalf("seed test: %v", err)
 	}
 	if err := repo.db.Create(&m.TestAttempt{
 		ID: "attempt-summary", RunID: "run-summary", TestID: "test-summary", AttemptIndex: 0, Status: "FAILED",
+		ExpectedStatus: "failed", Outcome: "expected",
 		Steps:       stepPayload(t, []*m.StepDocument{{ID: "step-1", Title: "large detail omitted"}}),
 		Attachments: []map[string]interface{}{{"content": "large inline payload"}},
 		StdOut:      []*m.OutputDocument{{Message: "large stdout payload"}},
@@ -109,10 +110,14 @@ func TestGetRunSummary_ProjectsOutAttemptDiagnostics(t *testing.T) {
 		t.Fatalf("summary run updatedAt = %s, want %s", run.UpdatedAt, now)
 	}
 	test := run.Suites[0].Tests[0]
-	if test.Title != "Test" || len(test.Tags) != 1 || len(test.Attempts) != 1 || test.Attempts[0].Status != "FAILED" {
+	if test.Title != "Test" || test.Status != "PASSED" || len(test.Tags) != 1 ||
+		len(test.Attempts) != 1 || test.Attempts[0].Status != "FAILED" {
 		t.Fatalf("summary fields missing: %+v", test)
 	}
 	attempt := test.Attempts[0]
+	if attempt.ExpectedStatus != "failed" || attempt.Outcome != "expected" {
+		t.Fatalf("summary outcome fields = %q/%q, want failed/expected", attempt.ExpectedStatus, attempt.Outcome)
+	}
 	if attempt.Steps != nil || len(attempt.Attachments) != 0 || len(attempt.StdOut) != 0 ||
 		len(attempt.StdErr) != 0 || attempt.StackTrace != "" {
 		t.Fatalf("summary loaded attempt diagnostics: %+v", attempt)
@@ -126,6 +131,11 @@ func TestGetRunSummary_ProjectsOutAttemptDiagnostics(t *testing.T) {
 	for _, diagnosticColumn := range []string{"steps", "attachments", "stdout", "stderr", "stack_trace", "metadata", "errors", "failures"} {
 		if strings.Contains(strings.ToLower(attemptQuery), diagnosticColumn) {
 			t.Fatalf("summary attempt query selected %q: %s", diagnosticColumn, attemptQuery)
+		}
+	}
+	for _, outcomeColumn := range []string{"expected_status", "outcome"} {
+		if !strings.Contains(strings.ToLower(attemptQuery), outcomeColumn) {
+			t.Fatalf("summary attempt query omitted %q: %s", outcomeColumn, attemptQuery)
 		}
 	}
 }
@@ -154,12 +164,13 @@ func TestGetRunSummary_SelectsLatestExecutionUsingAttemptTimestamps(t *testing.T
 	if err := repo.db.Create(&[]m.TestAttempt{
 		{
 			ID: "attempt-old-execution", RunID: "run-summary-latest", ExecutionID: "execution-old",
-			TestID: "test-summary-latest", AttemptIndex: 0, Status: "FAILED",
+			TestID: "test-summary-latest", AttemptIndex: 0, Status: "PASSED",
 			StartTime: &olderStart, CreatedAt: startedAt, UpdatedAt: olderUpdatedAt,
 		},
 		{
 			ID: "attempt-new-execution", RunID: "run-summary-latest", ExecutionID: "execution-new",
-			TestID: "test-summary-latest", AttemptIndex: 0, Status: "PASSED",
+			TestID: "test-summary-latest", AttemptIndex: 0, Status: "FAILED",
+			ExpectedStatus: "failed", Outcome: "expected",
 			StartTime: &newerStart, CreatedAt: newerStart, UpdatedAt: newerUpdatedAt,
 		},
 	}).Error; err != nil {
@@ -174,7 +185,7 @@ func TestGetRunSummary_SelectsLatestExecutionUsingAttemptTimestamps(t *testing.T
 		t.Fatalf("summary hierarchy missing: %+v", run)
 	}
 	test := run.Suites[0].Tests[0]
-	if test.Status != "PASSED" || len(test.Attempts) != 2 {
+	if test.Status != "PASSED" || test.LatestExecutionID != "execution-new" || len(test.Attempts) != 2 {
 		t.Fatalf("summary selected wrong execution: status=%q attempts=%+v", test.Status, test.Attempts)
 	}
 }
@@ -264,15 +275,26 @@ func TestGetTestLoadsOnlyRequestedTestAttempts(t *testing.T) {
 	if err := repo.db.Create(&m.Suite{ID: suiteID, RunID: "run-1", CreatedAt: now, UpdatedAt: now}).Error; err != nil {
 		t.Fatalf("seed suite: %v", err)
 	}
+	retryIndex := int32(0)
 	if err := repo.db.Create(&[]m.Test{
-		{ID: "test-requested", RunID: "run-1", SuiteID: &suiteID, Status: "PASSED", CreatedAt: now, UpdatedAt: now},
+		{ID: "test-requested", RunID: "run-1", SuiteID: &suiteID, Status: "PASSED", RetryIndex: &retryIndex, CreatedAt: now, UpdatedAt: now},
 		{ID: "test-other", RunID: "run-1", SuiteID: &suiteID, Status: "PASSED", CreatedAt: now, UpdatedAt: now},
 	}).Error; err != nil {
 		t.Fatalf("seed tests: %v", err)
 	}
 	requestedSteps := stepPayload(t, []*m.StepDocument{{ID: "step-requested", Title: "requested"}})
 	if err := repo.db.Create(&[]m.TestAttempt{
-		m.TestAttempt{ID: "attempt-requested", RunID: "run-1", TestID: "test-requested", AttemptIndex: 0, Status: "PASSED", Steps: requestedSteps},
+		{
+			ID: "attempt-old-execution", RunID: "run-1", ExecutionID: "execution-a-old",
+			TestID: "test-requested", AttemptIndex: 0, Status: "PASSED",
+			CreatedAt: now.Add(-time.Minute), UpdatedAt: now.Add(-time.Minute),
+		},
+		{
+			ID: "attempt-requested", RunID: "run-1", ExecutionID: "execution-z-current",
+			TestID: "test-requested", AttemptIndex: 0, Status: "FAILED",
+			ExpectedStatus: "failed", Outcome: "expected", Steps: requestedSteps,
+			CreatedAt: now, UpdatedAt: now,
+		},
 		m.TestAttempt{
 			ID: "attempt-other", RunID: "run-1", TestID: "test-other", AttemptIndex: 0, Status: "PASSED",
 			Steps: stepPayload(t, []*m.StepDocument{{ID: "step-other", Title: "must not be loaded"}}),
@@ -294,14 +316,15 @@ func TestGetTestLoadsOnlyRequestedTestAttempts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTest failed: %v", err)
 	}
-	if test == nil || test.ID != "test-requested" || len(test.Attempts) != 1 {
+	if test == nil || test.ID != "test-requested" || test.Status != "PASSED" ||
+		test.LatestExecutionID != "execution-z-current" || len(test.Attempts) != 2 {
 		t.Fatalf("unexpected test details: %+v", test)
 	}
-	if test.Attempts[0].Steps == nil {
+	if test.Attempts[1].Steps == nil {
 		t.Fatal("requested test steps are missing")
 	}
 	var steps []m.StepDocument
-	if err := json.Unmarshal(*test.Attempts[0].Steps, &steps); err != nil {
+	if err := json.Unmarshal(*test.Attempts[1].Steps, &steps); err != nil {
 		t.Fatalf("decode requested test steps: %v", err)
 	}
 	if len(steps) != 1 || steps[0].ID != "step-requested" || steps[0].Title != "requested" {

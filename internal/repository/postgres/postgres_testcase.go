@@ -172,22 +172,28 @@ func ensureRelationalSuiteExists(tx *gorm.DB, runID, suiteID string, now time.Ti
 	return nil
 }
 
-// aggregateTestAttemptStatuses derives the status of a test from the attempts of one execution
-// (see latestExecutionAttemptSet): the latest attempt decides, a pass after a failed, broken, timed
-// out or interrupted attempt is FLAKY. It is the read-path rule (hydrateTestFromAttempts) and the
-// Go oracle of the single-statement sqlAttemptAggregate used by the write path; a test keeps the two
-// in lock step. It sorts the slice it is given.
+// aggregateTestAttemptStatuses derives a test's status from one execution's attempts. A framework
+// outcome on the latest attempt takes precedence; older events retain the legacy status-based rule.
+// It is the read-path rule and Go oracle for sqlAttemptAggregate, and sorts the slice it is given.
 func aggregateTestAttemptStatuses(attempts []m.TestAttempt) string {
 	if len(attempts) == 0 {
 		return "NOT_RUN"
-	} else if len(attempts) == 1 {
-		return attempts[0].Status
 	}
 
-	// Sorted in descending order of creation time, so that the latest attempt is first.
+	// Newest creation time and highest attempt index sort first.
 	sort.Slice(attempts, func(i, j int) bool {
+		if attempts[i].CreatedAt.Equal(attempts[j].CreatedAt) {
+			return attempts[i].AttemptIndex > attempts[j].AttemptIndex
+		}
 		return attempts[i].CreatedAt.After(attempts[j].CreatedAt)
 	})
+
+	if status, ok := playwrightOutcomeStatus(attempts[0].Outcome, attempts[0].Status); ok {
+		return status
+	}
+	if len(attempts) == 1 {
+		return attempts[0].Status
+	}
 
 	latest := attempts[0].Status
 
@@ -225,6 +231,24 @@ func aggregateTestAttemptStatuses(attempts []m.TestAttempt) string {
 	}
 
 	return latest
+}
+
+func playwrightOutcomeStatus(outcome, attemptStatus string) (string, bool) {
+	switch outcome {
+	case "expected":
+		return "PASSED", true
+	case "unexpected":
+		if attemptStatus == "TIMEDOUT" {
+			return "TIMEDOUT", true
+		}
+		return "FAILED", true
+	case "flaky":
+		return "FLAKY", true
+	case "skipped":
+		return "SKIPPED", true
+	default:
+		return "", false
+	}
 }
 
 func latestExecutionAttemptSet(attempts []m.TestAttempt) ([]m.TestAttempt, string) {

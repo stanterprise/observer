@@ -78,6 +78,7 @@ func (r *PostgresRepository) buildRuns(ctx context.Context, runIDs []string, inc
 	if summaryOnly {
 		attemptsQuery = attemptsQuery.Select([]string{
 			"id", "run_id", "execution_id", "test_id", "attempt_index", "status",
+			"expected_status", "outcome",
 			"started_at", "finished_at", "duration", "created_at", "updated_at",
 		})
 	} else if !includeSteps {
@@ -157,11 +158,12 @@ func hydrateTestFromAttempts(test *m.Test) {
 		return
 	}
 
-	latestAttempts, _ := latestExecutionAttemptSet(test.Attempts)
+	latestAttempts, latestExecutionID := latestExecutionAttemptSet(test.Attempts)
 	if len(latestAttempts) == 0 {
 		return
 	}
 
+	test.LatestExecutionID = latestExecutionID
 	test.Status = aggregateTestAttemptStatuses(latestAttempts)
 
 	var startedAt *time.Time

@@ -639,6 +639,35 @@ func TestAggregateTestAttemptStatuses(t *testing.T) {
 	}
 }
 
+func TestAggregateTestAttemptStatuses_UsesPlaywrightOutcome(t *testing.T) {
+	tests := []struct {
+		name     string
+		status   string
+		outcome  string
+		expected string
+	}{
+		{name: "expected failure", status: "FAILED", outcome: "expected", expected: "PASSED"},
+		{name: "unexpected pass", status: "PASSED", outcome: "unexpected", expected: "FAILED"},
+		{name: "unexpected timeout", status: "TIMEDOUT", outcome: "unexpected", expected: "TIMEDOUT"},
+		{name: "flaky", status: "FAILED", outcome: "flaky", expected: "FLAKY"},
+		{name: "skipped", status: "SKIPPED", outcome: "skipped", expected: "SKIPPED"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			attempt := m.TestAttempt{
+				AttemptIndex: 0,
+				CreatedAt:    time.Now(),
+				Status:       tt.status,
+				Outcome:      tt.outcome,
+			}
+			if got := aggregateTestAttemptStatuses([]m.TestAttempt{attempt}); got != tt.expected {
+				t.Fatalf("aggregateTestAttemptStatuses() = %q, want %q", got, tt.expected)
+			}
+		})
+	}
+}
+
 func TestLatestExecutionAttemptSet_SelectsMostRecentExecution(t *testing.T) {
 	earlier := time.Date(2026, 4, 29, 4, 0, 0, 0, time.UTC)
 	later := earlier.Add(10 * time.Second)

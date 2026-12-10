@@ -269,6 +269,7 @@ SELECT a.v AS stored, b.v AS incoming, ` + sqlStatusRank("a.v") + ` AS stored_ra
 // aggregateAttempt is one attempt of an aggregation case, in the JSON shape the SQL side reads.
 type aggregateAttempt struct {
 	Status       string `json:"status"`
+	Outcome      string `json:"outcome"`
 	CreatedAt    string `json:"created_at"`
 	AttemptIndex int    `json:"attempt_index"`
 }
@@ -300,7 +301,12 @@ func goAggregate(t *testing.T, c aggregateCase, createdAt func(aggregateAttempt)
 	t.Helper()
 	attempts := make([]m.TestAttempt, len(c.Attempts))
 	for i, a := range c.Attempts {
-		attempts[i] = m.TestAttempt{Status: a.Status, AttemptIndex: int32(a.AttemptIndex), CreatedAt: createdAt(a)}
+		attempts[i] = m.TestAttempt{
+			Status:       a.Status,
+			Outcome:      a.Outcome,
+			AttemptIndex: int32(a.AttemptIndex),
+			CreatedAt:    createdAt(a),
+		}
 	}
 	return aggregateTestAttemptStatuses(attempts)
 }
@@ -322,8 +328,8 @@ func aggregateRows(t *testing.T, fx *pgFixture, cases []aggregateCase) map[int]s
 	if err != nil {
 		t.Fatal(err)
 	}
-	attemptsOfCase := `(SELECT y.status, y.created_at, y.attempt_index
-        FROM jsonb_to_recordset(c.attempts) AS y(status text, created_at timestamptz, attempt_index int))`
+	attemptsOfCase := `(SELECT y.status, y.outcome, y.created_at, y.attempt_index
+        FROM jsonb_to_recordset(c.attempts) AS y(status text, outcome text, created_at timestamptz, attempt_index int))`
 	query := `WITH cases AS (
   SELECT x.case_id, x.attempts FROM jsonb_to_recordset(?::jsonb) AS x(case_id int, attempts jsonb)
 )
@@ -375,6 +381,26 @@ func TestSQLAttemptAggregateMatchesGoOracle(t *testing.T) {
 		add(statuses, identity)
 		add(statuses, reversed)
 	}
+	expectedOutcomeStatuses := make(map[int]string)
+	for _, scenario := range []struct {
+		statuses []string
+		outcomes []string
+		want     string
+	}{
+		{[]string{"FAILED"}, []string{"expected"}, "PASSED"},
+		{[]string{"PASSED"}, []string{"unexpected"}, "FAILED"},
+		{[]string{"TIMEDOUT"}, []string{"unexpected"}, "TIMEDOUT"},
+		{[]string{"PASSED", "FAILED"}, []string{"unexpected", "flaky"}, "FLAKY"},
+		{[]string{"FAILED", "SKIPPED"}, []string{"unexpected", "flaky"}, "FLAKY"},
+		{[]string{"SKIPPED"}, []string{"skipped"}, "SKIPPED"},
+	} {
+		c := newAggregateCase(len(cases), scenario.statuses, make([]int, len(scenario.statuses)))
+		for i, outcome := range scenario.outcomes {
+			c.Attempts[i].Outcome = outcome
+		}
+		expectedOutcomeStatuses[c.CaseID] = scenario.want
+		cases = append(cases, c)
+	}
 	rng := rand.New(rand.NewSource(20240607))
 	for i := 0; i < 3000; i++ {
 		length := 5 + rng.Intn(2)
@@ -398,11 +424,16 @@ func TestSQLAttemptAggregateMatchesGoOracle(t *testing.T) {
 		}
 	}
 	t.Logf("compared %d attempt combinations, %d mismatches", len(cases), mismatches)
+
+	for caseID, expected := range expectedOutcomeStatuses {
+		if got[caseID] != expected {
+			t.Errorf("case %d: SQL = %q, want %q", caseID, got[caseID], expected)
+		}
+	}
 }
 
-// TestSQLAttemptAggregateBreaksCreationTiesByAttemptIndex documents the one deliberate difference
-// to the Go function, whose order for equal created_at values is unspecified: the SQL aggregate
-// treats the higher attempt_index as the later attempt.
+// TestSQLAttemptAggregateBreaksCreationTiesByAttemptIndex verifies that both aggregators treat
+// the higher attempt_index as the later attempt when created_at values tie.
 func TestSQLAttemptAggregateBreaksCreationTiesByAttemptIndex(t *testing.T) {
 	fx := newPostgresFixture(t)
 

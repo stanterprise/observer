@@ -246,21 +246,23 @@ func TestCaseRunToRelationalAttempt(protoTest *entities.TestCaseRun, attachments
 	}
 
 	return &TestAttempt{
-		ID:           BuildTestAttemptID(protoTest.RunId, protoTest.Id, protoTest.ExecutionId, attemptIndex),
-		RunID:        protoTest.RunId,
-		ExecutionID:  protoTest.ExecutionId,
-		TestID:       protoTest.Id,
-		AttemptIndex: attemptIndex,
-		Status:       protoTest.Status.String(),
-		StartTime:    startTime,
-		EndTime:      endTime,
-		Duration:     duration,
-		Attachments:  attachments,
-		ErrorMessage: protoTest.ErrorMessage,
-		StackTrace:   protoTest.StackTrace,
-		ErrorList:    protoTest.Errors,
-		CreatedAt:    now,
-		UpdatedAt:    now,
+		ID:             BuildTestAttemptID(protoTest.RunId, protoTest.Id, protoTest.ExecutionId, attemptIndex),
+		RunID:          protoTest.RunId,
+		ExecutionID:    protoTest.ExecutionId,
+		TestID:         protoTest.Id,
+		AttemptIndex:   attemptIndex,
+		Status:         protoTest.Status.String(),
+		ExpectedStatus: protoTest.GetExpectedStatus(),
+		Outcome:        protoTest.GetOutcome(),
+		StartTime:      startTime,
+		EndTime:        endTime,
+		Duration:       duration,
+		Attachments:    attachments,
+		ErrorMessage:   protoTest.ErrorMessage,
+		StackTrace:     protoTest.StackTrace,
+		ErrorList:      protoTest.Errors,
+		CreatedAt:      now,
+		UpdatedAt:      now,
 	}
 }
 
