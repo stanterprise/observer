@@ -44,6 +44,7 @@ export interface Test {
   // Retry tracking
   retryCount?: number;
   retryIndex?: number;
+  latestExecutionId?: string;
   timeout?: number;
 
   // Attempts array: sized to retry_count+1, indexed by retry_index

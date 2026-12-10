@@ -34,9 +34,15 @@ export default function SummaryCard({
         0,
       )
     : legacySteps.length;
+  const latestExecutionAttempts = test.latestExecutionId
+    ? attempts.filter(
+        (attempt) => attempt.executionId === test.latestExecutionId,
+      )
+    : attempts;
   const latestAttempt =
-    attempts.find((attempt) => attempt.attemptIndex === test.retryIndex) ??
-    attempts.at(-1);
+    latestExecutionAttempts.find(
+      (attempt) => attempt.attemptIndex === test.retryIndex,
+    ) ?? latestExecutionAttempts.at(-1);
   const isExpectedFailure =
     testStatus === "PASSED" &&
     latestAttempt?.status === "FAILED" &&
