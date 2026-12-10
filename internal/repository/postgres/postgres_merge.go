@@ -188,15 +188,17 @@ func sqlNonEmptyJSONObject(incoming, stored string) string {
 }
 
 // sqlAttemptAggregate returns a scalar subquery with the aggregated status of a test's attempts. It
-// is the SQL twin of aggregateTestAttemptStatuses: no attempts -> NOT_RUN, one attempt -> its
-// status, otherwise the latest attempt decides (PASSED after a failed/broken/timed out/interrupted
-// attempt is FLAKY, identical statuses stay as they are, an indecisive latest status becomes
-// UNKNOWN). source is a relation (table name or parenthesised subquery) with the columns status,
-// created_at and attempt_index. "Latest" is the newest created_at; ties (which the Go function
-// leaves unspecified) are broken by the higher attempt_index.
+// is the SQL twin of aggregateTestAttemptStatuses. A framework outcome takes precedence when
+// present; otherwise the legacy status-based rule is preserved. source is a relation (table name
+// or parenthesised subquery) with status, outcome, created_at and attempt_index.
 func sqlAttemptAggregate(source string) string {
 	return `(SELECT CASE
   WHEN count(*) = 0 THEN 'NOT_RUN'
+  WHEN max(w.latest_outcome) = 'expected' THEN 'PASSED'
+  WHEN max(w.latest_outcome) = 'unexpected' AND max(w.latest) = 'TIMEDOUT' THEN 'TIMEDOUT'
+  WHEN max(w.latest_outcome) = 'unexpected' THEN 'FAILED'
+  WHEN max(w.latest_outcome) = 'flaky' THEN 'FLAKY'
+  WHEN max(w.latest_outcome) = 'skipped' THEN 'SKIPPED'
   WHEN count(*) = 1 THEN max(w.latest)
   WHEN max(w.latest) = 'PASSED' THEN CASE
     WHEN COALESCE(bool_or(w.status IN ('FAILED', 'BROKEN', 'TIMEDOUT', 'INTERRUPTED')) FILTER (WHERE w.rn > 1), false) THEN 'FLAKY'
@@ -206,7 +208,9 @@ func sqlAttemptAggregate(source string) string {
   ELSE max(w.latest) END
 FROM (
   SELECT COALESCE(s.status, '') AS status,
+         COALESCE(s.outcome, '') AS outcome,
          first_value(COALESCE(s.status, '')) OVER ord AS latest,
+         first_value(COALESCE(s.outcome, '')) OVER ord AS latest_outcome,
          row_number() OVER ord AS rn
   FROM ` + source + ` s
   WINDOW ord AS (ORDER BY s.created_at DESC, s.attempt_index DESC)
@@ -307,6 +311,8 @@ func attemptMergeAssignments(alias string) string {
 	e := "EXCLUDED."
 	assignments := []string{
 		"status = " + sqlForwardStatus(a+"status", e+"status"),
+		"expected_status = " + sqlNonEmptyText(e+"expected_status", a+"expected_status"),
+		"outcome = " + sqlNonEmptyText(e+"outcome", a+"outcome"),
 		"started_at = LEAST(" + a + "started_at, " + e + "started_at)",
 		"finished_at = GREATEST(" + a + "finished_at, " + e + "finished_at)",
 		"duration = " + sqlDurationFollowingFinish(a, e),

@@ -7,6 +7,7 @@ import (
 	"github.com/stanterprise/proto-go/testsystem/v1/common"
 	entities "github.com/stanterprise/proto-go/testsystem/v1/entities"
 	events "github.com/stanterprise/proto-go/testsystem/v1/events"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -289,14 +290,16 @@ func TestTestCaseRunToRelationalAttempt_UsesExecutionAwareIdentity(t *testing.T)
 func TestTestCaseRunToRelationalAttempt(t *testing.T) {
 	start := time.Date(2026, 4, 18, 12, 0, 0, 0, time.UTC)
 	req := &entities.TestCaseRun{
-		Id:           "test-123",
-		RunId:        "run-123",
-		Status:       common.TestStatus_FAILED,
-		StartTime:    timestamppb.New(start),
-		ErrorMessage: "boom",
-		StackTrace:   "trace",
-		Errors:       []string{"boom", "stack"},
-		RetryIndex:   2,
+		Id:             "test-123",
+		RunId:          "run-123",
+		Status:         common.TestStatus_FAILED,
+		ExpectedStatus: proto.String("failed"),
+		Outcome:        proto.String("expected"),
+		StartTime:      timestamppb.New(start),
+		ErrorMessage:   "boom",
+		StackTrace:     "trace",
+		Errors:         []string{"boom", "stack"},
+		RetryIndex:     2,
 	}
 	attachments := []map[string]interface{}{{"name": "trace.txt"}}
 
@@ -315,6 +318,9 @@ func TestTestCaseRunToRelationalAttempt(t *testing.T) {
 	}
 	if attempt.Status != common.TestStatus_FAILED.String() {
 		t.Fatalf("Status = %q, want %q", attempt.Status, common.TestStatus_FAILED.String())
+	}
+	if attempt.ExpectedStatus != "failed" || attempt.Outcome != "expected" {
+		t.Fatalf("ExpectedStatus/Outcome = %q/%q, want failed/expected", attempt.ExpectedStatus, attempt.Outcome)
 	}
 	if attempt.StartTime == nil || !attempt.StartTime.Equal(start) {
 		t.Fatalf("StartTime = %v, want %v", attempt.StartTime, start)

@@ -11,6 +11,8 @@ export interface Attempt {
   steps?: Step[];
   stepsCount?: number;
   status?: TestStatus;
+  expectedStatus?: string;
+  outcome?: string;
   startTime?: string;
   endTime?: string;
   duration?: number; // Duration in nanoseconds

@@ -13,7 +13,7 @@ import (
 
 // testAttemptParamCount is the number of positional parameters of testAttemptUpsertSQL; it must
 // match the "p" CTE and testAttemptUpsertArgs (a unit test checks the three agree).
-const testAttemptParamCount = 31
+const testAttemptParamCount = 33
 
 // testAttemptUpsertSQL is the single statement behind UpsertTestBegin and FinalizeTestEnd. One round
 // trip creates the missing run/suite placeholders, upserts the test row (status re-derived from the
@@ -40,6 +40,7 @@ func buildTestAttemptUpsertSQL() string {
          ?::timestamptz AS t_started_at, ?::timestamptz AS t_finished_at, ?::bigint AS t_duration,
          ?::jsonb AS t_metadata, ?::jsonb AS t_tags, ?::int AS retry_count, ?::int AS retry_index, ?::int AS timeout,
          ?::text AS attempt_id, ?::text AS execution_id, ?::int AS attempt_index, ?::text AS a_status,
+         ?::text AS a_expected_status, ?::text AS a_outcome,
          ?::timestamptz AS a_started_at, ?::timestamptz AS a_finished_at, ?::bigint AS a_duration,
          ?::jsonb AS a_attachments, ?::text AS a_error_message, ?::text AS a_stack_trace, ?::jsonb AS a_error_list,
          ?::jsonb AS a_steps, ?::int AS a_steps_count, ?::timestamptz AS now_at
@@ -58,15 +59,16 @@ func buildTestAttemptUpsertSQL() string {
   ON CONFLICT (id, run_id) DO NOTHING
   RETURNING 1 AS ok
 ), ` + sqlOrderGate("g_suite", "g_run", "suite_ph") + `, cur AS (
-  SELECT a.status, a.created_at
+  SELECT a.status, a.outcome, a.created_at
     FROM test_attempts a, p
    WHERE ` + currentAttemptKey + ` AND a.attempt_index = p.attempt_index
 ), src AS (
-  SELECT a.status, a.created_at, a.attempt_index
+  SELECT a.status, a.outcome, a.created_at, a.attempt_index
     FROM test_attempts a, p
    WHERE ` + currentAttemptKey + ` AND a.attempt_index <> p.attempt_index
   UNION ALL
   SELECT ` + sqlForwardStatus("cur.status", "p.a_status") + ` AS status,
+         COALESCE(NULLIF(p.a_outcome, ''), cur.outcome, '') AS outcome,
          COALESCE(cur.created_at, p.now_at) AS created_at, p.attempt_index
     FROM p LEFT JOIN cur ON true
 ), agg AS (
@@ -90,9 +92,10 @@ func buildTestAttemptUpsertSQL() string {
   RETURNING 1 AS ok
 ), ` + sqlOrderGate("g_test", "g_suite", "test_up") + `
 INSERT INTO test_attempts AS a (id, run_id, execution_id, test_id, attempt_index, status, started_at, finished_at,
-                                duration, steps, steps_count, attachments, error_message, stack_trace, error_list,
+                                expected_status, outcome, duration, steps, steps_count, attachments, error_message, stack_trace, error_list,
                                 created_at, updated_at)
 SELECT p.attempt_id, p.run_id, p.execution_id, p.test_id, p.attempt_index, p.a_status, p.a_started_at, p.a_finished_at,
+       p.a_expected_status, p.a_outcome,
        p.a_duration, p.a_steps, (CASE WHEN p.a_steps IS NOT NULL THEN COALESCE(p.a_steps_count, 0) ELSE 0 END),
        p.a_attachments, p.a_error_message, p.a_stack_trace, p.a_error_list, p.now_at, p.now_at
   FROM g_test p
@@ -136,6 +139,7 @@ func testAttemptUpsertArgs(test *m.Test, attempt *m.TestAttempt, now time.Time) 
 		timeParam(test.StartTime), timeParam(test.EndTime), int64Param(test.Duration),
 		metadata, tags, int32Param(test.RetryCount), int32Param(test.RetryIndex), int32Param(test.Timeout),
 		attempt.ID, attempt.ExecutionID, attempt.AttemptIndex, attempt.Status,
+		attempt.ExpectedStatus, attempt.Outcome,
 		timeParam(attempt.StartTime), timeParam(attempt.EndTime), int64Param(attempt.Duration),
 		attachments, attempt.ErrorMessage, attempt.StackTrace, errorList,
 		steps, attempt.StepsCount, now,

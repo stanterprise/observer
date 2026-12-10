@@ -172,28 +172,30 @@ func (Test) TableName() string {
 // TestAttempt maps to PostgreSQL test_attempts.
 // Steps are stored on the attempt row as requested.
 type TestAttempt struct {
-	ID           string                   `gorm:"column:id;type:text;primaryKey" json:"id"`
-	RunID        string                   `gorm:"column:run_id;type:text;not null;index:idx_attempts_run_id;uniqueIndex:ux_attempts_run_test_execution_attempt_index,priority:1" json:"runId,omitempty"`
-	ExecutionID  string                   `gorm:"column:execution_id;type:text;not null;default:'';index:idx_attempts_execution_id;uniqueIndex:ux_attempts_run_test_execution_attempt_index,priority:3" json:"executionId,omitempty"`
-	TestID       string                   `gorm:"column:test_id;type:text;not null;index:idx_attempts_test_attempt,priority:1;uniqueIndex:ux_attempts_run_test_execution_attempt_index,priority:2" json:"testId"`
-	AttemptIndex int32                    `gorm:"column:attempt_index;not null;index:idx_attempts_test_attempt,priority:2;uniqueIndex:ux_attempts_run_test_execution_attempt_index,priority:4" json:"attemptIndex"`
-	Status       string                   `gorm:"column:status;type:text;index:idx_attempts_status_finished_at,priority:1" json:"status,omitempty"`
-	StartTime    *time.Time               `gorm:"column:started_at" json:"startTime,omitempty"`
-	EndTime      *time.Time               `gorm:"column:finished_at;index:idx_attempts_status_finished_at,priority:2" json:"endTime,omitempty"`
-	Duration     *int64                   `gorm:"column:duration" json:"duration,omitempty"`
-	Steps        *Step                    `gorm:"column:steps;type:jsonb" json:"steps,omitempty"`
-	StepsCount   int32                    `gorm:"column:steps_count" json:"stepsCount,omitempty"`
-	Metadata     map[string]interface{}   `gorm:"column:metadata;type:jsonb;serializer:json" json:"metadata,omitempty"`
-	Attachments  []map[string]interface{} `gorm:"column:attachments;type:jsonb;serializer:json" json:"attachments,omitempty"`
-	ErrorMessage string                   `gorm:"column:error_message;type:text" json:"errorMessage,omitempty"`
-	StackTrace   string                   `gorm:"column:stack_trace;type:text" json:"stackTrace,omitempty"`
-	ErrorList    []string                 `gorm:"column:error_list;type:jsonb;serializer:json" json:"errorList,omitempty"`
-	Failures     []*TestFailureDocument   `gorm:"column:failures;type:jsonb;serializer:json" json:"failures,omitempty"`
-	Errors       []*TestErrorDocument     `gorm:"column:errors;type:jsonb;serializer:json" json:"errors,omitempty"`
-	StdOut       []*OutputDocument        `gorm:"column:stdout;type:jsonb;serializer:json" json:"stdout,omitempty"`
-	StdErr       []*OutputDocument        `gorm:"column:stderr;type:jsonb;serializer:json" json:"stderr,omitempty"`
-	CreatedAt    time.Time                `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
-	UpdatedAt    time.Time                `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
+	ID             string                   `gorm:"column:id;type:text;primaryKey" json:"id"`
+	RunID          string                   `gorm:"column:run_id;type:text;not null;index:idx_attempts_run_id;uniqueIndex:ux_attempts_run_test_execution_attempt_index,priority:1" json:"runId,omitempty"`
+	ExecutionID    string                   `gorm:"column:execution_id;type:text;not null;default:'';index:idx_attempts_execution_id;uniqueIndex:ux_attempts_run_test_execution_attempt_index,priority:3" json:"executionId,omitempty"`
+	TestID         string                   `gorm:"column:test_id;type:text;not null;index:idx_attempts_test_attempt,priority:1;uniqueIndex:ux_attempts_run_test_execution_attempt_index,priority:2" json:"testId"`
+	AttemptIndex   int32                    `gorm:"column:attempt_index;not null;index:idx_attempts_test_attempt,priority:2;uniqueIndex:ux_attempts_run_test_execution_attempt_index,priority:4" json:"attemptIndex"`
+	Status         string                   `gorm:"column:status;type:text;index:idx_attempts_status_finished_at,priority:1" json:"status,omitempty"`
+	ExpectedStatus string                   `gorm:"column:expected_status;type:text" json:"expectedStatus,omitempty"`
+	Outcome        string                   `gorm:"column:outcome;type:text" json:"outcome,omitempty"`
+	StartTime      *time.Time               `gorm:"column:started_at" json:"startTime,omitempty"`
+	EndTime        *time.Time               `gorm:"column:finished_at;index:idx_attempts_status_finished_at,priority:2" json:"endTime,omitempty"`
+	Duration       *int64                   `gorm:"column:duration" json:"duration,omitempty"`
+	Steps          *Step                    `gorm:"column:steps;type:jsonb" json:"steps,omitempty"`
+	StepsCount     int32                    `gorm:"column:steps_count" json:"stepsCount,omitempty"`
+	Metadata       map[string]interface{}   `gorm:"column:metadata;type:jsonb;serializer:json" json:"metadata,omitempty"`
+	Attachments    []map[string]interface{} `gorm:"column:attachments;type:jsonb;serializer:json" json:"attachments,omitempty"`
+	ErrorMessage   string                   `gorm:"column:error_message;type:text" json:"errorMessage,omitempty"`
+	StackTrace     string                   `gorm:"column:stack_trace;type:text" json:"stackTrace,omitempty"`
+	ErrorList      []string                 `gorm:"column:error_list;type:jsonb;serializer:json" json:"errorList,omitempty"`
+	Failures       []*TestFailureDocument   `gorm:"column:failures;type:jsonb;serializer:json" json:"failures,omitempty"`
+	Errors         []*TestErrorDocument     `gorm:"column:errors;type:jsonb;serializer:json" json:"errors,omitempty"`
+	StdOut         []*OutputDocument        `gorm:"column:stdout;type:jsonb;serializer:json" json:"stdout,omitempty"`
+	StdErr         []*OutputDocument        `gorm:"column:stderr;type:jsonb;serializer:json" json:"stderr,omitempty"`
+	CreatedAt      time.Time                `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
+	UpdatedAt      time.Time                `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
 
 	AttachmentsRows []Attachment `gorm:"foreignKey:TestAttemptID;references:ID" json:"attachmentsRows,omitempty"`
 }
