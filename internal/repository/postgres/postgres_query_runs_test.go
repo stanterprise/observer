@@ -63,7 +63,7 @@ func TestGetRun_ExcludesStepsFromAttemptQuery(t *testing.T) {
 func TestGetRunSummary_ProjectsOutAttemptDiagnostics(t *testing.T) {
 	repo := newTestRepository(t)
 	ctx := context.Background()
-	now := time.Now()
+	now := time.Date(2026, 12, 1, 10, 0, 0, 123456000, time.UTC)
 	if err := repo.db.Create(&m.TestRun{ID: "run-summary", CreatedAt: now, UpdatedAt: now}).Error; err != nil {
 		t.Fatalf("seed run: %v", err)
 	}

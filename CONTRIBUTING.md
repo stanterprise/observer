@@ -32,6 +32,9 @@ mise install --locked --force \
 - PostgreSQL and NATS integration tests: `mise run test:integration`
 - Formatting and lint: `mise run fmt:check` and `mise run lint`
 
+The Go test suite also runs the S3 driver integration test against a pinned
+RustFS container unless `-short` is passed.
+
 ## Security
 
 For vulnerabilities, please follow [SECURITY.md](SECURITY.md).
