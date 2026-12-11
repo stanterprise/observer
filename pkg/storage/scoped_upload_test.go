@@ -82,7 +82,7 @@ func TestScopedUploads(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer reader.Close()
+				registerTestCleanup(t, "close downloaded attachment", reader.Close)
 				got, err := io.ReadAll(reader)
 				if err != nil || !bytes.Equal(got, content) {
 					t.Fatalf("original upload was overwritten: %q, %v", got, err)

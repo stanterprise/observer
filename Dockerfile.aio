@@ -1,12 +1,12 @@
+# syntax=docker/dockerfile:1.7
 # Dockerfile for All-in-One (AIO) deployment mode
 # Single container with embedded NATS, ingestion, processor, API services, and Web UI
 # Managed via s6-overlay process supervisor
-# syntax=docker/dockerfile:1.4
 
 # ============================================================================
 # Web UI Builder stage - Build React application
 # ============================================================================
-FROM node:20-alpine AS web-builder
+FROM --platform=$BUILDPLATFORM node:24-alpine AS web-builder
 
 WORKDIR /build
 
@@ -28,7 +28,7 @@ RUN VITE_APP_VERSION=${VERSION} npm run build
 # ============================================================================
 # Go Builder stage - Build Go binaries for Linux
 # ============================================================================
-FROM golang:1.25-bookworm AS go-builder
+FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm AS go-builder
 
 WORKDIR /build
 
@@ -76,6 +76,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # Runtime stage - Debian with s6-overlay, Nginx, MongoDB, PostgreSQL, NATS, and all services
 # ============================================================================
 FROM debian:bookworm-slim
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # s6-overlay, NATS, MongoDB, and PostgreSQL versions
 ARG S6_OVERLAY_VERSION=3.2.0.0
@@ -83,7 +84,8 @@ ARG NATS_VERSION=2.10.24
 ARG MONGODB_VERSION=7.0.15
 ARG POSTGRES_MAJOR=15
 
-# Install runtime dependencies including Nginx
+# Package versions follow the Debian Bookworm repository state at build time.
+# hadolint ignore=DL3008
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update && \
@@ -93,7 +95,6 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         postgresql-${POSTGRES_MAJOR} \
         postgresql-client-${POSTGRES_MAJOR} \
         procps \
-        wget \
         xz-utils \
         gnupg \
         curl && \
@@ -102,7 +103,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # Install MongoDB.
 RUN MONGO_ARCH=$(dpkg --print-architecture) && \
     if [ "${MONGO_ARCH}" = "arm64" ]; then \
-        wget -q https://fastdl.mongodb.org/linux/mongodb-linux-aarch64-ubuntu2204-7.0.15.tgz && \
+        curl -fsSLO https://fastdl.mongodb.org/linux/mongodb-linux-aarch64-ubuntu2204-7.0.15.tgz && \
         tar -xzf mongodb-linux-aarch64-ubuntu2204-7.0.15.tgz && \
         cp mongodb-linux-aarch64-ubuntu2204-7.0.15/bin/mongod /usr/local/bin/mongod && \
         chmod +x /usr/local/bin/mongod && \
@@ -120,24 +121,24 @@ RUN MONGO_ARCH=$(dpkg --print-architecture) && \
     chmod 755 /var/lib/mongodb /var/log/mongodb
 
 # Install NATS server and s6-overlay in parallel (architecture-specific downloads)
-RUN NATS_ARCH=$(dpkg --print-architecture | sed 's/amd64/amd64/; s/arm64/arm64/') && \
-    S6_ARCH=$(dpkg --print-architecture | sed 's/amd64/x86_64/; s/arm64/aarch64/') && \
+RUN NATS_ARCH="$(dpkg --print-architecture)" && \
+    S6_ARCH="$(dpkg --print-architecture | sed 's/amd64/x86_64/; s/arm64/aarch64/')" && \
     echo "Installing NATS server for architecture: ${NATS_ARCH}" && \
     echo "Installing s6-overlay for architecture: ${S6_ARCH}" && \
     # Download NATS and s6-overlay in parallel
-    wget -q --no-check-certificate \
-      https://github.com/nats-io/nats-server/releases/download/v${NATS_VERSION}/nats-server-v${NATS_VERSION}-linux-${NATS_ARCH}.tar.gz \
-      https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/s6-overlay-noarch.tar.xz \
-      https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/s6-overlay-${S6_ARCH}.tar.xz && \
+    curl --fail --show-error --location --remote-name-all --parallel --parallel-immediate --parallel-max 3 \
+      "https://github.com/nats-io/nats-server/releases/download/v${NATS_VERSION}/nats-server-v${NATS_VERSION}-linux-${NATS_ARCH}.tar.gz" \
+      "https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/s6-overlay-noarch.tar.xz" \
+      "https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/s6-overlay-${S6_ARCH}.tar.xz" && \
     # Extract NATS
-    tar xzf nats-server-v${NATS_VERSION}-linux-${NATS_ARCH}.tar.gz && \
-    mv nats-server-v${NATS_VERSION}-linux-${NATS_ARCH}/nats-server /usr/local/bin/ && \
+    tar xzf "nats-server-v${NATS_VERSION}-linux-${NATS_ARCH}.tar.gz" && \
+    mv "nats-server-v${NATS_VERSION}-linux-${NATS_ARCH}/nats-server" /usr/local/bin/ && \
     chmod +x /usr/local/bin/nats-server && \
     # Extract s6-overlay
     tar -C / -Jxpf s6-overlay-noarch.tar.xz && \
-    tar -C / -Jxpf s6-overlay-${S6_ARCH}.tar.xz && \
+    tar -C / -Jxpf "s6-overlay-${S6_ARCH}.tar.xz" && \
     # Clean up
-    rm -rf nats-server-v${NATS_VERSION}-linux-${NATS_ARCH}* s6-overlay-*.tar.xz
+    rm -rf "nats-server-v${NATS_VERSION}-linux-${NATS_ARCH}" s6-overlay-noarch.tar.xz "s6-overlay-${S6_ARCH}.tar.xz"
 
 # Copy service binaries from Go builder stage
 COPY --from=go-builder /bin/ingestion /usr/local/bin/
@@ -153,7 +154,7 @@ COPY --from=web-builder /build/dist /var/www/html
 
 # Copy and configure full Nginx config for AIO mode (API backend on localhost:8080)
 COPY docker/nginx/nginx.aio.conf.template /etc/nginx/nginx.conf.template
-RUN sed 's/\${API_BACKEND_HOST}/localhost/g; s/\${API_BACKEND_PORT}/8080/g' \
+RUN sed "s/\${API_BACKEND_HOST}/localhost/g; s/\${API_BACKEND_PORT}/8080/g" \
     /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf && \
     sed -i 's|/usr/share/nginx/html|/var/www/html|g' /etc/nginx/nginx.conf && \
     rm -f /etc/nginx/nginx.conf.template /etc/nginx/sites-enabled/default

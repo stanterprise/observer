@@ -15,26 +15,35 @@ import (
 	observer "github.com/stanterprise/proto-go/testsystem/v1/observer"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 )
 
 // dialBufConn returns a client connection to the in-process gRPC server.
 func dialBufConn(t *testing.T) *grpc.ClientConn {
 	t.Helper()
-	ctx := context.Background()
-	conn, err := grpc.DialContext(ctx, "bufnet", grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) {
+	conn, err := grpc.NewClient("passthrough:///bufnet", grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) {
 		return testBufListener.Dial()
-	}), grpc.WithInsecure())
+	}), grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		t.Fatalf("failed to dial bufnet: %v", err)
 	}
 	return conn
 }
 
+func registerTestCleanup(t *testing.T, description string, cleanup func() error) {
+	t.Helper()
+	t.Cleanup(func() {
+		if err := cleanup(); err != nil {
+			t.Errorf("%s: %v", description, err)
+		}
+	})
+}
+
 // TestReportLifecycle tests start and finish flow.
 func TestReportLifecycle(t *testing.T) {
 	conn := dialBufConn(t)
-	defer conn.Close()
+	registerTestCleanup(t, "close bufconn client", conn.Close)
 	client := observer.NewTestEventCollectorClient(conn)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -68,7 +77,7 @@ func TestReportLifecycle(t *testing.T) {
 // TestReportStartInvalidID ensures empty test ID is rejected.
 func TestReportStartInvalidID(t *testing.T) {
 	conn := dialBufConn(t)
-	defer conn.Close()
+	registerTestCleanup(t, "close bufconn client", conn.Close)
 	client := observer.NewTestEventCollectorClient(conn)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -88,7 +97,7 @@ func TestReportStartInvalidID(t *testing.T) {
 
 func TestReportStep(t *testing.T) {
 	conn := dialBufConn(t)
-	defer conn.Close()
+	registerTestCleanup(t, "close bufconn client", conn.Close)
 	client := observer.NewTestEventCollectorClient(conn)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -116,7 +125,7 @@ func TestReportStartInvalidTable(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			conn := dialBufConn(t)
-			defer conn.Close()
+			registerTestCleanup(t, "close bufconn client", conn.Close)
 			client := observer.NewTestEventCollectorClient(conn)
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
@@ -145,7 +154,7 @@ func newTestGRPCServerWithNATS(logger *slog.Logger, pub *publisher.NATSPublisher
 // TestReportRunStart tests the ReportRunStart endpoint
 func TestReportRunStart(t *testing.T) {
 	conn := dialBufConn(t)
-	defer conn.Close()
+	registerTestCleanup(t, "close bufconn client", conn.Close)
 	client := observer.NewTestEventCollectorClient(conn)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -195,7 +204,7 @@ func TestReportRunStartInvalidInput(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			conn := dialBufConn(t)
-			defer conn.Close()
+			registerTestCleanup(t, "close bufconn client", conn.Close)
 			client := observer.NewTestEventCollectorClient(conn)
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()

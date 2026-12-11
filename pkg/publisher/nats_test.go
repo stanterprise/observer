@@ -110,7 +110,11 @@ func TestNATSPublisher_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewNATSPublisher() error = %v", err)
 	}
-	defer pub.Close()
+	t.Cleanup(func() {
+		if err := pub.Close(); err != nil {
+			t.Errorf("close NATS publisher: %v", err)
+		}
+	})
 
 	ctx := context.Background()
 

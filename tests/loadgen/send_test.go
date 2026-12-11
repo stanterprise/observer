@@ -740,7 +740,9 @@ func TestPrintSendSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	printSendSummary(&out, res)
+	if err := printSendSummary(&out, res); err != nil {
+		t.Fatalf("print send summary: %v", err)
+	}
 	for _, want := range []string{"SEND   run_id=lt-test workload=w3 shards=2 messages=804 (planned 804)", "publish latency ms", "test.begin", "run.end"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("summary lacks %q:\n%s", want, out.String())

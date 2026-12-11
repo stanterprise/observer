@@ -279,7 +279,7 @@ func TestAppendLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer fh.Close()
+	registerLoadgenTestCleanup(t, "close report result file", fh.Close)
 	lines := 0
 	sc := bufio.NewScanner(fh)
 	for sc.Scan() {
@@ -306,7 +306,9 @@ func TestPrintResultTable(t *testing.T) {
 	res := f.build()
 
 	var out bytes.Buffer
-	printResultTable(&out, res)
+	if err := printResultTable(&out, res); err != nil {
+		t.Fatalf("print result table: %v", err)
+	}
 	text := out.String()
 	for _, want := range []string{
 		"RESULT build", "abc1234 (clean)",
@@ -349,7 +351,9 @@ func TestPrintResultTableShowsStreamAmplification(t *testing.T) {
 		t.Fatalf("stream messages = %d", res.Drain.StreamMessages)
 	}
 	var out bytes.Buffer
-	printResultTable(&out, res)
+	if err := printResultTable(&out, res); err != nil {
+		t.Fatalf("print result table: %v", err)
+	}
 	if want := "RESULT stream      2,330 messages for 2,204 events sent (126 more, e.g. run.end fan-out markers)"; !strings.Contains(out.String(), want) {
 		t.Fatalf("table lacks %q:\n%s", want, out.String())
 	}
@@ -363,7 +367,9 @@ func TestPrintResultTableFailureModes(t *testing.T) {
 		{"a.tests", outFail, ""}, {"c.failures-attached", outKnown, ""},
 	}})
 	var out bytes.Buffer
-	printResultTable(&out, f.build())
+	if err := printResultTable(&out, f.build()); err != nil {
+		t.Fatalf("print result table: %v", err)
+	}
 	for _, want := range []string{"TIMED OUT after 120.0 s", "FAILED  pass=0 fail=1", "failed: a.tests", "known baseline bug: c.failures-attached", "RESULT status      FAILED"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("table lacks %q:\n%s", want, out.String())
@@ -373,7 +379,9 @@ func TestPrintResultTableFailureModes(t *testing.T) {
 	f = newReportFixture(t)
 	f.flags.mode, f.flags.verify = "live", ""
 	out.Reset()
-	printResultTable(&out, f.build())
+	if err := printResultTable(&out, f.build()); err != nil {
+		t.Fatalf("print result table: %v", err)
+	}
 	if !strings.Contains(out.String(), "messages / (send start .. drained)") || !strings.Contains(out.String(), "RESULT verify      not run") {
 		t.Fatalf("live table:\n%s", out.String())
 	}
@@ -471,7 +479,9 @@ func TestResultNullableTopology(t *testing.T) {
 		t.Fatalf("partitions = %v, want an explicit 0", res.Partitions)
 	}
 	var out bytes.Buffer
-	printResultTable(&out, res)
+	if err := printResultTable(&out, res); err != nil {
+		t.Fatalf("print result table: %v", err)
+	}
 	if !strings.Contains(out.String(), "partitions=0 (legacy subjects)") {
 		t.Fatalf("table:\n%s", out.String())
 	}

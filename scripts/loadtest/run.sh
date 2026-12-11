@@ -533,15 +533,16 @@ stop_names() {
 }
 
 stop_services() {
-  local names
-  names="$(registered 'processor-*')"
-  # shellcheck disable=SC2086 # names are single words
-  stop_names "$STOP_GRACE" $names
-  stop_names "$STOP_GRACE" $(registered 'ingestion')
+  local -a processor_names=() ingestion_names=()
+  mapfile -t processor_names < <(registered 'processor-*')
+  mapfile -t ingestion_names < <(registered 'ingestion')
+  stop_names "$STOP_GRACE" "${processor_names[@]}"
+  stop_names "$STOP_GRACE" "${ingestion_names[@]}"
 }
 stop_proxies() {
-  # shellcheck disable=SC2046
-  stop_names 3 $(registered 'proxy-*')
+  local -a proxy_names=()
+  mapfile -t proxy_names < <(registered 'proxy-*')
+  stop_names 3 "${proxy_names[@]}"
 }
 
 tail_log() {

@@ -39,7 +39,7 @@ The fastest way to start developing is with GitHub Codespaces—a complete, pre-
 
 Codespaces includes:
 
-- ✅ Go 1.23 with all dev tools (gopls, golangci-lint, delve)
+- ✅ Mise-managed Go 1.26.12 with dev tools (gopls, golangci-lint, delve)
 - ✅ Docker and Docker Compose
 - ✅ MongoDB and NATS auto-started
 - ✅ VS Code with debugging and Go extensions
@@ -51,15 +51,14 @@ See [CODESPACES.md](CODESPACES.md) for the complete guide.
 
 For local development, ensure you have:
 
-- Go 1.23+
+- mise
 - Docker and Docker Compose
-- Protocol Buffers compiler (for code generation)
-- Make
+- Optional: Git, for build metadata
 
-Install development tools:
+Install the pinned tools and web dependencies:
 
 ```bash
-make tools
+make bootstrap
 ```
 
 ## Quick Start
@@ -67,23 +66,23 @@ make tools
 ### Build All Components
 
 ```bash
-make build-all
+mise run build:all
 ```
 
 This builds:
 
-- `bin/observer` - Legacy monolithic server
 - `bin/ingestion` - Ingestion service
 - `bin/processor` - Processor service
 - `bin/api` - API service
+- `bin/migrate` - PostgreSQL migrations
 
 ### Run Individual Components
 
 ```bash
 # Start infrastructure services
-make mongodb-up    # Start MongoDB
+mise run infra:mongo:up
 docker compose up -d postgres
-make nats-up       # Start NATS
+mise run infra:nats:up
 
 # Ingestion (stateless, publishes to NATS)
 OBSERVER_MODE=local NATS_URL='nats://localhost:4222' ./bin/ingestion
@@ -98,65 +97,34 @@ POSTGRES_DSN='postgres://observer:password@localhost:5432/observer?sslmode=disab
 MONGODB_URI='mongodb://root:password@localhost:27017/observer?authSource=admin' ./bin/processor
 ```
 
-### Run Legacy Monolithic Server
-
-```bash
-make run
-# or with database
-make run-dev
-```
-
 ## Tests
 
 ```bash
-make test
+mise run test
 ```
 
 The test suite uses an in-process `bufconn` listener (no external ports) and validates argument handling.
 
-## Make Targets
+## Mise Tasks
 
 ### Building
 
-- `make build` – Build legacy monolithic server
-- `make build-ingestion` – Build ingestion service
-- `make build-processor` – Build processor service
-- `make build-api` – Build API service
-- `make build-all` – Build all components
+- `mise run build:ingestion` – Build ingestion service
+- `mise run build:processor` – Build processor service
+- `mise run build:api` – Build API service
+- `mise run build:all` – Build all Go components
 
 **Docker Images:**
 
-- `make docker-build-all` – Build all Docker images (standard)
-- `make docker-build-aio` – Build AIO image
-- `make docker-buildx-aio` – **Optimized multi-platform build (60-90% faster)** ⚡
-
-> 💡 **Build Performance**: Multi-architecture builds optimized from ~20min to ~2-8min using BuildKit cache mounts.  
-> See [Build Optimization Guide](docs/BUILD_OPTIMIZATION.md) for details.
-
-**Setup for optimized builds:**
-
-```bash
-./scripts/setup-buildx.sh  # One-time setup
-make docker-buildx-aio      # Fast cached builds
-```
+- `mise run docker:build:all` – Build all Docker images
+- `mise run docker:build:aio` – Build the AIO image
+- `mise run docker:up:aio` – Build and start the AIO profile
 
 ### Running
 
-- `make run` – Run legacy server (depends on build)
-- `make run-dev` – Run with MongoDB database
-
-### Database
-
-- `make mongodb-up` – Start MongoDB container
-- `make mongodb-down` – Stop containers and remove volumes
-- `make mongodb-shell` – Open mongosh against the database
-- `make mongodb-reset` – Reset database
-
-### NATS
-
-- `make nats-up` – Start NATS container
-- `make nats-down` – Stop NATS container
-- `make nats-logs` – Tail NATS logs
+- `mise run infra:mongo:up` – Start MongoDB
+- `mise run infra:nats:up` – Start NATS
+- `mise run docker:down` – Stop Docker Compose services
 
 The bundled NATS server defaults to a 48 MiB message payload limit.
 Docker Compose and the AIO image use [nats-server.conf](nats-server.conf);
@@ -170,19 +138,20 @@ metadata and the envelope.
 
 ### Testing & Quality
 
-- `make test` – Run all tests
-- `make test-race` – Run tests with race detector
-- `make test-cover` – Run tests with coverage
-- `make test-nats-integration` – Run NATS integration tests (requires NATS running)
-- `make loadtest` – Run the load + integrity harness (Docker; see [`tests/loadgen/README.md`](tests/loadgen/README.md)); `make loadtest-down` removes kept infrastructure
-- `make fmt` – Format code
-- `make vet` – Vet code
-- `make lint` – Run golangci-lint
+- `mise run test` – Run all Go tests
+- `mise run test:race` – Run tests with the race detector
+- `mise run test:cover` – Run tests with coverage
+- `mise run test:integration` – Run PostgreSQL and NATS integration tests with testcontainers
+- `mise run fmt` / `mise run fmt:check` – Format or check Go and web files
+- `mise run lint` – Run Go, web, workflow, Dockerfile, and shell checks
+- `mise run deps:check` – Check module consistency and known vulnerabilities
+- `mise run ci` – Run the local CI checks
+- `mise run loadtest` – Run the load + integrity harness; see [`tests/loadgen/README.md`](tests/loadgen/README.md)
 
 ### Tools
 
-- `make proto` – Generate gRPC stubs
-- `make tools` – Install dev tools
+- `make bootstrap` – Install pinned tools and web dependencies
+- `mise run gen:proto` – Generate Go protobuf code when local `.proto` files exist
 
 ## Configuration
 

@@ -16,7 +16,7 @@ type StepContainerProps = {
   test: Test;
 };
 
-export default ({ test }: StepContainerProps) => {
+export default function StepContainer({ test }: StepContainerProps) {
   const [expandAll, setExpandAll] = useState(false);
   const steps = buildStepHierarchies(test.steps ?? [], test.runId);
   const timelineContext = buildStepTimelineContext(test);
@@ -153,7 +153,7 @@ export default ({ test }: StepContainerProps) => {
       </div>
     </div>
   );
-};
+}
 
 type StepSectionProps = {
   title: string;
@@ -214,7 +214,7 @@ function StepSection({
       <div>
         {steps.map((step) => (
           <Step
-            key={step.id}
+            key={`${step.id}-${globalExpandAll}`}
             step={step}
             globalExpandAll={globalExpandAll}
             timelineContext={timelineContext}

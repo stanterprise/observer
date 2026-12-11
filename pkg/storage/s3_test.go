@@ -40,7 +40,9 @@ func TestS3Driver_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to start MinIO container: %v", err)
 	}
-	defer minioContainer.Terminate(ctx)
+	registerTestCleanup(t, "terminate MinIO container", func() error {
+		return minioContainer.Terminate(ctx)
+	})
 
 	// Get MinIO endpoint
 	endpoint, err := minioContainer.Endpoint(ctx, "")
@@ -65,7 +67,7 @@ func TestS3Driver_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create S3 driver: %v", err)
 	}
-	defer driver.Close()
+	registerTestCleanup(t, "close S3 storage driver", driver.Close)
 
 	// Create bucket
 	// Note: In real scenario, bucket should exist. For test, we create it manually
@@ -102,7 +104,7 @@ func TestS3Driver_Integration(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Download() error = %v", err)
 			}
-			defer downloadReader.Close()
+			registerTestCleanup(t, "close downloaded attachment", downloadReader.Close)
 
 			downloadedContent, err := io.ReadAll(downloadReader)
 			if err != nil {

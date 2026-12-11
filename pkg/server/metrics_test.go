@@ -35,7 +35,11 @@ func TestMetricsInterceptorTracksInFlightRequests(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer resp.Body.Close()
+		t.Cleanup(func() {
+			if err := resp.Body.Close(); err != nil {
+				t.Errorf("close response body: %v", err)
+			}
+		})
 		b, _ := io.ReadAll(resp.Body)
 		for _, l := range strings.Split(string(b), "\n") {
 			if strings.HasPrefix(l, "observer_ingestion_inflight_requests") {

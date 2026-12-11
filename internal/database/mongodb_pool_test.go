@@ -219,7 +219,7 @@ func listLiveStepIndexes(t *testing.T, connection *MongoDBConnection) []liveStep
 	}
 	out := make([]liveStepIndex, 0, len(indexes))
 	for _, index := range indexes {
-		out = append(out, liveStepIndex{Name: index.Name, Key: index.Key, ExpireAfterSeconds: index.ExpireAfterSeconds})
+		out = append(out, liveStepIndex(index))
 	}
 	return out
 }

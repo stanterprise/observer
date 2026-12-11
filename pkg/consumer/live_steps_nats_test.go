@@ -33,7 +33,7 @@ func TestLiveStepsNATSEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pub.Close()
+	registerConsumerTestCleanup(t, "close NATS publisher", pub.Close)
 	_, js := connectJS(t, url)
 	t.Cleanup(func() { _ = js.DeleteStream(context.Background(), stream) })
 

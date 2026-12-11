@@ -23,16 +23,16 @@ func NewServer(port string, logger *slog.Logger) *Server {
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+	writeHealthResponse := func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("ok"))
-	})
+		if _, err := w.Write([]byte("ok")); err != nil {
+			logger.Debug("failed to write health response", "error", err)
+		}
+	}
+	mux.HandleFunc("/health", writeHealthResponse)
 
 	// Also respond to root path for flexibility
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("ok"))
-	})
+	mux.HandleFunc("/", writeHealthResponse)
 
 	return &Server{
 		server: &http.Server{

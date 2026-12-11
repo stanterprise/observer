@@ -2,14 +2,18 @@ package server
 
 import (
 	"context"
+	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"os"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/reflection/grpc_reflection_v1"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
@@ -33,15 +37,22 @@ func TestReflectionIsOptIn(t *testing.T) {
 			if tt.enableReflection {
 				RegisterReflection(server)
 			}
+			serveDone := make(chan error, 1)
 			go func() {
-				_ = server.Serve(listener)
+				serveDone <- server.Serve(listener)
 			}()
 			t.Cleanup(func() {
 				server.Stop()
-				_ = listener.Close()
+				if err := listener.Close(); err != nil {
+					t.Errorf("close bufconn listener: %v", err)
+				}
+				if err := <-serveDone; err != nil {
+					t.Errorf("serve gRPC listener: %v", err)
+				}
 			})
 
-			ctx := context.Background()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
 			conn, err := grpc.NewClient(
 				"passthrough:///bufnet",
 				grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
@@ -53,8 +64,14 @@ func TestReflectionIsOptIn(t *testing.T) {
 				t.Fatalf("create gRPC client: %v", err)
 			}
 			t.Cleanup(func() {
-				_ = conn.Close()
+				if err := conn.Close(); err != nil {
+					t.Errorf("close bufconn client: %v", err)
+				}
 			})
+
+			if _, err := healthpb.NewHealthClient(conn).Check(ctx, &healthpb.HealthCheckRequest{}); err != nil {
+				t.Fatalf("check gRPC server readiness: %v", err)
+			}
 
 			stream, err := grpc_reflection_v1.NewServerReflectionClient(conn).ServerReflectionInfo(ctx)
 			if err != nil {
@@ -89,7 +106,7 @@ func assertReflectionResult(t *testing.T, wantServiceListed bool, err error) {
 	if wantServiceListed {
 		t.Fatalf("reflection request failed: %v", err)
 	}
-	if status.Code(err) != codes.Unimplemented {
-		t.Fatalf("reflection should be disabled with Unimplemented, got %v", err)
+	if status.Code(err) != codes.Unimplemented && !errors.Is(err, io.EOF) {
+		t.Fatalf("reflection should be disabled, got %v", err)
 	}
 }

@@ -234,7 +234,7 @@ curl http://localhost:8080/api/tests
 1. Start NATS:
 
    ```bash
-   make nats-up
+   mise run infra:nats:up
    ```
 
 2. Start API service with NATS:

@@ -87,7 +87,7 @@ func TestVerifyTestsCheck(t *testing.T) {
 		}, "unexpected test stranger"},
 		{"missing attempt", func(w *Workload) *dbState {
 			return perfectState(w, "top-level", func(tp *TestPlan, o *attemptObs) bool {
-				return !(tp.Attempts > 1 && o.Index == 1)
+				return tp.Attempts <= 1 || o.Index != 1
 			})
 		}, "attempts, expected"},
 		{"attempt of an unknown test", func(w *Workload) *dbState {

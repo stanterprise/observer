@@ -297,13 +297,19 @@ func TestBulkRunStartScalesByChunks(t *testing.T) {
 		t.Fatalf("3000-test run.start took %v", elapsed)
 	}
 	var tests, planned, suites int
-	fx.db.Raw(`SELECT count(*), count(*) FILTER (WHERE status = 'NOT_RUN') FROM tests WHERE run_id = 'run-big'`).Row().Scan(&tests, &planned)
-	fx.db.Raw(`SELECT count(*) FROM suites WHERE run_id = 'run-big'`).Row().Scan(&suites)
+	if err := fx.db.Raw(`SELECT count(*), count(*) FILTER (WHERE status = 'NOT_RUN') FROM tests WHERE run_id = 'run-big'`).Row().Scan(&tests, &planned); err != nil {
+		t.Fatalf("count run tests: %v", err)
+	}
+	if err := fx.db.Raw(`SELECT count(*) FROM suites WHERE run_id = 'run-big'`).Row().Scan(&suites); err != nil {
+		t.Fatalf("count run suites: %v", err)
+	}
 	if tests != 3000 || planned != 3000 || suites != 30 {
 		t.Fatalf("tests=%d planned=%d suites=%d, want 3000/3000/30", tests, planned, suites)
 	}
 	var total int
-	fx.db.Raw(`SELECT total FROM run_stats WHERE run_id = 'run-big'`).Row().Scan(&total)
+	if err := fx.db.Raw(`SELECT total FROM run_stats WHERE run_id = 'run-big'`).Row().Scan(&total); err != nil {
+		t.Fatalf("read run stats total: %v", err)
+	}
 	if total != 3000 {
 		t.Fatalf("run_stats.total = %d, want 3000", total)
 	}
@@ -312,7 +318,9 @@ func TestBulkRunStartScalesByChunks(t *testing.T) {
 	if again > 40 {
 		t.Fatalf("redelivered run.start sent %d statements", again)
 	}
-	fx.db.Raw(`SELECT count(*) FROM tests WHERE run_id = 'run-big'`).Row().Scan(&tests)
+	if err := fx.db.Raw(`SELECT count(*) FROM tests WHERE run_id = 'run-big'`).Row().Scan(&tests); err != nil {
+		t.Fatalf("count tests after redelivery: %v", err)
+	}
 	if tests != 3000 {
 		t.Fatalf("redelivery changed the test count to %d", tests)
 	}

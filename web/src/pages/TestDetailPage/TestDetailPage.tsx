@@ -28,7 +28,8 @@ export function TestDetailPage() {
   const [attachments, setAttachments] = useState<AttachmentMetadata[]>([]);
   const [attachmentsLoading, setAttachmentsLoading] = useState(true);
   const [attachmentsError, setAttachmentsError] = useState<string | null>(null);
-  const [activeAttachment, setActiveAttachment] = useState<ActiveAttachment | null>(null);
+  const [activeAttachment, setActiveAttachment] =
+    useState<ActiveAttachment | null>(null);
 
   const fetchTestDetail = async (
     id: string,
@@ -75,16 +76,22 @@ export function TestDetailPage() {
       setAttachmentsError(null);
       try {
         const response = await fetch(
-          apiUrl(`/runs/${encodeURIComponent(runId)}/tests/${encodeURIComponent(testId)}/attachments`),
+          apiUrl(
+            `/runs/${encodeURIComponent(runId)}/tests/${encodeURIComponent(testId)}/attachments`,
+          ),
           { signal: controller.signal },
         );
         if (!response.ok) {
-          throw new Error(`Failed to fetch attachments: ${response.statusText}`);
+          throw new Error(
+            `Failed to fetch attachments: ${response.statusText}`,
+          );
         }
         const data: unknown = await response.json();
         if (
-          typeof data !== "object" || data === null ||
-          !("attachments" in data) || !Array.isArray(data.attachments)
+          typeof data !== "object" ||
+          data === null ||
+          !("attachments" in data) ||
+          !Array.isArray(data.attachments)
         ) {
           throw new Error("Invalid attachment list response");
         }
@@ -96,7 +103,9 @@ export function TestDetailPage() {
       } catch (err) {
         if (controller.signal.aborted) return;
         console.error("Error fetching test attachments:", err);
-        setAttachmentsError(err instanceof Error ? err.message : "Failed to fetch attachments");
+        setAttachmentsError(
+          err instanceof Error ? err.message : "Failed to fetch attachments",
+        );
       } finally {
         if (!controller.signal.aborted) setAttachmentsLoading(false);
       }

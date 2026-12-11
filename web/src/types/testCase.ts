@@ -16,14 +16,14 @@ export interface Attempt {
   startTime?: string;
   endTime?: string;
   duration?: number; // Duration in nanoseconds
-  attachments?: Record<string, any>[];
+  attachments?: Record<string, unknown>[];
   errorMessage?: string;
   stackTrace?: string;
   errorList?: string[];
-  failures?: any[];
-  errors?: any[];
-  stdout?: any[];
-  stderr?: any[];
+  failures?: unknown[];
+  errors?: string[];
+  stdout?: unknown[];
+  stderr?: unknown[];
   createdAt?: string;
   updatedAt?: string;
 }
@@ -56,8 +56,8 @@ export interface Test {
   errorMessage?: string;
   stackTrace?: string;
   errors?: string[];
-  attachments?: Record<string, any>[];
-  failures?: any[];
+  attachments?: Record<string, unknown>[];
+  failures?: unknown[];
 
   metadata?: Record<string, string>;
   tags?: string[];

@@ -116,7 +116,9 @@ func main() {
 	// Health check endpoint
 	router.Get("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		fmt.Fprintf(w, "OK\n")
+		if _, err := fmt.Fprint(w, "OK\n"); err != nil {
+			logger.Debug("failed to write health response", "error", err)
+		}
 	})
 	router.Get("/api/version", version.Handler)
 	router.Get("/ws", func(w http.ResponseWriter, r *http.Request) {
@@ -124,25 +126,31 @@ func main() {
 	})
 	router.Get("/", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		fmt.Fprintf(w, "Observer API Service\n")
-		fmt.Fprintf(w, "Available endpoints:\n")
-		fmt.Fprintf(w, "  GET /health - Health check\n")
-		fmt.Fprintf(w, "  GET /api/version - Build version info\n")
-		fmt.Fprintf(w, "  GET /ws - WebSocket endpoint for real-time events\n")
-		fmt.Fprintf(w, "\nWebSocket Filters (Query Parameters):\n")
-		fmt.Fprintf(w, "  ?eventTypes=test.begin,test.end    - Filter by event types (comma-separated)\n")
-		fmt.Fprintf(w, "                                       Available: test.begin, test.end, step.begin, step.end,\n")
-		fmt.Fprintf(w, "                                                  suite.begin, suite.end, test.failure, test.error,\n")
-		fmt.Fprintf(w, "                                                  stdout, stderr\n")
-		fmt.Fprintf(w, "  ?runId=<run_id>                    - Filter by run ID\n")
-		fmt.Fprintf(w, "  ?testId=<test_id>                  - Filter by test ID\n")
-		fmt.Fprintf(w, "  ?suiteId=<suite_id>                - Filter by suite ID\n")
-		fmt.Fprintf(w, "\nExample: ws://localhost:8080/ws?eventTypes=test.begin,test.end&runId=my-run-123\n")
-		fmt.Fprintf(w, "\nREST API:\n")
-		fmt.Fprintf(w, "  GET  /api/tests           - List test cases (supports ?runId, ?status, ?search, ?limit, ?offset)\n")
-		fmt.Fprintf(w, "  GET  /api/tests/{id}      - Get specific test case with steps\n")
-		fmt.Fprintf(w, "  GET  /api/runs            - List all test runs\n")
-		fmt.Fprintf(w, "  GET  /api/runs/{runId}    - Get run details with statistics\n")
+		if _, err := fmt.Fprint(w, `Observer API Service
+Available endpoints:
+  GET /health - Health check
+  GET /api/version - Build version info
+  GET /ws - WebSocket endpoint for real-time events
+
+WebSocket Filters (Query Parameters):
+  ?eventTypes=test.begin,test.end    - Filter by event types (comma-separated)
+                                       Available: test.begin, test.end, step.begin, step.end,
+                                                  suite.begin, suite.end, test.failure, test.error,
+                                                  stdout, stderr
+  ?runId=<run_id>                    - Filter by run ID
+  ?testId=<test_id>                  - Filter by test ID
+  ?suiteId=<suite_id>                - Filter by suite ID
+
+Example: ws://localhost:8080/ws?eventTypes=test.begin,test.end&runId=my-run-123
+
+REST API:
+  GET  /api/tests           - List test cases (supports ?runId, ?status, ?search, ?limit, ?offset)
+  GET  /api/tests/{id}      - Get specific test case with steps
+  GET  /api/runs            - List all test runs
+  GET  /api/runs/{runId}    - Get run details with statistics
+`); err != nil {
+			logger.Debug("failed to write API index response", "error", err)
+		}
 	})
 
 	// REST API endpoints

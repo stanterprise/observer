@@ -91,7 +91,11 @@ func main() {
 			logger.Error("failed to initialize NATS publisher", "error", err)
 			os.Exit(1)
 		}
-		defer pub.Close()
+		defer func() {
+			if err := pub.Close(); err != nil {
+				logger.Error("failed to close NATS publisher", "error", err)
+			}
+		}()
 		removeChecks := registerReadiness(pub.Connected)
 		defer removeChecks()
 		logger.Info("NATS publisher enabled", "url", natsURL)

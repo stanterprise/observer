@@ -169,8 +169,8 @@ func TestMarkerPostgresIntegration(t *testing.T) {
 	})
 	t.Run("rollback rejects loss and preserves representable collections", func(t *testing.T) {
 		manager := markerTestMigrator(t, dsn)
-		// Migration 3 (run-end barriers) is independent of the marker migration: undo it first.
-		if err := manager.Steps(-1); err != nil {
+		// Migrations 3 and 4 are independent of Markers; undo them before testing the marker rollback.
+		if err := manager.Steps(-2); err != nil {
 			t.Fatal(err)
 		}
 		_, _ = manager.Close()

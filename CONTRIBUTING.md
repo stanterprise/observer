@@ -6,20 +6,21 @@ Thanks for your interest in contributing to Observer!
 
 1. Fork the repo and create a feature branch.
 2. Follow the local setup in [QUICKSTART.md](QUICKSTART.md).
-3. Make your changes with clear commit messages.
-4. Run tests:
-   - `make test`
+3. Run `make bootstrap` to install the pinned toolchain and web dependencies.
+4. Make your changes with clear commit messages.
+5. Run `mise run ci` before opening a pull request.
 5. Open a pull request with a concise description.
 
 ## Code Style
 
-- Go: run `make fmt` and `make lint` when relevant.
-- Web UI: follow existing lint and formatting rules in `web/`.
+- Go: run `mise run fmt:go` and `mise run lint:go` when relevant.
+- Web UI: run `mise run fmt:web`, `mise run lint:web`, and `mise run web:test`.
 
 ## Testing
 
-- Unit tests: `make test`
-- NATS integration tests: `make test-nats-integration` (requires NATS)
+- Unit tests: `mise run test`
+- PostgreSQL and NATS integration tests: `mise run test:integration`
+- Formatting and lint: `mise run fmt:check` and `mise run lint`
 
 ## Security
 

@@ -223,8 +223,9 @@ func runSend(ctx context.Context, args []string) error {
 	fs.StringVar(&f.out, "out", "", "write the result JSON to this file")
 	fs.BoolVar(&f.quiet, "quiet", false, "no progress lines")
 	fs.DurationVar(&f.progress, "progress", 2*time.Second, "progress interval")
+	var usageErr error
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), `usage: loadgen send [flags]
+		_, usageErr = fmt.Fprint(fs.Output(), `usage: loadgen send [flags]
 
 Drives the real ingestion gRPC server as N independent sequential shards: one
 goroutine per shard, one awaited RPC at a time, a 1s deadline per RPC, up to 3
@@ -239,7 +240,10 @@ flags:
 		fs.PrintDefaults()
 	}
 	if err := parseFlags(fs, args); err != nil {
-		return err
+		return errors.Join(err, usageErr)
+	}
+	if usageErr != nil {
+		return fmt.Errorf("print send usage: %w", usageErr)
 	}
 	spec, err := f.wl.spec(true)
 	if err != nil {
@@ -251,7 +255,9 @@ flags:
 	}
 	res, err := send(ctx, w, f, os.Stderr)
 	if res != nil {
-		printSendSummary(os.Stdout, res)
+		if err := printSendSummary(os.Stdout, res); err != nil {
+			return fmt.Errorf("write send summary: %w", err)
+		}
 		if f.out != "" {
 			if werr := writeJSONFile(f.out, res); werr != nil {
 				return fmt.Errorf("write %s: %w", f.out, werr)
@@ -266,8 +272,10 @@ flags:
 func send(ctx context.Context, w *Workload, f *sendFlags, logw io.Writer) (*SendResult, error) {
 	planned := w.Counts()
 	spec := w.Spec
-	fmt.Fprintf(logw, "send: run_id=%s workload=%s (%s) shards=%d seed=%d -> %s messages\n",
-		spec.RunID, spec.Workload, spec.Describe(), spec.Shards, spec.Seed, thousands(planned.Total))
+	if _, err := fmt.Fprintf(logw, "send: run_id=%s workload=%s (%s) shards=%d seed=%d -> %s messages\n",
+		spec.RunID, spec.Workload, spec.Describe(), spec.Shards, spec.Seed, thousands(planned.Total)); err != nil {
+		return nil, fmt.Errorf("write send summary: %w", err)
+	}
 
 	conns := make([]*grpc.ClientConn, spec.Shards)
 	defer func() {
@@ -299,6 +307,7 @@ func send(ctx context.Context, w *Workload, f *sendFlags, logw io.Writer) (*Send
 	}
 
 	stopProgress := make(chan struct{})
+	progressErr := make(chan error, 1)
 	var progressDone sync.WaitGroup
 	if !f.quiet && f.progress > 0 {
 		progressDone.Add(1)
@@ -311,8 +320,11 @@ func send(ctx context.Context, w *Workload, f *sendFlags, logw io.Writer) (*Send
 				select {
 				case <-t.C:
 					n := acked.Load()
-					fmt.Fprintf(logw, "send: %s/%s acked (%.0f msg/s)\n", thousands(int(n)), thousands(planned.Total),
-						float64(n)/time.Since(begin).Seconds())
+					if _, err := fmt.Fprintf(logw, "send: %s/%s acked (%.0f msg/s)\n", thousands(int(n)), thousands(planned.Total),
+						float64(n)/time.Since(begin).Seconds()); err != nil {
+						progressErr <- fmt.Errorf("write send progress: %w", err)
+						return
+					}
 				case <-stopProgress:
 					return
 				}
@@ -340,6 +352,11 @@ func send(ctx context.Context, w *Workload, f *sendFlags, logw io.Writer) (*Send
 	end := time.Now()
 	close(stopProgress)
 	progressDone.Wait()
+	select {
+	case err := <-progressErr:
+		return nil, err
+	default:
+	}
 
 	res := &SendResult{
 		Schema: sendSchema, Spec: spec, Target: f.target,
@@ -367,7 +384,9 @@ func send(ctx context.Context, w *Workload, f *sendFlags, logw io.Writer) (*Send
 			byKind[k] = append(byKind[k], s.byKind[k]...)
 		}
 		if s.firstFailure != nil {
-			fmt.Fprintf(logw, "send: shard %d first failure: %v\n", i, s.firstFailure)
+			if _, err := fmt.Fprintf(logw, "send: shard %d first failure: %v\n", i, s.firstFailure); err != nil {
+				return nil, fmt.Errorf("write shard failure: %w", err)
+			}
 		}
 	}
 	for k := range byKind {
@@ -421,12 +440,18 @@ func warmUp(ctx context.Context, conns []*grpc.ClientConn, timeout time.Duration
 	return nil
 }
 
-func printSendSummary(w io.Writer, r *SendResult) {
-	fmt.Fprintf(w, "SEND   run_id=%s workload=%s shards=%d messages=%s (planned %s)\n",
+func printSendSummary(w io.Writer, r *SendResult) error {
+	var writeErr error
+	write := func(format string, args ...any) {
+		if writeErr == nil {
+			_, writeErr = fmt.Fprintf(w, format, args...)
+		}
+	}
+	write("SEND   run_id=%s workload=%s shards=%d messages=%s (planned %s)\n",
 		r.Spec.RunID, r.Spec.Workload, r.Spec.Shards, thousands(r.Acked), thousands(r.Planned))
-	fmt.Fprintf(w, "SEND   %.2fs  %.0f msg/s  retries=%d drops=%d rejected=%d deadline_exceeded=%d\n",
+	write("SEND   %.2fs  %.0f msg/s  retries=%d drops=%d rejected=%d deadline_exceeded=%d\n",
 		r.Seconds, r.MsgPerSec, r.Retries, r.Drops, r.Rejected, r.DeadlineExceeded)
-	fmt.Fprintf(w, "SEND   publish latency ms  p50=%.2f p95=%.2f p99=%.2f max=%.2f\n",
+	write("SEND   publish latency ms  p50=%.2f p95=%.2f p99=%.2f max=%.2f\n",
 		r.LatencyMS.P50, r.LatencyMS.P95, r.LatencyMS.P99, r.LatencyMS.Max)
 	kinds := make([]string, 0, len(r.ByKind))
 	for k := range r.ByKind {
@@ -435,8 +460,9 @@ func printSendSummary(w io.Writer, r *SendResult) {
 	sort.Strings(kinds)
 	for _, k := range kinds {
 		ks := r.ByKind[k]
-		fmt.Fprintf(w, "SEND     %-12s n=%-6d p50=%.2f p99=%.2f max=%.2f\n", k, ks.Count, ks.Latency.P50, ks.Latency.P99, ks.Latency.Max)
+		write("SEND     %-12s n=%-6d p50=%.2f p99=%.2f max=%.2f\n", k, ks.Count, ks.Latency.P50, ks.Latency.P99, ks.Latency.Max)
 	}
+	return writeErr
 }
 
 // parseFlags parses args; -h/--help is not an error. A parse error has already

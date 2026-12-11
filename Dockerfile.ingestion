@@ -4,16 +4,18 @@
 # ============================================================================
 # Builder stage
 # ============================================================================
-FROM golang:1.25-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine AS builder
 
 # Install ca-certificates for HTTPS connections during go mod download
+# hadolint ignore=DL3018
 RUN apk add --no-cache ca-certificates
 
 WORKDIR /build
 
 # Copy go mod files and download dependencies (cached layer)
 COPY go.mod go.sum ./
-RUN go mod download && go mod verify
+RUN --mount=type=cache,target=/go/pkg/mod,sharing=locked \
+    go mod download && go mod verify
 
 # Copy only necessary source files
 COPY cmd/ingestion/ ./cmd/ingestion/
@@ -25,7 +27,9 @@ ARG TARGETARCH
 ARG VERSION=dev
 ARG COMMIT=unknown
 ARG BUILD_DATE=unknown
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
+RUN --mount=type=cache,target=/go/pkg/mod,sharing=locked \
+    --mount=type=cache,target=/root/.cache/go-build,sharing=locked \
+    CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -ldflags="-w -s -extldflags '-static' -X github.com/stanterprise/observer/pkg/version.Version=${VERSION} -X github.com/stanterprise/observer/pkg/version.Commit=${COMMIT} -X github.com/stanterprise/observer/pkg/version.BuildDate=${BUILD_DATE}" \
     -o /bin/ingestion ./cmd/ingestion
 
@@ -35,6 +39,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
 FROM alpine:3.20
 
 # Install minimal runtime dependencies
+# hadolint ignore=DL3018
 RUN apk add --no-cache ca-certificates tzdata
 
 # Copy ingestion binary from builder

@@ -1,0 +1,12 @@
+amends "hk:/Config.pkl"
+import "hk:/Builtins.pkl"
+
+steps {
+  ["go-imports"] = Builtins.go_imports
+  ["prettier"] = (Builtins.prettier) {
+    glob = List("web/**/*.{css,html,js,json,ts,tsx}")
+    prefix = List("mise", "exec", "--", "npm", "--prefix", "web", "exec", "--")
+  }
+  ["trailing-whitespace"] = Builtins.trailing_whitespace
+  ["newlines"] = Builtins.newlines
+}

@@ -4,7 +4,7 @@
 # ============================================================================
 # Builder stage - Build React application
 # ============================================================================
-FROM node:20-alpine AS builder
+FROM --platform=$BUILDPLATFORM node:24-alpine AS builder
 
 WORKDIR /build
 
@@ -12,7 +12,8 @@ WORKDIR /build
 COPY web/package*.json ./
 
 # Install all dependencies (including dev deps needed for build)
-RUN npm ci --ignore-scripts
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --ignore-scripts
 
 # Copy source code
 COPY web/ ./

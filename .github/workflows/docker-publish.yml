@@ -56,7 +56,30 @@ jobs:
         uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
+        id: buildx
         uses: docker/setup-buildx-action@v3
+
+      - name: Cache BuildKit cache mounts
+        id: cache-mounts
+        uses: actions/cache@v4
+        with:
+          path: cache-mount
+          key: buildkit-${{ runner.os }}-${{ matrix.image }}-${{ hashFiles('go.sum', 'web/package-lock.json') }}
+          restore-keys: |
+            buildkit-${{ runner.os }}-${{ matrix.image }}-
+
+      - name: Restore BuildKit cache mounts
+        uses: reproducible-containers/buildkit-cache-dance@v3
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          cache-dir: cache-mount
+          cache-map: |
+            {
+              "go-build": "/root/.cache/go-build",
+              "go-mod": "/go/pkg/mod",
+              "npm": "/root/.npm"
+            }
+          skip-extraction: ${{ steps.cache-mounts.outputs.cache-hit }}
 
       - name: Log in to Container Registry
         if: github.event_name != 'pull_request'
@@ -102,7 +125,7 @@ jobs:
       - name: Build and push Docker image
         id: build
         if: github.event_name == 'pull_request' || steps.check_sha.outputs.exists != 'true'
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}

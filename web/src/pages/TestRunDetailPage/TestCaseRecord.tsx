@@ -13,7 +13,7 @@ type TestRecordProps = {
   runId: string;
 };
 
-export default ({ test, runId }: TestRecordProps) => {
+export default function TestCaseRecord({ test, runId }: TestRecordProps) {
   return (
     <Link
       key={test.id}
@@ -80,4 +80,4 @@ export default ({ test, runId }: TestRecordProps) => {
       </Card>
     </Link>
   );
-};
+}

@@ -46,7 +46,7 @@ func TestAllEventTypes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create publisher: %v", err)
 	}
-	defer pub.Close()
+	registerTestCleanup(t, "close NATS publisher", pub.Close)
 
 	// Create a consumer to verify messages
 	consumerName := "test-all-events-consumer"
@@ -222,7 +222,9 @@ fetchLoop:
 				var event publisher.Event
 				if err := json.Unmarshal(msg.Data(), &event); err != nil {
 					t.Errorf("Failed to unmarshal event: %v", err)
-					msg.Nak()
+					if err := msg.Nak(); err != nil {
+						t.Errorf("negative-ack event: %v", err)
+					}
 					continue
 				}
 
@@ -238,7 +240,9 @@ fetchLoop:
 					t.Logf("Received unexpected event type: %s", event.Type)
 				}
 
-				msg.Ack()
+				if err := msg.Ack(); err != nil {
+					t.Errorf("acknowledge event: %v", err)
+				}
 			}
 		}
 	}

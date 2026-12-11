@@ -234,7 +234,7 @@ test_tuning_defaults() {
     NATS_PARTITIONS=64
     PROCESSOR_WORKERS=8
     NATS_ACK_WAIT=15s
-    NATS_NAK_SCHEDULE=250ms,1s,5s,15s
+    "NATS_NAK_SCHEDULE=250ms,1s,5s,15s"
     NATS_LEGACY_DRAIN=true
     PROCESSOR_SHUTDOWN_TIMEOUT=25s
     STATS_DEBOUNCE=1s
@@ -274,7 +274,7 @@ test_tuning_overrides() {
     NATS_PARTITIONS=32
     PROCESSOR_WORKERS=12
     NATS_ACK_WAIT=20s
-    NATS_NAK_SCHEDULE=100ms,500ms,2s
+    "NATS_NAK_SCHEDULE=100ms,500ms,2s"
     NATS_LEGACY_DRAIN=false
     PROCESSOR_SHUTDOWN_TIMEOUT=1m30s
     STATS_DEBOUNCE=500ms
@@ -844,11 +844,11 @@ render_matrix() {
   assert_render_count "MongoDB application password variables" '- name: MONGO_PASSWORD' 2 "${distributed_extensions}"
   assert_render_count "distributed ingestion authentication key" '- name: INGESTION_AUTH_KEY' 1 "${distributed_extensions}"
   assert_render_count "distributed mode setting" '- name: OBSERVER_MODE' 1 "${distributed_extensions}"
-  if ! grep -A 4 -F -e '- name: INGESTION_AUTH_KEY' <<< "${distributed_extensions}" | grep -Fq -e 'name: chart-test-ingestion-auth'; then
+  if ! grep -A 4 -F -e '- name: INGESTION_AUTH_KEY' <<< "${distributed_extensions}" | grep -F -e 'name: chart-test-ingestion-auth' > /dev/null; then
     echo "ERROR: ingestion authentication key must come from the configured Secret"
     exit 1
   fi
-  if ! grep -A 1 -F -e '- name: GRPC_REFLECTION' <<< "${distributed_extensions}" | grep -Fq -e 'value: "false"'; then
+  if ! grep -A 1 -F -e '- name: GRPC_REFLECTION' <<< "${distributed_extensions}" | grep -F -e 'value: "false"' > /dev/null; then
     echo "ERROR: gRPC reflection must be disabled in distributed mode"
     exit 1
   fi
@@ -860,7 +860,7 @@ render_matrix() {
   assert_render_count "AIO NATS subchart configuration" '"max_payload"' 0 "${aio_extensions}"
   assert_render_count "AIO NATS waits" 'name: wait-for-nats' 0 "${aio_extensions}"
   assert_render_count "AIO ingestion waits" 'name: wait-for-ingestion' 0 "${aio_extensions}"
-  if ! grep -A 6 -F -e '- name: MONGO_PASSWORD' <<< "${distributed_extensions}" | grep -Fq -e 'key: mongodb-passwords'; then
+  if ! grep -A 6 -F -e '- name: MONGO_PASSWORD' <<< "${distributed_extensions}" | grep -F -e 'key: mongodb-passwords' > /dev/null; then
     echo "ERROR: API and processor must use the MongoDB application-user password Secret"
     exit 1
   fi

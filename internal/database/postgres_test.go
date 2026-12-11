@@ -68,7 +68,9 @@ func TestConnectPostgresWithMigratedSchemaKeepsCompositeSuiteAndTestRelations(t 
 	if err != nil {
 		t.Fatalf("start postgres container: %v", err)
 	}
-	defer container.Terminate(ctx)
+	registerDatabaseTestCleanup(t, "terminate PostgreSQL container", func() error {
+		return container.Terminate(ctx)
+	})
 
 	host, err := container.Host(ctx)
 	if err != nil {
@@ -90,7 +92,7 @@ func TestConnectPostgresWithMigratedSchemaKeepsCompositeSuiteAndTestRelations(t 
 	if err != nil {
 		t.Fatalf("ConnectPostgresWithConfig failed: %v", err)
 	}
-	defer connection.Close()
+	registerDatabaseTestCleanup(t, "close PostgreSQL connection", connection.Close)
 
 	type columnRow struct {
 		ColumnName string
@@ -175,7 +177,9 @@ func TestRelationalModelsAutoMigrateCreatesExpectedIndexes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start postgres container: %v", err)
 	}
-	defer container.Terminate(ctx)
+	registerDatabaseTestCleanup(t, "terminate PostgreSQL container", func() error {
+		return container.Terminate(ctx)
+	})
 
 	host, err := container.Host(ctx)
 	if err != nil {
@@ -193,7 +197,7 @@ func TestRelationalModelsAutoMigrateCreatesExpectedIndexes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConnectPostgresWithConfig failed: %v", err)
 	}
-	defer connection.Close()
+	registerDatabaseTestCleanup(t, "close PostgreSQL connection", connection.Close)
 
 	if err := connection.DB.AutoMigrate(models.ModelsForMigration()...); err != nil {
 		t.Fatalf("auto-migrate models: %v", err)
