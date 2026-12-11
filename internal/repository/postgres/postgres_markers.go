@@ -24,7 +24,7 @@ type RunMarkers struct {
 }
 
 func markerPredicate(db *gorm.DB, key string, value *string) *gorm.DB {
-	if db.Dialector.Name() == "postgres" {
+	if isPostgres(db) {
 		db = db.Where("md5(run_markers.key) = md5(?)", key)
 		if value != nil {
 			db = db.Where("md5(run_markers.value) = md5(?)", *value)

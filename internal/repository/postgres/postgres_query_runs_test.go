@@ -228,7 +228,7 @@ func TestGetRunDetailVersionDetectsNonMaximumChildUpdates(t *testing.T) {
 
 func TestGetRunDetailVersionDetectsPostgresUpdatesWithoutTimestampChange(t *testing.T) {
 	repo := newTestRepository(t)
-	if repo.db.Dialector.Name() != "postgres" {
+	if !isPostgres(repo.db) {
 		t.Skip("PostgreSQL row versions are only available in PostgreSQL")
 	}
 	ctx := context.Background()
