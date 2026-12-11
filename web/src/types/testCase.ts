@@ -1,5 +1,12 @@
 import type { TestStatus } from "./common";
 
+export interface TestError {
+  errorMessage?: string;
+  stackTrace?: string;
+  timestamp?: string;
+  attachments?: Record<string, unknown>[];
+}
+
 // Attempt represents a single test attempt/retry.
 // Mirrors the current relational TestAttempt/API JSON shape used by the frontend.
 export interface Attempt {
@@ -21,7 +28,7 @@ export interface Attempt {
   stackTrace?: string;
   errorList?: string[];
   failures?: unknown[];
-  errors?: string[];
+  errors?: TestError[];
   stdout?: unknown[];
   stderr?: unknown[];
   createdAt?: string;

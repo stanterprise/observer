@@ -579,7 +579,7 @@ INFO event published event_type=test.begin id=123e4567-e89b-12d3-a456-4266141740
 
 ```bash
 # Build backend services
-make build-all
+mise run build:all
 
 # Output:
 # Building ingestion service...
@@ -592,7 +592,8 @@ make build-all
 
 ```bash
 # Start infrastructure
-make mongo-up nats-up
+mise run infra:mongo:up
+mise run infra:nats:up
 
 # Run services (separate terminals)
 ./bin/ingestion &
@@ -668,18 +669,18 @@ cd web && npm run dev
 ```bash
 git clone https://github.com/stanterprise/observer
 cd observer
-make build-all
+mise run build:all
 ````
 
 ### Running Tests
 
 ```bash
 # Unit tests
-make test
+mise run test
 
 # Integration tests (requires NATS)
-make nats-up
-make test-nats-integration
+mise run infra:nats:up
+mise run test:integration:nats
 
 # Web UI tests
 cd web && npm test

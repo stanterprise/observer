@@ -9,7 +9,7 @@
  * fallback to legacy fields when attempts array is not available.
  */
 
-import type { Test, Attempt, Step } from "@/types/testCase";
+import type { Test, Attempt, Step, TestError } from "@/types/testCase";
 
 /**
  * Get steps from the current attempt, falling back to legacy steps field
@@ -68,7 +68,7 @@ export function getTestStackTrace(test: Test): string | undefined {
  * @param test - Test document
  * @returns Error array from current attempt or legacy field
  */
-export function getTestErrors(test: Test): string[] {
+export function getTestErrors(test: Test): Array<TestError | string> {
   if (test.attempts && test.retryIndex !== undefined) {
     const currentAttempt = test.attempts[test.retryIndex];
     if (currentAttempt?.errors) {

@@ -39,7 +39,7 @@ func (r *PostgresRepository) GetTestAttachments(ctx context.Context, runID, test
 	if err := r.ensureDB(); err != nil {
 		return nil, err
 	}
-	if r.db.Name() == "postgres" {
+	if r.db.Dialector.Name() == "postgres" {
 		return r.getTestAttachmentsPostgres(ctx, runID, testID)
 	}
 
@@ -121,7 +121,7 @@ func (r *PostgresRepository) GetTestAttachmentByID(ctx context.Context, runID, t
 	if err := r.ensureDB(); err != nil {
 		return nil, err
 	}
-	if r.db.Name() == "postgres" {
+	if r.db.Dialector.Name() == "postgres" {
 		var row attachmentQueryRow
 		if err := r.db.WithContext(ctx).Raw(postgresAttachmentContentQuery, runID, testID, attachmentID).Scan(&row).Error; err != nil {
 			return nil, fmt.Errorf("load test attachment content: %w", err)

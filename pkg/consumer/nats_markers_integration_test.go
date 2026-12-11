@@ -37,6 +37,7 @@ func TestMarkerNATSIntegration(t *testing.T) {
 	if url == "" && os.Getenv("OBSERVER_NATS_TEST") != "1" {
 		t.Skip("set NATS_TEST_URL or OBSERVER_NATS_TEST=1 for Marker transport/redelivery integration")
 	}
+	usesExternalNATS := url != ""
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	if url == "" {
@@ -79,6 +80,15 @@ func TestMarkerNATSIntegration(t *testing.T) {
 	js, err := jetstream.New(nc)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if usesExternalNATS {
+		t.Cleanup(func() {
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cleanupCancel()
+			if err := js.DeleteStream(cleanupCtx, stream); err != nil {
+				t.Errorf("delete marker test stream %q: %v", stream, err)
+			}
+		})
 	}
 	subscription, err := js.CreateOrUpdateConsumer(ctx, stream, jetstream.ConsumerConfig{Durable: "marker_processor", AckPolicy: jetstream.AckExplicitPolicy})
 	if err != nil {

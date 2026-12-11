@@ -69,10 +69,10 @@ tests/
 
 **Test Commands:**
 ```bash
-make test                    # Unit tests
-make test-nats-integration  # NATS integration tests (requires NATS server)
-make test-coverage          # Coverage report
-go test -race ./...         # Race condition detection
+mise run test                # Unit tests
+mise run test:integration:nats # NATS integration tests (requires NATS server)
+mise run test:cover           # Coverage report
+mise run test:race            # Race condition detection
 go test -bench=.            # Benchmarks
 ```
 

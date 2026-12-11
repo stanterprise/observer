@@ -208,7 +208,7 @@ Examples
   scripts/loadtest/run.sh --infra-env /tmp/obs-loadtest/infra.env --repeat 5
   scripts/loadtest/run.sh --down --infra-env /tmp/obs-loadtest/infra.env
 
-Make: make loadtest WORKLOAD=w2 REPLICAS=2 RTT_MS=3 ; make loadtest-down
+mise: WORKLOAD=w2 REPLICAS=2 RTT_MS=3 mise run loadtest ; mise run loadtest:down
 EOF
 }
 

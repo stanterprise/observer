@@ -4,7 +4,7 @@
 // processor or repository package, so it measures any build and keeps compiling
 // while the processor changes.
 //
-// Most runs are driven by scripts/loadtest/run.sh (make loadtest), which builds
+// Most runs are driven by scripts/loadtest/run.sh (mise run loadtest), which builds
 // the services, starts the infrastructure in Docker, runs the phases below and
 // prints a result table and one JSON line per run. By hand:
 //
@@ -79,7 +79,7 @@ commands:
 Exit status: 0 success, 1 the run completed with a negative verdict (a check
 failed, the drain timed out) or an error occurred, 2 usage error, 130 interrupted.
 
-Most runs are driven by scripts/loadtest/run.sh (make loadtest).
+Most runs are driven by scripts/loadtest/run.sh (mise run loadtest).
 `)
 	return err
 }

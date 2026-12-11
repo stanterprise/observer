@@ -92,7 +92,7 @@ func (r *PostgresRepository) GetRunDetailVersion(ctx context.Context, runID stri
 	}
 
 	rowVersion := "CAST(updated_at AS TEXT)"
-	if r.db.Name() == "postgres" {
+	if r.db.Dialector.Name() == "postgres" {
 		rowVersion = "xmin::text"
 	}
 	query := fmt.Sprintf(`

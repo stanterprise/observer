@@ -21,7 +21,7 @@ REST reads require PostgreSQL. WebSocket connections can be accepted without NAT
 ```bash
 ./bin/api
 # or
-make build-api && ./bin/api
+mise run build:api && ./bin/api
 ```
 
 ### With PostgreSQL (recommended)
