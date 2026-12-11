@@ -39,7 +39,7 @@ The fastest way to start developing is with GitHub Codespaces—a complete, pre-
 
 Codespaces includes:
 
-- ✅ Mise-managed Go 1.26.12 with dev tools (gopls, golangci-lint, delve)
+- ✅ Mise-managed Go 1.27.5 with dev tools (gopls, golangci-lint, delve)
 - ✅ Docker and Docker Compose
 - ✅ MongoDB and NATS auto-started
 - ✅ VS Code with debugging and Go extensions

@@ -30,7 +30,7 @@ This repository is fully configured for [GitHub Codespaces](https://github.com/f
 
 The Codespace will automatically:
 
-1. ✅ Build the development container and install the mise-managed Go 1.26.12 and Node.js 24 toolchain
+1. ✅ Build the development container and install the mise-managed Go 1.27.5 and Node.js 24 toolchain
 2. ✅ Install development tools (golangci-lint, protoc, gopls, delve, TypeScript)
 3. ✅ Download Go dependencies
 4. ✅ Build all service components
@@ -57,7 +57,7 @@ docker compose ps
 
 **Backend:**
 
-- **Go 1.26.12** with gopls language server
+- **Go 1.27.5** with gopls language server
 - **Delve** debugger
 - **golangci-lint** for code quality
 - **protoc** for gRPC code generation

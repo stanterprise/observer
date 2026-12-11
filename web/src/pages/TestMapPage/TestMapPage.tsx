@@ -365,10 +365,11 @@ export function TestMapPage() {
     };
   }, [allTests.length, loading]);
 
-  useEffect(() => {
-    const totalTests = allTests.length;
+  const totalTests = allTests.length;
+  const viewportReady = mapViewport.width > 0 && mapViewport.height > 0;
 
-    if (loading || mapViewport.width === 0 || mapViewport.height === 0) {
+  useEffect(() => {
+    if (loading || !viewportReady) {
       startTransition(() => {
         setRenderedTileCount(0);
         setIsConstructingMap(false);
@@ -431,7 +432,13 @@ export function TestMapPage() {
       cancelled = true;
       window.cancelAnimationFrame(animationFrame);
     };
-  }, [constructionSignature, isProgressiveRender, loading]);
+  }, [
+    constructionSignature,
+    isProgressiveRender,
+    loading,
+    totalTests,
+    viewportReady,
+  ]);
 
   // Extract all tags with occurrence counts
   const tagOccurrences = useMemo((): Record<string, number> => {

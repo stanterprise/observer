@@ -7,6 +7,11 @@ steps {
     glob = List("web/**/*.{css,html,js,json,ts,tsx}")
     prefix = List("mise", "exec", "--", "npm", "--prefix", "web", "exec", "--")
   }
-  ["trailing-whitespace"] = Builtins.trailing_whitespace
-  ["newlines"] = Builtins.newlines
+  ["trailing-whitespace"] = (Builtins.trailing_whitespace) {
+    // Markdown can use trailing spaces for hard line breaks.
+    exclude = List("**/*.md", "stitch-export/**")
+  }
+  ["newlines"] = (Builtins.newlines) {
+    exclude = List("stitch-export/**")
+  }
 }

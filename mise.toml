@@ -8,7 +8,7 @@ GOPATH = "{{env.HOME}}/go"
 GOTOOLCHAIN = "local"
 
 [tools]
-go = "1.26.12"
+go = "1.27.5"
 node = "24.24.0"
 helm = "3.22.2"
 protoc = "37.0"

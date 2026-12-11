@@ -143,7 +143,7 @@
 <body>
     <div class="container">
         <h1>🔌 Observer WebSocket Test Client</h1>
-        
+
         <div class="controls">
             <div class="control-group">
                 <label for="wsUrl">WebSocket URL:</label>
@@ -155,11 +155,11 @@
                 <button onclick="clearEvents()" class="clear">Clear Events</button>
             </div>
         </div>
-        
+
         <div id="status" class="status disconnected">
             ❌ Disconnected
         </div>
-        
+
         <div class="stats">
             <div class="stat">
                 <div class="stat-value" id="eventCount">0</div>
@@ -178,7 +178,7 @@
                 <div class="stat-label">Steps</div>
             </div>
         </div>
-        
+
         <h2>Events Log</h2>
         <div id="events" class="events">
             <div style="color: #858585; font-style: italic;">No events received yet. Connect to start receiving events...</div>
@@ -194,15 +194,15 @@
 
         function connect() {
             const url = document.getElementById('wsUrl').value;
-            
+
             try {
                 ws = new WebSocket(url);
-                
+
                 ws.onopen = function() {
                     updateStatus(true);
                     addSystemEvent('Connected to ' + url);
                 };
-                
+
                 ws.onmessage = function(event) {
                     try {
                         const data = JSON.parse(event.data);
@@ -213,12 +213,12 @@
                         addSystemEvent('Failed to parse event: ' + event.data);
                     }
                 };
-                
+
                 ws.onerror = function(error) {
                     console.error('WebSocket error:', error);
                     addSystemEvent('WebSocket error occurred');
                 };
-                
+
                 ws.onclose = function() {
                     updateStatus(false);
                     addSystemEvent('Disconnected from server');
@@ -229,18 +229,18 @@
                 addSystemEvent('Failed to connect: ' + e.message);
             }
         }
-        
+
         function disconnect() {
             if (ws) {
                 ws.close();
             }
         }
-        
+
         function updateStatus(connected) {
             const statusDiv = document.getElementById('status');
             const connectBtn = document.getElementById('connectBtn');
             const disconnectBtn = document.getElementById('disconnectBtn');
-            
+
             if (connected) {
                 statusDiv.className = 'status connected';
                 statusDiv.textContent = '✅ Connected';
@@ -253,21 +253,21 @@
                 disconnectBtn.disabled = true;
             }
         }
-        
+
         function addEvent(data) {
             const eventsDiv = document.getElementById('events');
-            
+
             // Clear placeholder on first event
             if (eventCount === 0) {
                 eventsDiv.innerHTML = '';
             }
-            
+
             const eventDiv = document.createElement('div');
             eventDiv.className = 'event';
-            
+
             const time = new Date(data.timestamp).toLocaleTimeString();
             const typeClass = 'event-type';
-            
+
             eventDiv.innerHTML = `
                 <div class="event-time">${time}</div>
                 <div>
@@ -275,33 +275,33 @@
                 </div>
                 <div class="event-data">${JSON.stringify(data.data, null, 2)}</div>
             `;
-            
+
             eventsDiv.insertBefore(eventDiv, eventsDiv.firstChild);
             eventCount++;
             document.getElementById('eventCount').textContent = eventCount;
         }
-        
+
         function addSystemEvent(message) {
             const eventsDiv = document.getElementById('events');
-            
+
             if (eventCount === 0) {
                 eventsDiv.innerHTML = '';
             }
-            
+
             const eventDiv = document.createElement('div');
             eventDiv.className = 'event';
             eventDiv.style.borderLeftColor = '#858585';
-            
+
             const time = new Date().toLocaleTimeString();
-            
+
             eventDiv.innerHTML = `
                 <div class="event-time">${time}</div>
                 <div style="color: #858585; font-style: italic;">${message}</div>
             `;
-            
+
             eventsDiv.insertBefore(eventDiv, eventsDiv.firstChild);
         }
-        
+
         function updateStats(eventType) {
             if (eventType === 'test.begin') {
                 testBeginCount++;
@@ -314,7 +314,7 @@
                 document.getElementById('stepCount').textContent = stepCount;
             }
         }
-        
+
         function clearEvents() {
             const eventsDiv = document.getElementById('events');
             eventsDiv.innerHTML = '<div style="color: #858585; font-style: italic;">Events cleared...</div>';

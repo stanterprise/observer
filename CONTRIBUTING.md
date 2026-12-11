@@ -15,6 +15,16 @@ Thanks for your interest in contributing to Observer!
 
 - Go: run `mise run fmt:go` and `mise run lint:go` when relevant.
 - Web UI: run `mise run fmt:web`, `mise run lint:web`, and `mise run web:test`.
+- Run `mise exec -- hk check --all` to check formatting across the repository.
+
+After a Go toolchain upgrade, if an existing mise-installed analyzer reports a
+Go version mismatch, rebuild it with the pinned compiler:
+
+```bash
+mise install --locked --force \
+  go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint \
+  go:golang.org/x/vuln/cmd/govulncheck
+```
 
 ## Testing
 

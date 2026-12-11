@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { apiUrl, config } from "@/lib/config";
 import { Card, CardContent } from "@/components/Card";
@@ -31,42 +31,48 @@ export function TestDetailPage() {
   const [activeAttachment, setActiveAttachment] =
     useState<ActiveAttachment | null>(null);
 
-  const fetchTestDetail = async (
-    id: string,
-    options?: { silent?: boolean },
-  ) => {
-    const silent = options?.silent ?? false;
-    try {
-      if (!silent) {
-        setLoading(true);
+  const fetchTestDetail = useCallback(
+    async (id: string, signal: AbortSignal, silent = false) => {
+      try {
+        if (!silent) {
+          setLoading(true);
+        }
+        if (!runId) {
+          throw new Error("Run ID is required");
+        }
+        const response = await fetch(apiUrl(`/runs/${runId}/tests/${id}`), {
+          signal,
+        });
+        if (!response.ok) {
+          throw new Error(
+            `Failed to fetch test details: ${response.statusText}`,
+          );
+        }
+        const data = await response.json();
+        if (signal.aborted) return;
+        setTestDetail(data);
+        setError(null);
+      } catch (err) {
+        if (signal.aborted) return;
+        console.error("Error fetching test details:", err);
+        setError(
+          err instanceof Error ? err.message : "Failed to fetch test details",
+        );
+      } finally {
+        if (!silent && !signal.aborted) {
+          setLoading(false);
+        }
       }
-      if (!runId) {
-        throw new Error("Run ID is required");
-      }
-      const response = await fetch(apiUrl(`/runs/${runId}/tests/${id}`));
-      if (!response.ok) {
-        throw new Error(`Failed to fetch test details: ${response.statusText}`);
-      }
-      const data = await response.json();
-      setTestDetail(data);
-      setError(null);
-    } catch (err) {
-      console.error("Error fetching test details:", err);
-      setError(
-        err instanceof Error ? err.message : "Failed to fetch test details",
-      );
-    } finally {
-      if (!silent) {
-        setLoading(false);
-      }
-    }
-  };
+    },
+    [runId],
+  );
 
   useEffect(() => {
-    if (testId) {
-      fetchTestDetail(testId);
-    }
-  }, [testId]);
+    if (!testId) return;
+    const controller = new AbortController();
+    void fetchTestDetail(testId, controller.signal);
+    return () => controller.abort();
+  }, [fetchTestDetail, testId]);
 
   useEffect(() => {
     if (!runId || !testId) return;
@@ -116,14 +122,16 @@ export function TestDetailPage() {
 
   useEffect(() => {
     if (!testId || !autoRefreshEnabled) return;
+    const controller = new AbortController();
     const intervalId = window.setInterval(() => {
-      fetchTestDetail(testId, { silent: true });
+      void fetchTestDetail(testId, controller.signal, true);
     }, pollIntervalMs);
 
     return () => {
       window.clearInterval(intervalId);
+      controller.abort();
     };
-  }, [testId, autoRefreshEnabled, pollIntervalMs, runId]);
+  }, [fetchTestDetail, testId, autoRefreshEnabled, pollIntervalMs]);
 
   if (loading) {
     return (

@@ -28,7 +28,7 @@ RUN VITE_APP_VERSION=${VERSION} npm run build
 # ============================================================================
 # Go Builder stage - Build Go binaries for Linux
 # ============================================================================
-FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm AS go-builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm AS go-builder
 
 WORKDIR /build
 
