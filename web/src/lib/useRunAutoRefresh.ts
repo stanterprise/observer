@@ -20,14 +20,17 @@ type RunFetcher = (
 
 function useDocumentVisible(): boolean {
   const [visible, setVisible] = useState(
-    () => typeof document === "undefined" || document.visibilityState === "visible",
+    () =>
+      typeof document === "undefined" || document.visibilityState === "visible",
   );
 
   useEffect(() => {
-    const updateVisibility = () => setVisible(document.visibilityState === "visible");
+    const updateVisibility = () =>
+      setVisible(document.visibilityState === "visible");
     document.addEventListener("visibilitychange", updateVisibility);
     updateVisibility();
-    return () => document.removeEventListener("visibilitychange", updateVisibility);
+    return () =>
+      document.removeEventListener("visibilitychange", updateVisibility);
   }, []);
 
   return visible;

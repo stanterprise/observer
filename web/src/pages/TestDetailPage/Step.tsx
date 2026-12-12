@@ -1,6 +1,6 @@
 import { Card, CardContent } from "@/components/Card";
 import { TagList } from "@/components/TagList";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   ChevronRight,
   ChevronDown,
@@ -58,11 +58,6 @@ export const Step = ({
         ? "bg-(--stitch-surface-low)"
         : "bg-(--stitch-surface-highest)";
   const categoryLabel = step.category || step.type;
-
-  // Update local state when global state changes
-  useEffect(() => {
-    setIsExpanded(globalExpandAll ?? false);
-  }, [globalExpandAll]);
 
   return (
     <div className={depth > 0 ? "relative pl-4" : undefined}>
@@ -259,7 +254,7 @@ export const Step = ({
         <div className="ml-3 space-y-2">
           {step.steps?.map((subStep) => (
             <Step
-              key={subStep.id}
+              key={`${subStep.id}-${globalExpandAll}`}
               step={subStep}
               globalExpandAll={globalExpandAll}
               timelineContext={timelineContext}

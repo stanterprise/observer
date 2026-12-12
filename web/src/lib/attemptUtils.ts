@@ -9,7 +9,7 @@
  * fallback to legacy fields when attempts array is not available.
  */
 
-import type { Test, Attempt, Step } from "@/types/testCase";
+import type { Test, Attempt, Step, TestError } from "@/types/testCase";
 
 /**
  * Get steps from the current attempt, falling back to legacy steps field
@@ -68,7 +68,7 @@ export function getTestStackTrace(test: Test): string | undefined {
  * @param test - Test document
  * @returns Error array from current attempt or legacy field
  */
-export function getTestErrors(test: Test): any[] {
+export function getTestErrors(test: Test): Array<TestError | string> {
   if (test.attempts && test.retryIndex !== undefined) {
     const currentAttempt = test.attempts[test.retryIndex];
     if (currentAttempt?.errors) {
@@ -84,9 +84,11 @@ export function getTestErrors(test: Test): any[] {
  * @param test - Test document
  * @returns Attachments from current attempt or legacy field
  */
-export function getTestAttachments(test: Test): Record<string, any>[] {
+export function getTestAttachments(test: Test): Record<string, unknown>[] {
   const currentAttempt = getCurrentAttempt(test);
-  const attachments = [...(currentAttempt?.attachments || test.attachments || [])];
+  const attachments = [
+    ...(currentAttempt?.attachments || test.attachments || []),
+  ];
   const collectSteps = (steps: Step[]) => {
     for (const step of steps) {
       attachments.push(...(step.attachments || []));
@@ -103,7 +105,7 @@ export function getTestAttachments(test: Test): Record<string, any>[] {
  * @param test - Test document
  * @returns Failures from current attempt or legacy field
  */
-export function getTestFailures(test: Test): any[] {
+export function getTestFailures(test: Test): unknown[] {
   if (test.attempts && test.retryIndex !== undefined) {
     const currentAttempt = test.attempts[test.retryIndex];
     if (currentAttempt?.failures) {
@@ -145,7 +147,7 @@ export function getCurrentAttempt(test: Test): Attempt | undefined {
  */
 export function getAttemptByIndex(
   test: Test,
-  index: number
+  index: number,
 ): Attempt | undefined {
   if (test.attempts && index >= 0 && index < test.attempts.length) {
     return test.attempts[index];
@@ -195,7 +197,7 @@ export function getAttemptStatistics(test: Test): {
       }
       return acc;
     },
-    { passed: 0, failed: 0, other: 0 }
+    { passed: 0, failed: 0, other: 0 },
   );
 
   return {

@@ -40,10 +40,7 @@ export function TestRunTimelinePage() {
   const [error, setError] = useState<string | null>(null);
 
   const fetchRunDetail = useCallback(
-    async (
-      id: string,
-      options: RunFetchOptions,
-    ): Promise<RunFetchOutcome> => {
+    async (id: string, options: RunFetchOptions): Promise<RunFetchOutcome> => {
       const silent = options?.silent ?? false;
       const shouldIgnore = options?.shouldIgnore ?? (() => false);
 

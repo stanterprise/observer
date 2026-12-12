@@ -52,8 +52,9 @@ func runReset(ctx context.Context, args []string) error {
 	skipPG := fs.Bool("skip-pg", false, "keep the PostgreSQL data")
 	skipMongo := fs.Bool("skip-mongo", false, "keep the Mongo collections")
 	force := fs.Bool("force", false, "allow resetting servers that are not on this machine (loopback)")
+	var usageErr error
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), `usage: loadgen reset [flags]
+		_, usageErr = fmt.Fprint(fs.Output(), `usage: loadgen reset [flags]
 
 Returns the system to an empty state between runs: deletes the JetStream stream
 (and with it every consumer), truncates every PostgreSQL table of the current
@@ -66,7 +67,10 @@ flags:
 		fs.PrintDefaults()
 	}
 	if err := parseFlags(fs, args); err != nil {
-		return err
+		return errors.Join(err, usageErr)
+	}
+	if usageErr != nil {
+		return fmt.Errorf("print reset usage: %w", usageErr)
 	}
 	if (!*skipNATS && nf.url == "") || (!*skipPG && *dsn == "") || (!*skipMongo && *mongoURI == "") {
 		return usagef("NATS url, --dsn and --mongo-uri are required unless the matching --skip-* is given")

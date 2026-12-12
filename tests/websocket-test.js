@@ -2,7 +2,7 @@
 
 /**
  * Simple WebSocket test client for Observer
- * 
+ *
  * Usage: node websocket-test.js [ws-url]
  */
 

@@ -1,7 +1,6 @@
 package consumer
 
 import (
-	"os"
 	"testing"
 	"time"
 )
@@ -138,17 +137,11 @@ func TestLoadReconciliationConfigFromEnv(t *testing.T) {
 				"RECONCILIATION_CLEANUP_INTERVAL",
 			}
 			for _, key := range envKeys {
-				os.Unsetenv(key)
+				t.Setenv(key, "")
 			}
 
-			// Set test environment variables
 			for key, value := range tt.envVars {
-				os.Setenv(key, value)
-			}
-
-			// Clean up
-			for key := range tt.envVars {
-				os.Unsetenv(key)
+				t.Setenv(key, value)
 			}
 		})
 	}

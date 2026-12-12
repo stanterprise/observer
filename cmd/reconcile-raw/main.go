@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -123,17 +124,21 @@ func main() {
 	}
 }
 
-func parseSentFile(path string) ([]Event, error) {
+func parseSentFile(path string) (events []Event, retErr error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
+	defer func() {
+		if err := file.Close(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close %s: %w", path, err))
+		}
+	}()
 
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 1024*1024), 32*1024*1024)
 
-	events := make([]Event, 0, 1024)
+	events = make([]Event, 0, 1024)
 	lineNo := 0
 
 	for scanner.Scan() {
@@ -156,17 +161,21 @@ func parseSentFile(path string) ([]Event, error) {
 	return events, nil
 }
 
-func parseReceivedFile(path string) ([]Event, error) {
+func parseReceivedFile(path string) (events []Event, retErr error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
+	defer func() {
+		if err := file.Close(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close %s: %w", path, err))
+		}
+	}()
 
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 1024*1024), 32*1024*1024)
 
-	events := make([]Event, 0, 1024)
+	events = make([]Event, 0, 1024)
 	lineNo := 0
 
 	for scanner.Scan() {
@@ -635,12 +644,7 @@ func writeRetainedRecords(r Report, outPrefix string) error {
 
 	pairs := make([]ReconciledRecord, 0, len(r.ReconciledPairs))
 	for _, p := range r.ReconciledPairs {
-		pairs = append(pairs, ReconciledRecord{
-			Pass:     p.Pass,
-			MatchKey: p.MatchKey,
-			Sent:     p.Sent,
-			Received: p.Received,
-		})
+		pairs = append(pairs, ReconciledRecord(p))
 	}
 	if err := writeJSONLines(outPrefix+"-reconciled.jsonl", pairs); err != nil {
 		return err
@@ -660,12 +664,16 @@ func writeRetainedRecords(r Report, outPrefix string) error {
 	return nil
 }
 
-func writeJSONLines(path string, records any) error {
+func writeJSONLines(path string, records any) (retErr error) {
 	file, err := os.Create(path)
 	if err != nil {
 		return fmt.Errorf("create %s: %w", path, err)
 	}
-	defer file.Close()
+	defer func() {
+		if err := file.Close(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close %s: %w", path, err))
+		}
+	}()
 
 	enc := json.NewEncoder(file)
 

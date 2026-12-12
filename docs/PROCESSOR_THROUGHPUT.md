@@ -4,7 +4,7 @@ How the throughput of the partitioned event pipeline is measured, the baseline i
 
 ## Method
 
-The [load-test harness](../tests/loadgen/README.md) (`make loadtest`, [`scripts/loadtest/run.sh`](../scripts/loadtest/run.sh)) drives the real ingestion server with deterministic workloads, lets the processors drain the stream, verifies the persisted data (tests, steps, failures, `run_stats`, run end, empty DLQ, no backlog) and prints one JSON result line.
+The [load-test harness](../tests/loadgen/README.md) (`mise run loadtest`, [`scripts/loadtest/run.sh`](../scripts/loadtest/run.sh)) drives the real ingestion server with deterministic workloads, lets the processors drain the stream, verifies the persisted data (tests, steps, failures, `run_stats`, run end, empty DLQ, no backlog) and prints one JSON result line.
 
 - Workloads: `w1` (100 tests × 10 steps), `w2` (4 tests × 1000 steps, depth ≤ 8), `w3` (400 tests without steps), `heavy` (1 test × 20,000 steps, depth 30).
 - Throughput = messages / processing seconds after the send (`--mode backlog`), or send start to drained (`--mode live`).
@@ -13,7 +13,7 @@ The [load-test harness](../tests/loadgen/README.md) (`make loadtest`, [`scripts/
 - Results are only comparable on the same host under the same load. Repeat runs (`--repeat 3`) and compare medians.
 
 ```bash
-make loadtest WORKLOAD=w1 REPLICAS=2 WORKERS=8 PARTITIONS=64 RTT_MS=3 REPEAT=3 RESULTS=/tmp/results.jsonl
+WORKLOAD=w1 REPLICAS=2 WORKERS=8 PARTITIONS=64 RTT_MS=3 REPEAT=3 RESULTS=/tmp/results.jsonl mise run loadtest
 ```
 
 ## Baseline (before partitioning)

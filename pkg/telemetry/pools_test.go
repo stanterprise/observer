@@ -105,14 +105,14 @@ func TestPostgresPoolRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	registerTestCleanup(t, "close database connection", conn.Close)
 
 	tel := startTelemetry(t, testConfig())
 	wantValue(t, scrape(t, tel), "observer_postgres_pool_in_use_connections", map[string]string{"pool": "pg_early"}, 1)
 
 	// Registering the same name replaces the pool.
 	other := sql.OpenDB(fakeConnector{})
-	defer other.Close()
+	registerTestCleanup(t, "close replacement database pool", other.Close)
 	RegisterPostgresPool("pg_early", other)
 	wantValue(t, scrape(t, tel), "observer_postgres_pool_in_use_connections", map[string]string{"pool": "pg_early"}, 0)
 

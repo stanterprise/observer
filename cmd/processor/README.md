@@ -32,7 +32,7 @@ docker compose up -d postgres mongodb nats
 Then run the processor:
 
 ```bash
-make build-processor
+mise run build:processor
 DATABASE_URL='postgres://observer:observer@localhost:5432/observer?sslmode=disable' \
 MONGODB_URI='mongodb://root:password@localhost:27017/observer?authSource=admin' \
 NATS_URL='nats://localhost:4222' \

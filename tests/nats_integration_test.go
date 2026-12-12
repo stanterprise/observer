@@ -74,7 +74,7 @@ func TestNATSIntegration(t *testing.T) {
 
 	// Create a gRPC client
 	ctx := context.Background()
-	conn, err := grpc.DialContext(ctx, "bufnet",
+	conn, err := grpc.NewClient("passthrough:///bufnet",
 		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) {
 			return testListener.Dial()
 		}),
@@ -83,7 +83,7 @@ func TestNATSIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to dial bufnet: %v", err)
 	}
-	defer conn.Close()
+	registerTestCleanup(t, "close bufconn client", conn.Close)
 
 	client := observer.NewTestEventCollectorClient(conn)
 
@@ -184,7 +184,9 @@ func TestNATSIntegration(t *testing.T) {
 		msgReceived := false
 		for msg := range msgs.Messages() {
 			msgReceived = true
-			msg.Ack()
+			if err := msg.Ack(); err != nil {
+				t.Errorf("Failed to ack message: %v", err)
+			}
 
 			var event publisher.Event
 			if err := json.Unmarshal(msg.Data(), &event); err != nil {
@@ -229,7 +231,9 @@ func TestNATSIntegration(t *testing.T) {
 		msgReceived := false
 		for msg := range msgs.Messages() {
 			msgReceived = true
-			msg.Ack()
+			if err := msg.Ack(); err != nil {
+				t.Errorf("Failed to ack message: %v", err)
+			}
 
 			var event publisher.Event
 			if err := json.Unmarshal(msg.Data(), &event); err != nil {
@@ -275,7 +279,9 @@ func TestNATSIntegration(t *testing.T) {
 		msgReceived := false
 		for msg := range msgs.Messages() {
 			msgReceived = true
-			msg.Ack()
+			if err := msg.Ack(); err != nil {
+				t.Errorf("Failed to ack message: %v", err)
+			}
 
 			var event publisher.Event
 			if err := json.Unmarshal(msg.Data(), &event); err != nil {

@@ -30,12 +30,12 @@ This repository is fully configured for [GitHub Codespaces](https://github.com/f
 
 The Codespace will automatically:
 
-1. ✅ Build the Go 1.23 development container with Node.js LTS
+1. ✅ Build the development container and install the mise-managed Go 1.27.5 and Node.js 24 toolchain
 2. ✅ Install development tools (golangci-lint, protoc, gopls, delve, TypeScript)
 3. ✅ Download Go dependencies
 4. ✅ Build all service components
 5. ✅ Run tests to verify setup
-6. ✅ Start MongoDB and NATS containers
+6. ✅ Start PostgreSQL and NATS containers
 7. ✅ Create `.env` file from template
 
 This process takes **2-3 minutes** on first launch. Subsequent launches are faster.
@@ -44,7 +44,7 @@ This process takes **2-3 minutes** on first launch. Subsequent launches are fast
 
 ### Infrastructure Services (Auto-Started)
 
-- **MongoDB** - Database on port 27017
+- **PostgreSQL** - Database on port 5432
 - **NATS JetStream** - Message broker on port 4222
 
 Check status:
@@ -57,20 +57,20 @@ docker compose ps
 
 **Backend:**
 
-- **Go 1.23** with gopls language server
+- **Go 1.27.5** with gopls language server
 - **Delve** debugger
 - **golangci-lint** for code quality
 - **protoc** for gRPC code generation
 
 **Frontend:**
 
-- **Node.js LTS** with npm and Yarn
+- **Node.js 24** with npm
 - **TypeScript** compiler and language tools
 
 **Infrastructure:**
 
 - **Docker and Docker Compose**
-- **Make** for build automation
+- **mise** for tool versions and task automation
 
 ### Environment Variables
 
@@ -84,7 +84,7 @@ NATS_URL=nats://localhost:4222
 View all variables:
 
 ```bash
-make env-print
+env | grep -E '^(POSTGRES_DSN|DATABASE_URL|NATS_URL)='
 ```
 
 ### VS Code Extensions
@@ -98,46 +98,40 @@ Pre-installed and configured:
 - Docker management
 - GitHub Copilot
 - Protobuf syntax
-- Makefile tools
+- mise tasks
 
 ## 📝 Common Tasks
 
 ### Build All Components
 
 ```bash
-make build-all
+mise run build:all
 ```
 
 Builds:
 
-- `bin/observer` - Legacy monolithic server
 - `bin/ingestion` - Ingestion service
 - `bin/processor` - Processor service
 - `bin/api` - API service
+- `bin/migrate` - PostgreSQL migrations
 
 ### Run Tests
 
 ```bash
 # All tests
-make test
+mise run test
 
 # With coverage
-make test-cover
+mise run test:cover
 
 # With race detector
-make test-race
+mise run test:race
 
 # NATS integration tests
-make test-nats-integration
+mise run test:integration
 ```
 
 ### Start Services
-
-**Legacy Monolithic Mode:**
-
-```bash
-make run-dev
-```
 
 **Distributed Mode:**
 
@@ -156,26 +150,26 @@ make run-dev
 
 ```bash
 # Open MongoDB shell
-make mongo-shell
+mise run infra:mongo:shell
 
 # View logs
-make mongo-logs
+mise run infra:mongo:logs
 
 # Reset database
-make mongo-reset
+mise run infra:mongo:reset
 ```
 
 ### Code Quality
 
 ```bash
 # Format code
-make fmt
+mise run fmt
 
 # Lint code
-make lint
+mise run lint
 
 # Vet code
-make vet
+go vet ./...
 ```
 
 ## 🐛 Debugging
@@ -283,7 +277,8 @@ Start MongoDB and NATS:
 # Use cached test results when appropriate
 
 go test -count=1 ./... # Skip cache
-make mongo-up nats-up
+mise run infra:mongo:up
+mise run infra:nats:up
 
 # Focus on specific package
 
@@ -298,7 +293,7 @@ MONGODB_URI=mongodb://root:password@localhost:27017/observer?authSource=admin
 docker compose logs -f
 
 # Specific service
-docker compose logs -f db
+docker compose logs -f postgres
 docker compose logs -f nats
 ```
 
@@ -314,7 +309,7 @@ go get -u github.com/nats-io/nats.go@latest
 go mod tidy
 
 # Install new dev tools
-make tools
+mise install
 ```
 
 ## 🧹 Cleanup
@@ -323,13 +318,13 @@ make tools
 
 ```bash
 # Clean build artifacts
-make clean
+mise run clean
 
 # Stop and remove all containers
 docker compose down -v
 
 # Restart infrastructure
-docker compose up -d db nats
+docker compose up -d postgres nats
 ```
 
 ### Rebuild Codespace
@@ -357,7 +352,7 @@ docker ps
 
 # Restart services
 docker compose down
-docker compose up -d db nats
+docker compose up -d postgres nats
 
 # Check service health
 docker compose ps
@@ -367,11 +362,11 @@ docker compose ps
 
 ```bash
 # Clean everything
-make clean
-make clean-cache
+mise run clean
+mise run clean:cache
 
 # Rebuild
-make build-all
+mise run build:all
 ```
 
 ### Port Conflicts
@@ -388,10 +383,10 @@ kill -9 <PID>
 
 ```bash
 # Reinstall tools
-make tools
+mise install
 
 # Install specific tool
-go install golang.org/x/tools/gopls@latest
+mise exec -- gopls version
 ```
 
 ### Database Connection Issues
@@ -404,13 +399,13 @@ docker compose ps mongodb
 docker compose exec mongodb mongosh --username root --password password --authenticationDatabase admin --eval "db.adminCommand({ ping: 1 })" observer
 
 # Reset database
-make mongo-reset
+mise run infra:mongo:reset
 ```
 
 ## 💬 Getting Help
 
 - Check the [.devcontainer/README.md](.devcontainer/README.md) for detailed configuration
-- Review [Makefile](Makefile) for available commands
+- Run `mise tasks ls` for available commands
 - See [Architecture Documentation](docs/architecture/) for system design
 
 ---

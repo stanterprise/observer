@@ -4,16 +4,18 @@
 # ============================================================================
 # Builder stage
 # ============================================================================
-FROM golang:1.25-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS builder
 
 # Install ca-certificates for HTTPS connections
+# hadolint ignore=DL3018
 RUN apk add --no-cache ca-certificates
 
 WORKDIR /build
 
 # Copy go mod files and download dependencies (cached layer)
 COPY go.mod go.sum ./
-RUN go mod download && go mod verify
+RUN --mount=type=cache,target=/go/pkg/mod,sharing=locked \
+    go mod download && go mod verify
 
 # Copy only necessary source files
 COPY cmd/api/ ./cmd/api/
@@ -28,7 +30,9 @@ ARG TARGETARCH
 ARG VERSION=dev
 ARG COMMIT=unknown
 ARG BUILD_DATE=unknown
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
+RUN --mount=type=cache,target=/go/pkg/mod,sharing=locked \
+    --mount=type=cache,target=/root/.cache/go-build,sharing=locked \
+    CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -ldflags="-w -s -X github.com/stanterprise/observer/pkg/version.Version=${VERSION} -X github.com/stanterprise/observer/pkg/version.Commit=${COMMIT} -X github.com/stanterprise/observer/pkg/version.BuildDate=${BUILD_DATE}" \
     -o /bin/api ./cmd/api && \
     CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
@@ -41,6 +45,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
 FROM alpine:3.20
 
 # Install runtime dependencies
+# hadolint ignore=DL3018
 RUN apk add --no-cache ca-certificates tzdata
 
 # Copy API binary from builder

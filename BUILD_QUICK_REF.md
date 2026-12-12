@@ -3,15 +3,15 @@
 ## Build
 
 ```bash
-make build-all
+mise run build:all
 ```
 
 ## Run (local binaries + local infra)
 
 ```bash
-make mongo-up
+mise run infra:mongo:up
 docker compose up -d postgres
-make nats-up
+mise run infra:nats:up
 
 NATS_URL=nats://localhost:4222 ./bin/ingestion
 
@@ -36,17 +36,16 @@ docker compose --profile aio up -d
 ## Test
 
 ```bash
-make test
+mise run test
 
 # NATS integration tests (requires NATS running)
-make nats-up
-make test-nats-integration
+mise run test:integration:nats
 ```
 
 ## Format / lint
 
 ```bash
-make fmt
-make lint
-make vet
+mise run fmt
+mise run lint
+go vet ./...
 ```

@@ -48,7 +48,7 @@ Legacy unit tests using in-process bufconn:
 ### All Tests (Unit Tests Only)
 
 ```bash
-make test
+mise run test
 # or
 go test ./tests -v
 ```
@@ -57,10 +57,10 @@ go test ./tests -v
 
 ```bash
 # Start NATS
-make nats-up
+mise run infra:nats:up
 
 # Run tests
-NATS_TEST_URL=nats://localhost:4222 make test-nats-integration
+mise run test:integration:nats
 # or
 NATS_TEST_URL=nats://localhost:4222 go test ./tests -v
 ```
@@ -218,13 +218,13 @@ func TestMyIntegration(t *testing.T) {
 
 ```yaml
 - name: Run Unit Tests
-  run: make test
+  run: mise run test
 
 - name: Start NATS
-  run: make nats-up
+  run: mise run infra:nats:up
 
 - name: Run Integration Tests
-  run: NATS_TEST_URL=nats://localhost:4222 make test-nats-integration
+  run: mise run test:integration:nats
   env:
     NATS_TEST_URL: nats://localhost:4222
 ```

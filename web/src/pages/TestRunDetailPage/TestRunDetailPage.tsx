@@ -60,10 +60,7 @@ export function TestRunDetailPage() {
   const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set());
 
   const fetchRunDetail = useCallback(
-    async (
-      id: string,
-      options: RunFetchOptions,
-    ): Promise<RunFetchOutcome> => {
+    async (id: string, options: RunFetchOptions): Promise<RunFetchOutcome> => {
       const silent = options?.silent ?? false;
       const shouldIgnore = options?.shouldIgnore ?? (() => false);
       const revision = markerRevision.current;
@@ -100,12 +97,7 @@ export function TestRunDetailPage() {
     [],
   );
 
-  useRunAutoRefresh(
-    runId,
-    autoRefreshEnabled,
-    pollIntervalMs,
-    fetchRunDetail,
-  );
+  useRunAutoRefresh(runId, autoRefreshEnabled, pollIntervalMs, fetchRunDetail);
 
   useEffect(() => {
     if (!runId) return;
@@ -407,12 +399,20 @@ export function TestRunDetailPage() {
       <PageTitle title={`Test Run · ${runDetail.name || runDetail.id}`} />
       <div className="flex flex-wrap items-start justify-between gap-4 rounded bg-(--stitch-surface-low) p-4">
         <MarkerChips markers={runDetail.markers} />
-        <MarkerEditor runs={[runDetail]} onUpdated={(result) => {
-          markerRevision.current++;
-          invalidateRunDetailRequest(runDetail.id);
-          const updated = result.runs.find((run) => run.runId === runDetail.id);
-          if (updated) setRunDetail((current) => current ? { ...current, markers: updated.markers } : current);
-        }} />
+        <MarkerEditor
+          runs={[runDetail]}
+          onUpdated={(result) => {
+            markerRevision.current++;
+            invalidateRunDetailRequest(runDetail.id);
+            const updated = result.runs.find(
+              (run) => run.runId === runDetail.id,
+            );
+            if (updated)
+              setRunDetail((current) =>
+                current ? { ...current, markers: updated.markers } : current,
+              );
+          }}
+        />
       </div>
       {/* Header with improved visual design */}
       <div className="flex items-center justify-between">

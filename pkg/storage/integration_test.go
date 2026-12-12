@@ -11,6 +11,15 @@ import (
 	"github.com/stanterprise/observer/pkg/storage"
 )
 
+func registerIntegrationTestCleanup(t *testing.T, description string, cleanup func() error) {
+	t.Helper()
+	t.Cleanup(func() {
+		if err := cleanup(); err != nil {
+			t.Errorf("%s: %v", description, err)
+		}
+	})
+}
+
 // TestStorageIntegration demonstrates the complete storage flow
 func TestStorageIntegration(t *testing.T) {
 	// Create temporary directory for test
@@ -18,7 +27,7 @@ func TestStorageIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create temp dir: %v", err)
 	}
-	defer os.RemoveAll(tmpDir)
+	registerIntegrationTestCleanup(t, "remove temporary directory", func() error { return os.RemoveAll(tmpDir) })
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 
@@ -34,7 +43,7 @@ func TestStorageIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("failed to create driver: %v", err)
 		}
-		defer driver.Close()
+		registerIntegrationTestCleanup(t, "close storage driver", driver.Close)
 
 		ctx := context.Background()
 
@@ -69,7 +78,11 @@ func TestStorageIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatalf("failed to download: %v", err)
 			}
-			defer reader.Close()
+			t.Cleanup(func() {
+				if err := reader.Close(); err != nil {
+					t.Errorf("close downloaded attachment: %v", err)
+				}
+			})
 
 			downloaded, err := io.ReadAll(reader)
 			if err != nil {
@@ -86,7 +99,7 @@ func TestStorageIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatalf("failed to download: %v", err)
 			}
-			defer reader.Close()
+			registerIntegrationTestCleanup(t, "close downloaded attachment", reader.Close)
 
 			downloaded, err := io.ReadAll(reader)
 			if err != nil {
@@ -187,7 +200,7 @@ func TestDriverFactory(t *testing.T) {
 			}
 
 			if err == nil {
-				defer driver.Close()
+				registerIntegrationTestCleanup(t, "close storage driver", driver.Close)
 				if driver.Name() != tt.wantName {
 					t.Errorf("driver.Name() = %v, want %v", driver.Name(), tt.wantName)
 				}

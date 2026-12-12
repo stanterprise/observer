@@ -1,0 +1,371 @@
+[settings]
+experimental = true
+lockfile = true
+
+[env]
+HK_MISE = "1"
+GOPATH = "{{env.HOME}}/go"
+GOTOOLCHAIN = "local"
+
+[tools]
+go = "1.27.5"
+node = "24.24.0"
+helm = "3.22.2"
+protoc = "37.0"
+hk = "2.16.0"
+osv-scanner = "2.7.1"
+shellcheck = "0.12.0"
+"go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint" = "2.16.0"
+"go:github.com/rhysd/actionlint/cmd/actionlint" = "1.7.12"
+"go:google.golang.org/protobuf/cmd/protoc-gen-go" = "1.36.12"
+"go:google.golang.org/grpc/cmd/protoc-gen-go-grpc" = "1.6.2"
+"go:golang.org/x/tools/cmd/goimports" = "0.38.0"
+"go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"
+"go:golang.org/x/tools/gopls" = "0.22.0"
+"go:github.com/go-delve/delve/cmd/dlv" = "1.25.2"
+
+[tasks."build:ingestion"]
+description = "Build the ingestion service"
+run = "bash scripts/mise-build-go.sh ingestion ./cmd/ingestion"
+sources = ["cmd/ingestion/**/*.go", "pkg/**/*.go", "internal/**/*.go", "go.mod", "go.sum"]
+outputs = ["bin/ingestion"]
+
+[tasks."build:processor"]
+description = "Build the processor service"
+run = "bash scripts/mise-build-go.sh processor ./cmd/processor"
+sources = ["cmd/processor/**/*.go", "pkg/**/*.go", "internal/**/*.go", "go.mod", "go.sum"]
+outputs = ["bin/processor"]
+
+[tasks."build:api"]
+description = "Build the API service"
+run = "bash scripts/mise-build-go.sh api ./cmd/api"
+sources = ["cmd/api/**/*.go", "pkg/**/*.go", "internal/**/*.go", "go.mod", "go.sum"]
+outputs = ["bin/api"]
+
+[tasks."build:migrate"]
+description = "Build the database migration binary"
+run = "bash scripts/mise-build-go.sh migrate ./cmd/migrate"
+sources = ["cmd/migrate/**/*.go", "internal/**/*.go", "migrations/**/*.sql", "go.mod", "go.sum"]
+outputs = ["bin/migrate"]
+
+[tasks."build:all"]
+description = "Build all Go services"
+depends = ["build:ingestion", "build:processor", "build:api", "build:migrate"]
+
+[tasks.test]
+description = "Run all Go tests"
+run = "go test ./..."
+
+[tasks.vet]
+description = "Run go vet"
+run = "go vet ./..."
+
+[tasks."test:race"]
+description = "Run all Go tests with the race detector"
+run = "go test -race ./..."
+
+[tasks."test:cover"]
+description = "Run Go tests with coverage"
+run = "go test -coverprofile=coverage.out ./..."
+outputs = ["coverage.out"]
+
+[tasks."test:integration:postgres"]
+description = "Run PostgreSQL integration tests with testcontainers"
+run = "OBSERVER_POSTGRES_TEST=1 go test -count=1 ./..."
+
+[tasks."test:integration:nats"]
+description = "Run NATS integration tests with testcontainers"
+run = "OBSERVER_NATS_TEST=1 go test -count=1 ./..."
+
+[tasks."test:integration"]
+description = "Run PostgreSQL and NATS integration tests"
+run = "OBSERVER_POSTGRES_TEST=1 OBSERVER_NATS_TEST=1 go test -count=1 ./..."
+
+[tasks."test:integration:mongo"]
+description = "Run MongoDB integration tests"
+run = "OBSERVER_MONGO_TEST=1 go test -count=1 ./..."
+
+[tasks."fmt:go"]
+description = "Format Go code with goimports"
+run = "git ls-files -z '*.go' | xargs -0 goimports -w"
+
+[tasks."fmt:web"]
+description = "Format web code with Prettier"
+run = "npm run format"
+dir = "web"
+
+[tasks.fmt]
+description = "Format Go and web code"
+depends = ["fmt:go", "fmt:web"]
+
+[tasks."fmt:check:go"]
+description = "Check Go formatting"
+run = "test -z \"$(git ls-files -z '*.go' | xargs -0 goimports -d)\""
+
+[tasks."fmt:check:web"]
+description = "Check web formatting"
+run = "npm run format:check"
+dir = "web"
+
+[tasks."fmt:check"]
+description = "Check Go and web formatting"
+depends = ["fmt:check:go", "fmt:check:web"]
+
+[tasks."lint:go"]
+description = "Lint Go code"
+run = "golangci-lint run ./..."
+
+[tasks."lint:web"]
+description = "Lint and typecheck the web app"
+run = "npm run lint && npm run typecheck"
+dir = "web"
+
+[tasks."lint:actions"]
+description = "Lint GitHub Actions workflows"
+run = "actionlint -shellcheck="
+
+[tasks."lint:docker"]
+description = "Lint Dockerfiles"
+run = "for file in Dockerfile.aio Dockerfile.api Dockerfile.ingestion Dockerfile.processor Dockerfile.web; do docker run --rm -i hadolint/hadolint:v2.16.1 < \"$file\"; done"
+
+[tasks."lint:shell"]
+description = "Lint shell scripts"
+run = "find scripts .devcontainer -type f -name '*.sh' -print0 | xargs -0 shellcheck"
+
+[tasks.lint]
+description = "Lint Go, web, workflows, Dockerfiles and shell scripts"
+depends = ["lint:go", "lint:web", "lint:actions", "lint:docker", "lint:shell"]
+
+[tasks."deps:tidy"]
+description = "Tidy Go modules"
+run = "go mod tidy"
+
+[tasks."deps:tidy:check"]
+description = "Check that Go modules are tidy"
+run = "go mod tidy -diff"
+
+[tasks."deps:vuln"]
+description = "Check reachable Go code for known vulnerabilities"
+run = "govulncheck ./..."
+
+[tasks."deps:osv"]
+description = "Scan repository dependency lockfiles for known vulnerabilities"
+run = "osv-scanner scan source -r ."
+
+[tasks."deps:check"]
+description = "Run dependency consistency and vulnerability checks"
+depends = ["deps:tidy:check", "deps:vuln", "deps:osv"]
+
+[tasks."gen:go"]
+description = "Run go generate"
+run = "go generate ./..."
+
+[tasks."gen:proto"]
+description = "Generate Go protobuf code when local proto sources exist"
+run = "if [ -d proto ] && find proto -name '*.proto' -print -quit | grep -q .; then protoc --go_out=. --go_opt=paths=source_relative --go-grpc_out=. --go-grpc_opt=paths=source_relative $(find proto -name '*.proto' -print); else echo 'No local proto sources; skipping.'; fi"
+
+[tasks."tools:install"]
+description = "Install the pinned mise toolchain"
+run = "mise install"
+
+[tasks.clean]
+description = "Remove build and coverage artifacts"
+run = "rm -rf bin coverage.out"
+
+[tasks."clean:cache"]
+description = "Clear Go build and test caches"
+run = "go clean -cache -testcache"
+
+[tasks."coverage:report"]
+description = "Open the HTML coverage report"
+run = "if [ -f coverage.out ]; then go tool cover -html=coverage.out; else echo 'coverage.out not found; run mise run test:cover first' >&2; exit 1; fi"
+
+[tasks."web:install"]
+description = "Install locked web dependencies"
+run = "npm ci"
+dir = "web"
+
+[tasks."web:dev"]
+description = "Run the web development server"
+run = "npm run dev"
+dir = "web"
+
+[tasks."web:build"]
+description = "Build the web app"
+run = "npm run build"
+dir = "web"
+sources = ["src/**/*.ts", "src/**/*.tsx", "*.json", "*.config.js", "*.config.ts"]
+outputs = ["dist"]
+
+[tasks."web:test"]
+description = "Run web unit tests"
+run = "npm run test:run"
+dir = "web"
+
+[tasks."web:knip"]
+description = "Check for unused web dependencies and exports"
+run = "npx knip --dependencies"
+dir = "web"
+
+[tasks."web:clean"]
+description = "Remove web build output and installed dependencies"
+run = "rm -rf dist node_modules"
+dir = "web"
+
+[tasks."infra:postgres:up"]
+description = "Start PostgreSQL"
+run = "docker compose up -d postgres"
+
+[tasks."infra:mongo:up"]
+description = "Start MongoDB"
+run = "docker compose up -d mongodb"
+
+[tasks."infra:mongo:down"]
+description = "Stop MongoDB"
+run = "docker compose stop mongodb"
+
+[tasks."infra:mongo:logs"]
+description = "Follow MongoDB logs"
+run = "docker compose logs -f mongodb"
+
+[tasks."infra:mongo:reset"]
+description = "Recreate MongoDB and its data volume"
+run = "docker compose down -v && docker compose up -d mongodb"
+
+[tasks."infra:mongo:clear"]
+description = "Drop the configured MongoDB database"
+run = "docker compose exec mongodb mongosh --username ${MONGO_USER:-root} --password ${MONGO_PASSWORD:-password} --authenticationDatabase admin --eval \"db.getSiblingDB('${MONGO_DATABASE:-observer}').dropDatabase()\""
+
+[tasks."infra:mongo:shell"]
+description = "Open mongosh in the MongoDB container"
+run = "docker compose exec mongodb mongosh -u ${MONGO_USER:-root} -p ${MONGO_PASSWORD:-password} --authenticationDatabase admin ${MONGO_DATABASE:-observer}"
+
+[tasks."infra:nats:up"]
+description = "Start NATS"
+run = "docker compose up -d nats"
+
+[tasks."infra:nats:down"]
+description = "Stop NATS"
+run = "docker compose stop nats"
+
+[tasks."infra:nats:logs"]
+description = "Follow NATS logs"
+run = "docker compose logs -f nats"
+
+[tasks."docker:build:aio"]
+description = "Build the all-in-one Docker image"
+run = "docker build --build-arg VERSION=${VERSION:-dev} --build-arg COMMIT=$(git rev-parse HEAD) --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) -f Dockerfile.aio -t ${IMAGE_NAME:-observer}:aio ."
+
+[tasks."docker:build:ingestion"]
+description = "Build the ingestion Docker image"
+run = "docker build --build-arg VERSION=${VERSION:-dev} --build-arg COMMIT=$(git rev-parse HEAD) --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) -f Dockerfile.ingestion -t ${IMAGE_NAME:-observer}:ingestion ."
+
+[tasks."docker:build:processor"]
+description = "Build the processor Docker image"
+run = "docker build --build-arg VERSION=${VERSION:-dev} --build-arg COMMIT=$(git rev-parse HEAD) --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) -f Dockerfile.processor -t ${IMAGE_NAME:-observer}:processor ."
+
+[tasks."docker:build:api"]
+description = "Build the API Docker image"
+run = "docker build --build-arg VERSION=${VERSION:-dev} --build-arg COMMIT=$(git rev-parse HEAD) --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) -f Dockerfile.api -t ${IMAGE_NAME:-observer}:api ."
+
+[tasks."docker:build:web"]
+description = "Build the web Docker image"
+run = "docker build --build-arg VERSION=${VERSION:-dev} -f Dockerfile.web -t ${IMAGE_NAME:-observer}:web ."
+
+[tasks."docker:build:all"]
+description = "Build all Docker images"
+depends = ["docker:build:aio", "docker:build:ingestion", "docker:build:processor", "docker:build:api", "docker:build:web"]
+
+[tasks."docker:buildx:aio"]
+description = "Build a locally loadable AIO image with Buildx"
+run = "docker buildx build --platform linux/amd64 --load --build-arg VERSION=${VERSION:-dev} -f Dockerfile.aio -t ${IMAGE_NAME:-observer}:aio ."
+
+[tasks."docker:buildx:setup"]
+description = "Create or select the multi-architecture Buildx builder"
+run = "docker buildx create --name multiarch --driver docker-container --use || docker buildx use multiarch; docker buildx inspect --bootstrap"
+
+[tasks."docker:buildx:clean"]
+description = "Clear Buildx build cache"
+run = "docker buildx prune -af"
+
+[tasks."docker:clean:images"]
+description = "Remove locally built Observer images"
+run = "docker image rm -f ${IMAGE_NAME:-observer}:aio ${IMAGE_NAME:-observer}:ingestion ${IMAGE_NAME:-observer}:processor ${IMAGE_NAME:-observer}:api ${IMAGE_NAME:-observer}:web"
+
+[tasks."docker:dev:web"]
+description = "Start backend services for local web development"
+run = "MIGRATE_AUTO_FIX_DIRTY=true docker compose --profile web-dev up -d"
+
+[tasks."docker:dev:mongo"]
+description = "Start the MongoDB development profile"
+run = "docker compose --profile mongo up -d"
+
+[tasks."docker:web:dev:down"]
+description = "Stop web development profile services"
+run = "docker compose --profile web-dev down"
+
+[tasks."docker:up:aio"]
+description = "Build and start the AIO compose profile"
+depends = ["docker:build:aio"]
+run = "docker compose --profile aio up -d"
+
+[tasks."docker:up:dist"]
+description = "Build and start the distributed compose profile"
+depends = ["docker:build:ingestion", "docker:build:processor", "docker:build:api", "docker:build:web"]
+run = "docker compose --profile dist up -d"
+
+[tasks."docker:down"]
+description = "Stop compose services"
+run = "docker compose down"
+
+[tasks."helm:deps"]
+description = "Update Helm chart dependencies"
+run = "helm dependency update charts/observer"
+
+[tasks."helm:lint"]
+description = "Lint the Helm chart"
+run = "helm lint charts/observer --set-string=distributed.ingestion.auth.existingSecret=chart-test-ingestion-auth"
+
+[tasks."helm:template"]
+description = "Render the default Helm chart"
+run = "helm template observer charts/observer --set-string=distributed.ingestion.auth.existingSecret=chart-test-ingestion-auth"
+
+[tasks."helm:template:aio"]
+description = "Render the AIO Helm chart"
+run = "helm template observer charts/observer -f charts/observer/values-aio.yaml"
+
+[tasks."helm:template:production"]
+description = "Render the production Helm chart"
+run = "helm template observer charts/observer -f charts/observer/values-production.yaml --set-string=distributed.ingestion.auth.existingSecret=chart-test-ingestion-auth"
+
+[tasks."helm:dry-run"]
+description = "Render a dry-run Helm install"
+run = "helm install observer-test charts/observer --dry-run --debug --set-string=distributed.ingestion.auth.existingSecret=chart-test-ingestion-auth"
+
+[tasks."helm:dry-run:aio"]
+description = "Render an AIO dry-run Helm install"
+run = "helm install observer-test charts/observer -f charts/observer/values-aio.yaml --dry-run --debug"
+
+[tasks."helm:dry-run:production"]
+description = "Render a production dry-run Helm install"
+run = "helm install observer-test charts/observer -f charts/observer/values-production.yaml --dry-run --debug --set-string=distributed.ingestion.auth.existingSecret=chart-test-ingestion-auth"
+
+[tasks."helm:test"]
+description = "Run Helm chart tests"
+run = "bash scripts/test-helm-chart.sh"
+
+[tasks."helm:validate"]
+description = "Update dependencies, lint and test the chart"
+depends = ["helm:deps", "helm:lint", "helm:test"]
+
+[tasks.loadtest]
+description = "Run the load and integrity harness"
+run = "bash scripts/loadtest/run.sh"
+
+[tasks."loadtest:down"]
+description = "Stop load-test infrastructure"
+run = "bash scripts/loadtest/run.sh --down"
+
+[tasks.ci]
+description = "Run the local CI checks"
+depends = ["fmt:check", "lint", "deps:tidy:check", "test:race", "web:test", "web:build", "web:knip", "build:all"]

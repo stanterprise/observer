@@ -323,7 +323,7 @@ func TestSetupReturnsBindError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer busy.Close()
+	registerTestCleanup(t, "close busy listener", busy.Close)
 
 	cfg := testConfig()
 	cfg.MetricsAddr = busy.Addr().String()
@@ -420,7 +420,9 @@ func TestShutdown(t *testing.T) {
 		t.Error("the metric helpers are still live after Shutdown")
 	}
 	if conn, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
-		conn.Close()
+		if closeErr := conn.Close(); closeErr != nil {
+			t.Errorf("close unexpected health connection: %v", closeErr)
+		}
 		t.Errorf("%s still accepts connections after Shutdown", addr)
 	}
 
@@ -647,7 +649,11 @@ func TestSetupWithPortZeroPicksAFreePort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			t.Errorf("close health response body: %v", err)
+		}
+	}()
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("GET /healthz = %d, want 200", resp.StatusCode)
 	}

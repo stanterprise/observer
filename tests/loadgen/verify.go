@@ -869,8 +869,9 @@ func runVerify(ctx context.Context, args []string) error {
 	fs.DurationVar(&f.wait, "wait", 10*time.Second, "keep re-checking this long until every check passes (the processors finish asynchronously)")
 	fs.StringVar(&f.out, "out", "", "write the summary JSON to this file")
 	fs.StringVar(&f.stepsCount, "steps-count", "top-level", "what test_attempts.steps_count holds: top-level (the processor's documented quirk), total or any")
+	var usageErr error
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), `usage: loadgen verify (--send-result FILE | --run-id ID <same workload flags as send>) [flags]
+		_, usageErr = fmt.Fprint(fs.Output(), `usage: loadgen verify (--send-result FILE | --run-id ID <same workload flags as send>) [flags]
 
 Regenerates the workload from its spec and checks the final state in
 PostgreSQL (and JetStream). One line per check:
@@ -893,7 +894,10 @@ flags:
 		fs.PrintDefaults()
 	}
 	if err := parseFlags(fs, args); err != nil {
-		return err
+		return errors.Join(err, usageErr)
+	}
+	if usageErr != nil {
+		return fmt.Errorf("print verify usage: %w", usageErr)
 	}
 	switch f.stepsCount {
 	case "top-level", "total", "any":
@@ -935,7 +939,9 @@ flags:
 		return err
 	}
 	sum.SendDropped = dropped
-	printVerifySummary(os.Stdout, sum, dropped)
+	if err := printVerifySummary(os.Stdout, sum, dropped); err != nil {
+		return err
+	}
 	if f.out != "" {
 		if err := writeJSONFile(f.out, sum); err != nil {
 			return fmt.Errorf("write %s: %w", f.out, err)
@@ -974,17 +980,21 @@ func verifyUntilSettled(ctx context.Context, v *verifier, conn *pgx.Conn, f *ver
 	}
 }
 
-func printVerifySummary(w io.Writer, s VerifySummary, dropped int) {
+func printVerifySummary(w io.Writer, s VerifySummary, dropped int) error {
 	if dropped > 0 {
-		fmt.Fprintf(w, "WARN   the sender dropped or had rejected %d request(s): mismatches below can be a consequence\n", dropped)
+		if _, err := fmt.Fprintf(w, "WARN   the sender dropped or had rejected %d request(s): mismatches below can be a consequence\n", dropped); err != nil {
+			return err
+		}
 	}
 	for _, c := range s.Checks {
-		fmt.Fprintln(w, c.Line())
+		if _, err := fmt.Fprintln(w, c.Line()); err != nil {
+			return err
+		}
 	}
 	b, err := json.Marshal(s)
 	if err != nil {
-		fmt.Fprintf(w, "verify: cannot encode summary: %v\n", err)
-		return
+		return fmt.Errorf("encode verification summary: %w", err)
 	}
-	fmt.Fprintln(w, string(b))
+	_, err = fmt.Fprintln(w, string(b))
+	return err
 }

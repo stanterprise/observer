@@ -398,12 +398,19 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 func (c *Client) readPump() {
 	defer func() {
 		c.hub.unregister <- c
-		c.conn.Close()
+		if err := c.conn.Close(); err != nil {
+			c.hub.logger.Debug("failed to close websocket after read", "error", err)
+		}
 	}()
 
-	c.conn.SetReadDeadline(time.Now().Add(60 * time.Second))
+	if err := c.conn.SetReadDeadline(time.Now().Add(60 * time.Second)); err != nil {
+		c.hub.logger.Error("failed to set websocket read deadline", "error", err)
+		return
+	}
 	c.conn.SetPongHandler(func(string) error {
-		c.conn.SetReadDeadline(time.Now().Add(60 * time.Second))
+		if err := c.conn.SetReadDeadline(time.Now().Add(60 * time.Second)); err != nil {
+			c.hub.logger.Error("failed to refresh websocket read deadline", "error", err)
+		}
 		return nil
 	})
 
@@ -425,32 +432,51 @@ func (c *Client) writePump() {
 	ticker := time.NewTicker(54 * time.Second)
 	defer func() {
 		ticker.Stop()
-		c.conn.Close()
+		if err := c.conn.Close(); err != nil {
+			c.hub.logger.Debug("failed to close websocket after write", "error", err)
+		}
 	}()
 
 	for {
 		select {
 		case message, ok := <-c.send:
-			c.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			if err := c.conn.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil {
+				c.hub.logger.Error("failed to set websocket write deadline", "error", err)
+				return
+			}
 			if !ok {
 				// Hub closed the channel
-				c.conn.WriteMessage(websocket.CloseMessage, []byte{})
+				if err := c.conn.WriteMessage(websocket.CloseMessage, []byte{}); err != nil {
+					c.hub.logger.Debug("failed to send websocket close message", "error", err)
+				}
 				return
 			}
 
 			w, err := c.conn.NextWriter(websocket.TextMessage)
 			if err != nil {
+				c.hub.logger.Error("failed to open websocket message writer", "error", err)
 				return
 			}
-			w.Write(message)
+			if _, err := w.Write(message); err != nil {
+				c.hub.logger.Error("failed to write websocket message", "error", err)
+				if closeErr := w.Close(); closeErr != nil {
+					c.hub.logger.Debug("failed to close websocket message writer", "error", closeErr)
+				}
+				return
+			}
 
 			if err := w.Close(); err != nil {
+				c.hub.logger.Error("failed to close websocket message writer", "error", err)
 				return
 			}
 
 		case <-ticker.C:
-			c.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			if err := c.conn.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil {
+				c.hub.logger.Error("failed to set websocket write deadline", "error", err)
+				return
+			}
 			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+				c.hub.logger.Error("failed to send websocket ping", "error", err)
 				return
 			}
 		}
@@ -534,10 +560,7 @@ func (c *Client) matchesFilters(event *publisher.Event) bool {
 	// If no filters are set, match all events
 	if len(c.filters.EventTypes) == 0 && c.filters.RunID == "" &&
 		c.filters.TestID == "" && c.filters.SuiteID == "" {
-		if isLowPriorityEvent(event.Type) {
-			return false
-		}
-		return true
+		return !isLowPriorityEvent(event.Type)
 	}
 
 	// Parse event data to extract IDs

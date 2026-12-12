@@ -189,10 +189,7 @@ export function TestMapPage() {
   const [isConstructingMap, setIsConstructingMap] = useState(false);
 
   const fetchRunDetail = useCallback(
-    async (
-      id: string,
-      options: RunFetchOptions,
-    ): Promise<RunFetchOutcome> => {
+    async (id: string, options: RunFetchOptions): Promise<RunFetchOutcome> => {
       const silent = options?.silent ?? false;
       const shouldIgnore = options?.shouldIgnore ?? (() => false);
       try {
@@ -368,10 +365,11 @@ export function TestMapPage() {
     };
   }, [allTests.length, loading]);
 
-  useEffect(() => {
-    const totalTests = allTests.length;
+  const totalTests = allTests.length;
+  const viewportReady = mapViewport.width > 0 && mapViewport.height > 0;
 
-    if (loading || mapViewport.width === 0 || mapViewport.height === 0) {
+  useEffect(() => {
+    if (loading || !viewportReady) {
       startTransition(() => {
         setRenderedTileCount(0);
         setIsConstructingMap(false);
@@ -434,7 +432,13 @@ export function TestMapPage() {
       cancelled = true;
       window.cancelAnimationFrame(animationFrame);
     };
-  }, [constructionSignature, isProgressiveRender, loading]);
+  }, [
+    constructionSignature,
+    isProgressiveRender,
+    loading,
+    totalTests,
+    viewportReady,
+  ]);
 
   // Extract all tags with occurrence counts
   const tagOccurrences = useMemo((): Record<string, number> => {

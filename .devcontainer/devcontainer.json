@@ -1,20 +1,13 @@
 {
   "name": "Observer Service Development",
-  "image": "mcr.microsoft.com/devcontainers/go:1.23-bookworm",
+  "image": "mcr.microsoft.com/devcontainers/base:bookworm",
 
   "features": {
+    "ghcr.io/devcontainers-extra/features/mise:1": {},
     "ghcr.io/devcontainers/features/docker-in-docker:2": {
       "version": "latest",
       "enableNonRootDocker": "true",
       "moby": "true"
-    },
-    "ghcr.io/devcontainers/features/node:1": {
-      "version": "lts",
-      "nodeGypDependencies": true,
-      "installYarnUsingApt": true
-    },
-    "ghcr.io/devcontainers-extra/features/protoc:1": {
-      "version": "latest"
     },
     "ghcr.io/devcontainers/features/common-utils:2": {
       "installZsh": "true",
@@ -28,6 +21,7 @@
     "vscode": {
       "extensions": [
         "golang.go",
+        "hverlin.mise-vscode",
         "ms-azuretools.vscode-docker",
         "github.copilot",
         "github.copilot-chat",
@@ -41,7 +35,7 @@
       ],
       "settings": {
         "go.useLanguageServer": true,
-        "go.toolsManagement.autoUpdate": true,
+        "go.toolsManagement.autoUpdate": false,
         "go.lintTool": "golangci-lint",
         "go.lintOnSave": "workspace",
         "go.testFlags": ["-v"],
@@ -136,11 +130,12 @@
     }
   },
 
-  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "postCreateCommand": "sudo chown -R vscode:vscode /mnt/mise-data && bash .devcontainer/setup.sh",
 
-  "postStartCommand": "docker compose up -d db nats",
+  "postStartCommand": "docker compose up -d postgres nats",
 
   "remoteEnv": {
+    "PATH": "${containerEnv:PATH}:/mnt/mise-data/shims",
     "DATABASE_URL": "postgres://postgres:postgres@localhost:5432/observer?sslmode=disable",
     "NATS_URL": "nats://localhost:4222",
     "APPLY_MIGRATIONS": "1",
@@ -154,7 +149,16 @@
     "NATS_SUBJECT_PREFIX": "tests.events.v1"
   },
 
+  "containerEnv": {
+    "MISE_DATA_DIR": "/mnt/mise-data"
+  },
+
   "mounts": [
+    {
+      "source": "mise-data-volume",
+      "target": "/mnt/mise-data",
+      "type": "volume"
+    },
     "source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind"
   ],
 

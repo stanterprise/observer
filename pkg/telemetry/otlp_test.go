@@ -321,7 +321,11 @@ func startHTTPCollector(t *testing.T) (*httptest.Server, *fakeCollector) {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-			defer zr.Close()
+			defer func() {
+				if err := zr.Close(); err != nil {
+					t.Errorf("close gzip reader: %v", err)
+				}
+			}()
 			body = zr
 		}
 		raw, err := io.ReadAll(body)
