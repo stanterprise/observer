@@ -33,10 +33,7 @@ function App() {
           <Route path="tests/:testId/trends" element={<TestTrendsPage />} />
           <Route path="markers" element={<MarkerBrowsePage />} />
           <Route path="style-guide" element={<StyleGuidePage />} />
-          <Route
-            path="markers/stats"
-            element={<MarkerStatsPage />}
-          />
+          <Route path="markers/stats" element={<MarkerStatsPage />} />
         </Route>
       </Routes>
     </BrowserRouter>

@@ -15,49 +15,48 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-// TestS3Driver_Integration tests S3 driver with MinIO testcontainer
 func TestS3Driver_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
 
 	ctx := context.Background()
+	const accessKey, secretKey = "observer-test", "observer-test-secret"
 
-	// Start MinIO container
-	minioContainer, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+	s3Container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
-			Image:        "minio/minio:latest",
+			Image:        "rustfs/rustfs:1.0.0",
 			ExposedPorts: []string{"9000/tcp"},
 			Env: map[string]string{
-				"MINIO_ROOT_USER":     "minioadmin",
-				"MINIO_ROOT_PASSWORD": "minioadmin",
+				"RUSTFS_ACCESS_KEY":     accessKey,
+				"RUSTFS_SECRET_KEY":     secretKey,
+				"RUSTFS_CONSOLE_ENABLE": "false",
 			},
-			Cmd:        []string{"server", "/data"},
-			WaitingFor: wait.ForHTTP("/minio/health/live").WithPort("9000/tcp"),
+			WaitingFor: wait.ForHTTP("/health/ready").WithPort("9000/tcp"),
 		},
 		Started: true,
 	})
 	if err != nil {
-		t.Fatalf("failed to start MinIO container: %v", err)
+		t.Fatalf("failed to start RustFS S3 container: %v", err)
 	}
-	defer minioContainer.Terminate(ctx)
+	registerTestCleanup(t, "terminate RustFS S3 container", func() error {
+		return s3Container.Terminate(ctx)
+	})
 
-	// Get MinIO endpoint
-	endpoint, err := minioContainer.Endpoint(ctx, "")
+	endpoint, err := s3Container.Endpoint(ctx, "")
 	if err != nil {
-		t.Fatalf("failed to get MinIO endpoint: %v", err)
+		t.Fatalf("failed to get RustFS S3 endpoint: %v", err)
 	}
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 
-	// Configure S3 driver with MinIO
 	cfg := Config{
 		Driver:            "s3",
 		S3Endpoint:        "http://" + endpoint,
 		S3Region:          "us-east-1",
 		S3Bucket:          "test-bucket",
-		S3AccessKeyID:     "minioadmin",
-		S3SecretAccessKey: "minioadmin",
+		S3AccessKeyID:     accessKey,
+		S3SecretAccessKey: secretKey,
 		S3UsePathStyle:    true,
 	}
 
@@ -65,11 +64,9 @@ func TestS3Driver_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create S3 driver: %v", err)
 	}
-	defer driver.Close()
+	registerTestCleanup(t, "close S3 storage driver", driver.Close)
 
-	// Create bucket
-	// Note: In real scenario, bucket should exist. For test, we create it manually
-	if err := createMinIOBucket(ctx, driver, cfg.S3Bucket); err != nil {
+	if _, err := driver.client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: &cfg.S3Bucket}); err != nil {
 		t.Fatalf("failed to create bucket: %v", err)
 	}
 
@@ -102,7 +99,7 @@ func TestS3Driver_Integration(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Download() error = %v", err)
 			}
-			defer downloadReader.Close()
+			registerTestCleanup(t, "close downloaded attachment", downloadReader.Close)
 
 			downloadedContent, err := io.ReadAll(downloadReader)
 			if err != nil {
@@ -159,13 +156,4 @@ func TestS3Driver_Integration(t *testing.T) {
 			}
 		})
 	})
-}
-
-// createMinIOBucket is a helper to create a bucket in MinIO for testing
-func createMinIOBucket(ctx context.Context, driver *S3Driver, bucketName string) error {
-	// Use the S3 client to create the bucket
-	_, err := driver.client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: &bucketName,
-	})
-	return err
 }

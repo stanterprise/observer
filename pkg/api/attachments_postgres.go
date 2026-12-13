@@ -156,7 +156,7 @@ func (h *PostgresAttachmentHandler) handleTextPreview(w http.ResponseWriter, r *
 	}
 	mimeType, _ := attachment["mime_type"].(string)
 	mediaType, _, err := mime.ParseMediaType(mimeType)
-	if err != nil || !(strings.HasPrefix(mediaType, "text/") || mediaType == "application/json" || mediaType == "application/xml" || strings.HasSuffix(mediaType, "+json") || strings.HasSuffix(mediaType, "+xml")) {
+	if err != nil || (!strings.HasPrefix(mediaType, "text/") && mediaType != "application/json" && mediaType != "application/xml" && !strings.HasSuffix(mediaType, "+json") && !strings.HasSuffix(mediaType, "+xml")) {
 		http.Error(w, "Text preview is not supported for this attachment", http.StatusUnsupportedMediaType)
 		return
 	}
@@ -190,7 +190,11 @@ func (h *PostgresAttachmentHandler) handleTextPreview(w http.ResponseWriter, r *
 		http.Error(w, "Text preview is not supported for this storage type", http.StatusUnsupportedMediaType)
 		return
 	}
-	defer reader.Close()
+	defer func() {
+		if err := reader.Close(); err != nil {
+			h.logger.Warn("failed to close text attachment reader", "storage_key", storageKey, "error", err)
+		}
+	}()
 
 	limit := 4096
 	if mode == "full" {
@@ -249,7 +253,11 @@ func handleProxyAttachment(w http.ResponseWriter, r *http.Request, storageDriver
 		http.Error(w, "Failed to retrieve attachment", http.StatusInternalServerError)
 		return
 	}
-	defer reader.Close()
+	defer func() {
+		if err := reader.Close(); err != nil {
+			logger.Warn("failed to close attachment reader", "storage_key", storageKey, "error", err)
+		}
+	}()
 
 	setAttachmentResponseHeaders(w, attachment)
 	if rawSize, ok := attachment["size"]; ok {

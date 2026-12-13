@@ -18,27 +18,47 @@ type AttachmentsCardProps = {
 
 type TextPreview = { text: string; truncated: boolean };
 
-async function fetchTextPreview(url: string, full: boolean, signal?: AbortSignal): Promise<TextPreview> {
-  const response = await fetch(`${url}?preview=${full ? "full" : "1"}`, { signal });
+async function fetchTextPreview(
+  url: string,
+  full: boolean,
+  signal?: AbortSignal,
+): Promise<TextPreview> {
+  const response = await fetch(`${url}?preview=${full ? "full" : "1"}`, {
+    signal,
+  });
   if (!response.ok) {
     if (response.status === 413) {
-      throw new Error("This file exceeds the 16 MiB text viewing limit. Use Open to download it.");
+      throw new Error(
+        "This file exceeds the 16 MiB text viewing limit. Use Open to download it.",
+      );
     }
     throw new Error(`Unable to load attachment text (${response.status})`);
   }
   const data: unknown = await response.json();
   if (
-    typeof data !== "object" || data === null ||
-    !("text" in data) || typeof data.text !== "string" ||
-    !("truncated" in data) || typeof data.truncated !== "boolean"
+    typeof data !== "object" ||
+    data === null ||
+    !("text" in data) ||
+    typeof data.text !== "string" ||
+    !("truncated" in data) ||
+    typeof data.truncated !== "boolean"
   ) {
     throw new Error("Invalid attachment text response");
   }
   return { text: data.text, truncated: data.truncated };
 }
 
-function TextAttachmentPreview({ url, content }: { url?: string; content: string }) {
-  const [data, setData] = useState<TextPreview>({ text: content, truncated: false });
+function TextAttachmentPreview({
+  url,
+  content,
+}: {
+  url?: string;
+  content: string;
+}) {
+  const [data, setData] = useState<TextPreview>({
+    text: content,
+    truncated: false,
+  });
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
@@ -54,13 +74,17 @@ function TextAttachmentPreview({ url, content }: { url?: string; content: string
     const controller = new AbortController();
     setLoading(true);
     fetchTextPreview(url, false, controller.signal)
-      .then(data => {
+      .then((data) => {
         if (!controller.signal.aborted) setData(data);
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         console.error("Failed to load attachment preview", error);
-        setError(error instanceof Error ? error.message : "Unable to load attachment text");
+        setError(
+          error instanceof Error
+            ? error.message
+            : "Unable to load attachment text",
+        );
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -80,7 +104,11 @@ function TextAttachmentPreview({ url, content }: { url?: string; content: string
         setData(await fetchTextPreview(url, true));
       } catch (error) {
         console.error("Failed to load full attachment text", error);
-        setError(error instanceof Error ? error.message : "Unable to load attachment text");
+        setError(
+          error instanceof Error
+            ? error.message
+            : "Unable to load attachment text",
+        );
         return;
       } finally {
         setLoading(false);
@@ -96,13 +124,27 @@ function TextAttachmentPreview({ url, content }: { url?: string; content: string
       {error && (
         <div role="alert" className="text-sm text-(--stitch-error)">
           {error}
-          <button type="button" onClick={() => setRetry(retry + 1)} className="ml-3 underline">
+          <button
+            type="button"
+            onClick={() => setRetry(retry + 1)}
+            className="ml-3 underline"
+          >
             Retry
           </button>
         </div>
       )}
-      <pre className={`text-xs text-(--stitch-on-surface-muted) whitespace-pre-wrap wrap-break-word ${expanded ? "max-h-96 overflow-auto" : ""}`}>
-        {data.text ? (expanded ? data.text : snippet) : loading ? "Loading preview..." : error ? "" : "Empty text file"}
+      <pre
+        className={`text-xs text-(--stitch-on-surface-muted) whitespace-pre-wrap wrap-break-word ${expanded ? "max-h-96 overflow-auto" : ""}`}
+      >
+        {data.text
+          ? expanded
+            ? data.text
+            : snippet
+          : loading
+            ? "Loading preview..."
+            : error
+              ? ""
+              : "Empty text file"}
       </pre>
       {hasMore && (
         <button
@@ -136,17 +178,29 @@ export default function AttachmentsCard({
       </CardHeader>
       <CardContent>
         {loading && (
-          <p className="text-sm text-(--stitch-on-surface-muted)">Loading attachments...</p>
+          <p className="text-sm text-(--stitch-on-surface-muted)">
+            Loading attachments...
+          </p>
         )}
         {error && (
-          <p role="alert" className="text-sm text-(--stitch-error)">{error}</p>
+          <p role="alert" className="text-sm text-(--stitch-error)">
+            {error}
+          </p>
         )}
         <div className="space-y-3">
           {attachments.map((attachment, index) => {
             const url = getAttachmentUrl(attachment);
             const storageType = attachment.storage || "inline";
-            const mimeType = typeof attachment.mime_type === "string" ? attachment.mime_type.split(";")[0].trim().toLowerCase() : "";
-            const isText = mimeType.startsWith("text/") || mimeType === "application/json" || mimeType === "application/xml" || mimeType.endsWith("+json") || mimeType.endsWith("+xml");
+            const mimeType =
+              typeof attachment.mime_type === "string"
+                ? attachment.mime_type.split(";")[0].trim().toLowerCase()
+                : "";
+            const isText =
+              mimeType.startsWith("text/") ||
+              mimeType === "application/json" ||
+              mimeType === "application/xml" ||
+              mimeType.endsWith("+json") ||
+              mimeType.endsWith("+xml");
             const content = isText ? decodeInlineContent(attachment) : "";
             const isImage =
               typeof attachment.mime_type === "string" &&
@@ -181,7 +235,9 @@ export default function AttachmentsCard({
                 <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0">
                     <p className="font-medium text-(--stitch-on-surface) truncate">
-                      {typeof attachment.name === "string" ? attachment.name : "Attachment"}
+                      {typeof attachment.name === "string"
+                        ? attachment.name
+                        : "Attachment"}
                     </p>
                     <p className="text-xs text-(--stitch-on-surface-subtle) mt-1">
                       {attachment.mime_type || "unknown"} •{" "}
@@ -218,7 +274,11 @@ export default function AttachmentsCard({
                   >
                     <img
                       src={mediaUrl}
-                      alt={typeof attachment.name === "string" ? attachment.name : "Attachment"}
+                      alt={
+                        typeof attachment.name === "string"
+                          ? attachment.name
+                          : "Attachment"
+                      }
                       className="max-h-64 rounded-md border border-(--stitch-outline) bg-(--stitch-surface-low)"
                     />
                   </button>

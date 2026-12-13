@@ -317,8 +317,9 @@ func runDrain(ctx context.Context, args []string) error {
 	fs.StringVar(&f.sendResult, "send-result", "", "result file of `send`: gives the message count and the start of the send (end-to-end time)")
 	fs.StringVar(&f.out, "out", "", "write the result JSON to this file")
 	fs.BoolVar(&f.quiet, "quiet", false, "no progress lines")
+	var usageErr error
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), `usage: loadgen drain [flags]
+		_, usageErr = fmt.Fprint(fs.Output(), `usage: loadgen drain [flags]
 
 Waits until the processors have consumed everything: polls every JetStream
 durable of the stream whose name starts with --consumer until num_pending == 0
@@ -333,11 +334,16 @@ flags:
 		fs.PrintDefaults()
 	}
 	if err := parseFlags(fs, args); err != nil {
-		return err
+		return errors.Join(err, usageErr)
+	}
+	if usageErr != nil {
+		return fmt.Errorf("print drain usage: %w", usageErr)
 	}
 	res, err := drain(ctx, f, os.Stderr)
 	if res != nil {
-		printDrainSummary(os.Stdout, res)
+		if err := printDrainSummary(os.Stdout, res); err != nil {
+			return fmt.Errorf("write drain summary: %w", err)
+		}
 		if f.out != "" {
 			if werr := writeJSONFile(f.out, res); werr != nil {
 				return fmt.Errorf("write %s: %w", f.out, werr)
@@ -391,7 +397,9 @@ func drain(ctx context.Context, f *drainFlags, logw io.Writer) (*DrainResult, er
 				res.Backlog = append(res.Backlog, c)
 			}
 		}
-		fmt.Fprintf(logw, "drain: timed out after %s with %d durable(s) matching %q\n", f.timeout, tr.consumers, f.nats.consumer)
+		if _, err := fmt.Fprintf(logw, "drain: timed out after %s with %d durable(s) matching %q\n", f.timeout, tr.consumers, f.nats.consumer); err != nil {
+			return nil, fmt.Errorf("write drain timeout log: %w", err)
+		}
 		return res, nil
 	}
 	res.EndUnixNano = tr.finishedAt.UnixNano()
@@ -402,7 +410,9 @@ func drain(ctx context.Context, f *drainFlags, logw io.Writer) (*DrainResult, er
 	defer ccancel()
 	dlq, err := dlqCount(cctx, stream, f.nats.dlq)
 	if err != nil {
-		fmt.Fprintf(logw, "drain: cannot count dead letters: %v\n", err)
+		if _, logErr := fmt.Fprintf(logw, "drain: cannot count dead letters: %v\n", err); logErr != nil {
+			return nil, fmt.Errorf("write dead-letter warning: %w", logErr)
+		}
 	}
 	res.DLQ = dlq
 	if last.Msgs > dlq {
@@ -452,7 +462,9 @@ func pollDrain(ctx context.Context, stream jetstream.Stream, f *drainFlags, tr *
 			}
 		case dctx.Err() == nil:
 			failures++
-			fmt.Fprintf(logw, "drain: poll failed (%d): %v\n", failures, perr)
+			if _, err := fmt.Fprintf(logw, "drain: poll failed (%d): %v\n", failures, perr); err != nil {
+				return last, false, fmt.Errorf("write drain polling warning: %w", err)
+			}
 			if failures >= 100 {
 				return last, false, fmt.Errorf("polling stream %q: %w", f.nats.stream, perr)
 			}
@@ -471,27 +483,38 @@ func pollDrain(ctx context.Context, stream jetstream.Stream, f *drainFlags, tr *
 				p += c.Pending
 				a += c.AckPending
 			}
-			fmt.Fprintf(logw, "drain: %d durable(s), pending=%d ack_pending=%d redelivered_peak=%d (%.0fs)\n",
-				tr.consumers, p, a, tr.peakRedelivered, now.Sub(tr.started).Seconds())
+			if _, err := fmt.Fprintf(logw, "drain: %d durable(s), pending=%d ack_pending=%d redelivered_peak=%d (%.0fs)\n",
+				tr.consumers, p, a, tr.peakRedelivered, now.Sub(tr.started).Seconds()); err != nil {
+				return last, false, fmt.Errorf("write drain progress: %w", err)
+			}
 		}
 		sleepCtx(dctx, f.poll)
 	}
 }
 
-func printDrainSummary(w io.Writer, r *DrainResult) {
+func printDrainSummary(w io.Writer, r *DrainResult) error {
 	if r.TimedOut {
-		fmt.Fprintf(w, "DRAIN  TIMED OUT after %.1fs: %d durable(s) matching %q, stream holds %s messages\n",
-			r.DrainSeconds, r.Consumers, r.ConsumerPrefix, thousands(int(r.StreamMessages)))
-		for _, c := range r.Backlog {
-			fmt.Fprintf(w, "DRAIN    %s pending=%d ack_pending=%d redelivered=%d\n", c.Name, c.Pending, c.AckPending, c.Redelivered)
+		if _, err := fmt.Fprintf(w, "DRAIN  TIMED OUT after %.1fs: %d durable(s) matching %q, stream holds %s messages\n",
+			r.DrainSeconds, r.Consumers, r.ConsumerPrefix, thousands(int(r.StreamMessages))); err != nil {
+			return err
 		}
-		return
+		for _, c := range r.Backlog {
+			if _, err := fmt.Fprintf(w, "DRAIN    %s pending=%d ack_pending=%d redelivered=%d\n", c.Name, c.Pending, c.AckPending, c.Redelivered); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
-	fmt.Fprintf(w, "DRAIN  messages=%s drain=%.2fs processing=%.2fs  %.0f msg/s\n",
-		thousands(r.Messages), r.DrainSeconds, r.ProcessingSeconds, r.MsgPerSec)
+	if _, err := fmt.Fprintf(w, "DRAIN  messages=%s drain=%.2fs processing=%.2fs  %.0f msg/s\n",
+		thousands(r.Messages), r.DrainSeconds, r.ProcessingSeconds, r.MsgPerSec); err != nil {
+		return err
+	}
 	if r.E2ESeconds > 0 {
-		fmt.Fprintf(w, "DRAIN  end-to-end %.2fs  %.0f msg/s (send start .. drained)\n", r.E2ESeconds, r.E2EMsgPerSec)
+		if _, err := fmt.Fprintf(w, "DRAIN  end-to-end %.2fs  %.0f msg/s (send start .. drained)\n", r.E2ESeconds, r.E2EMsgPerSec); err != nil {
+			return err
+		}
 	}
-	fmt.Fprintf(w, "DRAIN  dlq=%d durables=%d redeliveries=%d (peak waiting %d) stream_messages=%s\n",
+	_, err := fmt.Fprintf(w, "DRAIN  dlq=%d durables=%d redeliveries=%d (peak waiting %d) stream_messages=%s\n",
 		r.DLQ, r.Consumers, r.Redeliveries, r.PeakRedelivered, thousands(int(r.StreamMessages)))
+	return err
 }

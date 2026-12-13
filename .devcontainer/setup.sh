@@ -27,28 +27,15 @@ if [ -S "/var/run/docker.sock" ]; then
     fi
 fi
 
-# Install development tools
-echo "📦 Installing development tools..."
-make tools
-
-# Install Go tools for VS Code
-echo "🔧 Installing Go tools for VS Code..."
-go install -v golang.org/x/tools/gopls@latest
-go install -v github.com/go-delve/delve/cmd/dlv@latest
-go install -v honnef.co/go/tools/cmd/staticcheck@latest
-
-# Verify Node.js and npm installation
-echo "📦 Verifying Node.js and npm..."
-node --version
-npm --version
-
-# Install TypeScript globally
-echo "📦 Installing TypeScript globally..."
-npm install -g typescript
+# Install pinned development tools
+echo "📦 Installing development tools with mise..."
+mise trust -y .
+mise install
+mise exec -- hk install
 
 # Download dependencies
 echo "📥 Downloading Go dependencies..."
-go mod download
+mise exec -- go mod download
 
 # Create .env file if it doesn't exist
 if [ ! -f .env ]; then
@@ -58,21 +45,20 @@ fi
 
 # Build all components to verify setup
 echo "🔨 Building all components..."
-make build-all
+mise run build:all
 
 # Run tests to verify everything works
 echo "✅ Running tests..."
-make test
+mise run test
 
 echo "✨ Development environment setup complete!"
 echo ""
 echo "📋 Available commands:"
-echo "  make build-all          - Build all services"
-echo "  make run-dev            - Run legacy server with DB"
-echo "  make test               - Run all tests"
-echo "  make mongo-up           - Start MongoDB"
-echo "  make nats-up            - Start NATS"
-echo "  make mongo-shell        - Open MongoDB shell"
+echo "  mise run build:all      - Build all services"
+echo "  mise run test           - Run all tests"
+echo "  mise run infra:mongo:up - Start MongoDB"
+echo "  mise run infra:nats:up  - Start NATS"
+echo "  mise run infra:mongo:shell - Open MongoDB shell"
 echo ""
 echo "🐳 Docker Compose services (should be running):"
 echo "  - MongoDB on port 27017"
@@ -83,7 +69,7 @@ echo "  - Ingestion gRPC: 50051"
 echo "  - API HTTP: 8080"
 echo ""
 echo "🌐 Web development tools:"
-echo "  - Node.js (LTS)"
+echo "  - Node.js (pinned by mise)"
 echo "  - npm"
 echo "  - TypeScript"
 echo "  - Yarn"

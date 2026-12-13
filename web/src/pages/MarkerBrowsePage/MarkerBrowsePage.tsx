@@ -38,9 +38,7 @@ export function MarkerBrowsePage() {
       setError(null);
     } catch (err) {
       console.error("Error fetching markers:", err);
-      setError(
-        err instanceof Error ? err.message : "Failed to fetch markers"
-      );
+      setError(err instanceof Error ? err.message : "Failed to fetch markers");
     } finally {
       setLoading(false);
     }
@@ -89,12 +87,15 @@ export function MarkerBrowsePage() {
       <div className="flex items-center justify-between">
         <div className="flex items-center space-x-2">
           <Tag className="h-6 w-6 text-(--stitch-primary)" />
-          <h1 className="text-3xl font-bold text-(--stitch-on-surface)">Test Markers</h1>
+          <h1 className="text-3xl font-bold text-(--stitch-on-surface)">
+            Test Markers
+          </h1>
         </div>
       </div>
 
       <p className="text-(--stitch-on-surface-muted)">
-        Browse lightweight standalone and key-value classifications attached to test runs.
+        Browse lightweight standalone and key-value classifications attached to
+        test runs.
       </p>
 
       {/* Summary Card */}
@@ -110,7 +111,8 @@ export function MarkerBrowsePage() {
             <div className="text-center py-8 text-(--stitch-on-surface-muted)">
               <p className="mb-2">No markers found.</p>
               <p className="text-sm">
-                Specify OBSERVER_MARKER in your reporter or add Markers to existing runs.
+                Specify OBSERVER_MARKER in your reporter or add Markers to
+                existing runs.
               </p>
             </div>
           ) : (

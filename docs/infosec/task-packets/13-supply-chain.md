@@ -48,7 +48,7 @@ not equivalent to the full required security scanning and provenance evidence.
 
 - Extend chart and workflow tests for tag/digest precedence, malformed digests,
   all selected component images, locked dependencies, and release/retag paths;
-  run `HELM_REQUIRE_DEPENDENCIES=true make helm-test` for chart changes.
+  run `HELM_REQUIRE_DEPENDENCIES=true mise run helm:test` for chart changes.
 - On an approved test release, verify each SBOM, scan record, signature, and
   provenance matches the actual deployed digest. Demonstrate rejection of an
   unsigned, wrong-builder, or tampered artifact under the selected admission

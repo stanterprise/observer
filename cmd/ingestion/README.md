@@ -25,7 +25,7 @@ The ingestion service runs as a gRPC server in `distributed` mode (default; publ
 ```bash
 ./bin/ingestion
 # or
-make build-ingestion && ./bin/ingestion
+mise run build:ingestion && ./bin/ingestion
 ```
 
 Default port: `50051`

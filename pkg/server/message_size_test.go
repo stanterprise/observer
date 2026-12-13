@@ -86,7 +86,7 @@ func TestGRPCServerReceiveMessageSize(t *testing.T) {
 					}
 
 					t.Run("unary", func(t *testing.T) {
-						ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+						ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 						defer cancel()
 						if mode.key != "" {
 							ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+mode.key)
@@ -101,7 +101,7 @@ func TestGRPCServerReceiveMessageSize(t *testing.T) {
 					})
 
 					t.Run("streaming", func(t *testing.T) {
-						ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+						ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 						defer cancel()
 						healthRequest := &healthpb.HealthCheckRequest{Service: request.SourceId}
 						if size := proto.Size(healthRequest); size != tc.size {

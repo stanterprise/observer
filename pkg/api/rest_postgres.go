@@ -538,7 +538,9 @@ func (h *PostgresHandler) handleUpdateMarker(w http.ResponseWriter, r *http.Requ
 
 func (h *PostgresHandler) writeJSON(w http.ResponseWriter, payload interface{}) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(payload)
+	if err := json.NewEncoder(w).Encode(payload); err != nil {
+		h.logger.Error("failed to encode JSON response", "error", err)
+	}
 }
 
 func (h *PostgresHandler) methodNotAllowed(w http.ResponseWriter) {
@@ -571,15 +573,6 @@ func parseLimitOffset(r *http.Request, defaultLimit int64) (int64, int64) {
 		}
 	}
 	return limit, offset
-}
-
-func flattenRunTests(doc *m.TestRun) []*m.Test {
-	tests := make([]*m.Test, 0, len(doc.Tests))
-	tests = append(tests, doc.Tests...)
-	for _, suite := range doc.Suites {
-		collectSuiteTests(suite, &tests)
-	}
-	return tests
 }
 
 func collectSuiteTests(suite *m.Suite, target *[]*m.Test) {
@@ -688,42 +681,4 @@ func mergeLiveRunningTestDetails(base, live *m.Test) *m.Test {
 	}
 
 	return &merged
-}
-
-func buildTestStatistics(tests []*m.Test) map[string]int {
-	stats := map[string]int{
-		"total":       len(tests),
-		"passed":      0,
-		"failed":      0,
-		"skipped":     0,
-		"running":     0,
-		"broken":      0,
-		"timedout":    0,
-		"interrupted": 0,
-		"unknown":     0,
-		"flaky":       0,
-	}
-	for _, test := range tests {
-		switch test.Status {
-		case "PASSED":
-			stats["passed"]++
-		case "FAILED":
-			stats["failed"]++
-		case "SKIPPED":
-			stats["skipped"]++
-		case "RUNNING", "":
-			stats["running"]++
-		case "BROKEN":
-			stats["broken"]++
-		case "TIMEDOUT":
-			stats["timedout"]++
-		case "INTERRUPTED":
-			stats["interrupted"]++
-		case "FLAKY":
-			stats["flaky"]++
-		default:
-			stats["unknown"]++
-		}
-	}
-	return stats
 }

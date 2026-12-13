@@ -84,18 +84,14 @@ export function StyleGuidePage() {
       >
         <p
           className={`text-sm font-semibold uppercase tracking-widest ${
-            isDark
-              ? "text-(--stitch-primary)"
-              : "text-(--stitch-primary)"
+            isDark ? "text-(--stitch-primary)" : "text-(--stitch-primary)"
           }`}
         >
           Imported Stitch Design System
         </p>
         <h1
           className={`mt-2 text-3xl font-bold tracking-tight ${
-            isDark
-              ? "text-(--stitch-on-surface)"
-              : "text-(--stitch-on-surface)"
+            isDark ? "text-(--stitch-on-surface)" : "text-(--stitch-on-surface)"
           }`}
           style={{ fontFamily: headlineFontFamily }}
         >

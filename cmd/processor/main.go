@@ -96,7 +96,11 @@ func main() {
 		logger.Error("MONGODB_URI or MONGO_URI not set (required for bufferized step management)")
 		os.Exit(1)
 	}
-	defer mongoDB.Close(context.Background())
+	defer func() {
+		if err := mongoDB.Close(context.Background()); err != nil {
+			logger.Warn("failed to close MongoDB connection", "error", err)
+		}
+	}()
 
 	// Connect to PostgreSQL (optional — processor continues without it but PG writes will no-op).
 	pgDB, err := database.ConnectPostgresFromEnv(logger)
@@ -135,7 +139,11 @@ func main() {
 		logger.Error("failed to create NATS consumer", "error", err)
 		os.Exit(1)
 	}
-	defer natsConsumer.Close()
+	defer func() {
+		if err := natsConsumer.Close(); err != nil {
+			logger.Warn("failed to close NATS consumer", "error", err)
+		}
+	}()
 
 	removeChecks := registerReadiness(natsConsumer.Connected, pgSQL, mongoDB.Client)
 	defer removeChecks()

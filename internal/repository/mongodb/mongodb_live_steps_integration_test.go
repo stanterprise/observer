@@ -15,7 +15,6 @@ import (
 
 	m "github.com/stanterprise/observer/internal/models"
 	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/bsontype"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
@@ -544,11 +543,11 @@ func TestLiveStepsDocumentShape(t *testing.T) {
 	if raw.Lookup("sid").StringValue() != "s1" || raw.Lookup("p").StringValue() != "p1" {
 		t.Fatalf("sid/p wrong: %v", raw)
 	}
-	if raw.Lookup("o").Type != bsontype.Int64 || raw.Lookup("o").Int64() != 77 {
+	if raw.Lookup("o").Type != bson.TypeInt64 || raw.Lookup("o").Int64() != 77 {
 		t.Fatalf("o = %v, want int64 77", raw.Lookup("o"))
 	}
 	for _, field := range []string{"ca", "ua", "ttl_at"} {
-		if raw.Lookup(field).Type != bsontype.DateTime {
+		if raw.Lookup(field).Type != bson.TypeDateTime {
 			t.Fatalf("%s = %v, want a BSON date", field, raw.Lookup(field))
 		}
 	}

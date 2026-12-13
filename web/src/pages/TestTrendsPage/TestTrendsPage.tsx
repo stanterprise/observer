@@ -169,7 +169,20 @@ export function TestTrendsPage() {
       .filter((item) => item.duration > 0); // Only include items with valid duration
   };
 
-  const CustomTooltip = ({ active, payload }: any) => {
+  const CustomTooltip = ({
+    active,
+    payload,
+  }: {
+    active?: boolean;
+    payload?: Array<{
+      payload: {
+        name: string;
+        duration: number;
+        fullDate: string;
+        status: string;
+      };
+    }>;
+  }) => {
     if (active && payload && payload.length) {
       const data = payload[0].payload;
       return (

@@ -7,7 +7,7 @@ This guide explains how to run the web UI locally for development while running 
 1. **Start backend services** (database, NATS, ingestion, processor, API):
 
    ```bash
-   make docker-dev-web
+   MIGRATE_AUTO_FIX_DIRTY=true docker compose --profile web-dev up -d
    ```
 
    This command:
@@ -20,13 +20,13 @@ This guide explains how to run the web UI locally for development while running 
 
    ```bash
    cd web
-   npm install
+   mise run web:install
    ```
 
 3. **Run web dev server**:
 
    ```bash
-   npm run dev
+   mise run web:dev
    ```
 
 4. **Access the app** at http://localhost:3000
@@ -160,7 +160,7 @@ To test production build locally:
 
 ```bash
 # Build web UI
-npm run build
+mise run web:build
 
 # Run full distributed stack (includes Nginx serving the built UI)
 docker compose --profile dist up -d

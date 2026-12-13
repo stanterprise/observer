@@ -11,13 +11,22 @@ import (
 	"testing"
 )
 
+func registerTestCleanup(t *testing.T, description string, cleanup func() error) {
+	t.Helper()
+	t.Cleanup(func() {
+		if err := cleanup(); err != nil {
+			t.Errorf("%s: %v", description, err)
+		}
+	})
+}
+
 func TestLocalDriver_Upload(t *testing.T) {
 	// Create temporary directory for test
 	tmpDir, err := os.MkdirTemp("", "observer-storage-test-*")
 	if err != nil {
 		t.Fatalf("failed to create temp dir: %v", err)
 	}
-	defer os.RemoveAll(tmpDir)
+	registerTestCleanup(t, "remove temporary directory", func() error { return os.RemoveAll(tmpDir) })
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	cfg := Config{
@@ -29,7 +38,7 @@ func TestLocalDriver_Upload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create driver: %v", err)
 	}
-	defer driver.Close()
+	registerTestCleanup(t, "close local storage driver", driver.Close)
 
 	tests := []struct {
 		name     string
@@ -120,7 +129,7 @@ func TestLocalDriver_Download(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create temp dir: %v", err)
 	}
-	defer os.RemoveAll(tmpDir)
+	registerTestCleanup(t, "remove temporary directory", func() error { return os.RemoveAll(tmpDir) })
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	cfg := Config{
@@ -132,7 +141,7 @@ func TestLocalDriver_Download(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create driver: %v", err)
 	}
-	defer driver.Close()
+	registerTestCleanup(t, "close local storage driver", driver.Close)
 
 	ctx := context.Background()
 
@@ -150,7 +159,7 @@ func TestLocalDriver_Download(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Download() error = %v", err)
 		}
-		defer reader.Close()
+		registerTestCleanup(t, "close downloaded attachment", reader.Close)
 
 		downloadedContent, err := io.ReadAll(reader)
 		if err != nil {
@@ -177,7 +186,7 @@ func TestLocalDriver_GetMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create temp dir: %v", err)
 	}
-	defer os.RemoveAll(tmpDir)
+	registerTestCleanup(t, "remove temporary directory", func() error { return os.RemoveAll(tmpDir) })
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	cfg := Config{
@@ -189,7 +198,7 @@ func TestLocalDriver_GetMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create driver: %v", err)
 	}
-	defer driver.Close()
+	registerTestCleanup(t, "close local storage driver", driver.Close)
 
 	ctx := context.Background()
 
@@ -231,7 +240,7 @@ func TestLocalDriver_Delete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create temp dir: %v", err)
 	}
-	defer os.RemoveAll(tmpDir)
+	registerTestCleanup(t, "remove temporary directory", func() error { return os.RemoveAll(tmpDir) })
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	cfg := Config{
@@ -243,7 +252,7 @@ func TestLocalDriver_Delete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create driver: %v", err)
 	}
-	defer driver.Close()
+	registerTestCleanup(t, "close local storage driver", driver.Close)
 
 	ctx := context.Background()
 
@@ -288,7 +297,7 @@ func TestLocalDriver_GetSignedURL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create temp dir: %v", err)
 	}
-	defer os.RemoveAll(tmpDir)
+	registerTestCleanup(t, "remove temporary directory", func() error { return os.RemoveAll(tmpDir) })
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	cfg := Config{
@@ -300,7 +309,7 @@ func TestLocalDriver_GetSignedURL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create driver: %v", err)
 	}
-	defer driver.Close()
+	registerTestCleanup(t, "close local storage driver", driver.Close)
 
 	ctx := context.Background()
 
@@ -322,7 +331,7 @@ func TestNewDriverFromEnv(t *testing.T) {
 
 	// Test with no STORAGE_DRIVER set
 	t.Run("no driver configured", func(t *testing.T) {
-		os.Unsetenv("STORAGE_DRIVER")
+		t.Setenv("STORAGE_DRIVER", "")
 
 		driver, err := NewDriverFromEnv(logger)
 		if err != nil {
@@ -330,7 +339,9 @@ func TestNewDriverFromEnv(t *testing.T) {
 		}
 		if driver != nil {
 			t.Error("expected nil driver when STORAGE_DRIVER not set")
-			driver.Close()
+			if err := driver.Close(); err != nil {
+				t.Errorf("close unexpected driver: %v", err)
+			}
 		}
 	})
 
@@ -340,16 +351,10 @@ func TestNewDriverFromEnv(t *testing.T) {
 		if err != nil {
 			t.Fatalf("failed to create temp dir: %v", err)
 		}
-		defer os.RemoveAll(tmpDir)
-
-		os.Setenv("STORAGE_DRIVER", "local")
-		os.Setenv("STORAGE_LOCAL_BASE_PATH", tmpDir)
-		os.Setenv("STORAGE_LOCAL_BASE_URL", "http://localhost:8080/attachments")
-		defer func() {
-			os.Unsetenv("STORAGE_DRIVER")
-			os.Unsetenv("STORAGE_LOCAL_BASE_PATH")
-			os.Unsetenv("STORAGE_LOCAL_BASE_URL")
-		}()
+		registerTestCleanup(t, "remove temporary directory", func() error { return os.RemoveAll(tmpDir) })
+		t.Setenv("STORAGE_DRIVER", "local")
+		t.Setenv("STORAGE_LOCAL_BASE_PATH", tmpDir)
+		t.Setenv("STORAGE_LOCAL_BASE_URL", "http://localhost:8080/attachments")
 
 		driver, err := NewDriverFromEnv(logger)
 		if err != nil {
@@ -358,7 +363,7 @@ func TestNewDriverFromEnv(t *testing.T) {
 		if driver == nil {
 			t.Fatal("expected driver, got nil")
 		}
-		defer driver.Close()
+		registerTestCleanup(t, "close local storage driver", driver.Close)
 
 		if driver.Name() != "local" {
 			t.Errorf("driver name = %v, want local", driver.Name())

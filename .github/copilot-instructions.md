@@ -149,7 +149,7 @@ PostgreSQL migrations are mandatory for schema changes. When you modify GORM mod
    ```
 
 5. **Test Migrations Locally**:
-   - Spin up PostgreSQL: `make nats-up` (or use `docker compose up -d`; ensure `POSTGRES_DSN` is set)
+   - Spin up PostgreSQL: `mise run infra:postgres:up` (or use `docker compose up -d`; ensure `POSTGRES_DSN` is set)
    - Run migration forward: `cmd/migrate` binary or custom migration runner
    - Verify schema change via `psql` or migration state logs
    - Test rollback: Revert and re-apply to confirm `.down.sql` works
@@ -240,11 +240,11 @@ Verify:
 
 ## Build and Run Guidance (Condensed)
 
-Use root-level Make targets and service READMEs for detailed commands.
+Use root-level mise tasks and service READMEs for detailed commands.
 
-- Build all: `make build-all`
-- Run tests: `make test`
-- NATS integration: `make test-nats-integration`
+- Build all: `mise run build:all`
+- Run tests: `mise run test`
+- NATS integration: `mise run test:integration:nats`
 
 For service-specific runtime env examples, prefer:
 

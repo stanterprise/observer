@@ -12,13 +12,13 @@ echo -e "${GREEN}Starting Observer Services...${NC}"
 
 # Start infrastructure
 echo -e "${YELLOW}1. Starting MongoDB...${NC}"
-make mongo-up
+mise run infra:mongo:up
 
 echo -e "${YELLOW}2. Starting PostgreSQL...${NC}"
 docker compose up -d postgres
 
 echo -e "${YELLOW}3. Starting NATS...${NC}"
-make nats-up
+mise run infra:nats:up
 
 # Wait for services to be ready
 echo -e "${YELLOW}4. Waiting for services to be ready...${NC}"
@@ -39,7 +39,7 @@ done
 # Build binaries if they don't exist
 if [ ! -f "bin/ingestion" ] || [ ! -f "bin/processor" ] || [ ! -f "bin/api" ] || [ ! -f "bin/migrate" ]; then
  	 echo -e "${YELLOW}5. Building binaries...${NC}"
-    make build-all
+    mise run build:all
 fi
 
 echo -e "${YELLOW}5a. Applying PostgreSQL migrations...${NC}"
@@ -91,7 +91,7 @@ echo "  API:       tail -f /tmp/observer-api.log"
 echo ""
 echo "To stop services:"
 echo "  kill $INGESTION_PID $PROCESSOR_PID $API_PID"
-echo "  make mongo-down nats-down && docker compose stop postgres"
+echo "  mise run infra:mongo:down && mise run infra:nats:down && docker compose stop postgres"
 echo ""
 echo "To start Web UI:"
 echo "  cd web && npm run dev"

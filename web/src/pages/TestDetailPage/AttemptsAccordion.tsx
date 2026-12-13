@@ -163,7 +163,7 @@ export default function AttemptsAccordion({
                               <li key={idx}>
                                 {typeof err === "string"
                                   ? err
-                                  : JSON.stringify(err)}
+                                  : err.errorMessage || JSON.stringify(err)}
                               </li>
                             ))}
                           </ul>

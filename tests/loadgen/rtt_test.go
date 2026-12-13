@@ -198,7 +198,11 @@ func TestWithProxyClosesTheProxyAfterwards(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		defer c.Close()
+		defer func() {
+			if err := c.Close(); err != nil {
+				t.Errorf("close RTT test connection: %v", err)
+			}
+		}()
 		roundTrip(t, c, []byte("x"))
 		return nil
 	})

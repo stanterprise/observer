@@ -37,6 +37,7 @@ func TestMarkerNATSIntegration(t *testing.T) {
 	if url == "" && os.Getenv("OBSERVER_NATS_TEST") != "1" {
 		t.Skip("set NATS_TEST_URL or OBSERVER_NATS_TEST=1 for Marker transport/redelivery integration")
 	}
+	usesExternalNATS := url != ""
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	if url == "" {
@@ -70,17 +71,25 @@ func TestMarkerNATSIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pub.Close()
+	registerConsumerTestCleanup(t, "close NATS publisher", pub.Close)
 	nc, err := nats.Connect(url)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer nc.Close()
+	t.Cleanup(func() { nc.Close() })
 	js, err := jetstream.New(nc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer js.DeleteStream(context.Background(), stream)
+	if usesExternalNATS {
+		t.Cleanup(func() {
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cleanupCancel()
+			if err := js.DeleteStream(cleanupCtx, stream); err != nil {
+				t.Errorf("delete marker test stream %q: %v", stream, err)
+			}
+		})
+	}
 	subscription, err := js.CreateOrUpdateConsumer(ctx, stream, jetstream.ConsumerConfig{Durable: "marker_processor", AckPolicy: jetstream.AckExplicitPolicy})
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +102,7 @@ func TestMarkerNATSIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer sqlDB.Close()
+	registerConsumerTestCleanup(t, "close marker test database", sqlDB.Close)
 	if err := db.AutoMigrate(m.ModelsForMigration()...); err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +119,7 @@ func TestMarkerNATSIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	registerConsumerTestCleanup(t, "close bufconn client", conn.Close)
 	input := "nightly,product=listings,product=search,=invalid,build=00123"
 	ack, err := observer.NewTestEventCollectorClient(conn).ReportRunStart(ctx, &events.ReportRunStartEventRequest{
 		RunId: "marker-transport", ExecutionId: "exec-transport", Metadata: map[string]string{"MARKER": input},

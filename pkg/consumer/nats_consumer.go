@@ -111,7 +111,7 @@ func NewNATSConsumer(cfg NATSConsumerConfig, logger *slog.Logger, bufferRepo *mo
 		return nil, err
 	}
 	if pgRepo == nil {
-		return nil, fmt.Errorf("Postgres repository is required for processor")
+		return nil, fmt.Errorf("postgres repository is required for processor")
 	}
 	if bufferRepo == nil {
 		return nil, fmt.Errorf("MongoDB live step buffer repository is required for processor")
@@ -127,17 +127,20 @@ func NewNATSConsumer(cfg NATSConsumerConfig, logger *slog.Logger, bufferRepo *mo
 	} else {
 		logger.Info("storage driver not configured; using inline attachment storage")
 	}
-	closeStorage := func() {
+	closeStorage := func() error {
 		if storageDriver != nil {
-			storageDriver.Close()
+			return storageDriver.Close()
 		}
+		return nil
 	}
 
 	// Connect to NATS. Reconnect forever: a closed connection would leave the
 	// processor idle without failing.
 	nc, err := nats.Connect(cfg.URL, nats.Name("observer-processor"), nats.MaxReconnects(-1))
 	if err != nil {
-		closeStorage()
+		if closeErr := closeStorage(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close storage driver: %w", closeErr))
+		}
 		return nil, fmt.Errorf("connect to NATS: %w", err)
 	}
 
@@ -145,7 +148,9 @@ func NewNATSConsumer(cfg NATSConsumerConfig, logger *slog.Logger, bufferRepo *mo
 	js, err := jetstream.New(nc)
 	if err != nil {
 		nc.Close()
-		closeStorage()
+		if closeErr := closeStorage(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close storage driver: %w", closeErr))
+		}
 		return nil, fmt.Errorf("create jetstream context: %w", err)
 	}
 
@@ -154,7 +159,9 @@ func NewNATSConsumer(cfg NATSConsumerConfig, logger *slog.Logger, bufferRepo *mo
 	defer cancel()
 	if err := partition.EnsureStreamPartitions(ensureCtx, js, cfg.StreamName, cfg.Partitions); err != nil {
 		nc.Close()
-		closeStorage()
+		if closeErr := closeStorage(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close storage driver: %w", closeErr))
+		}
 		return nil, fmt.Errorf("validate stream partitions: %w", err)
 	}
 

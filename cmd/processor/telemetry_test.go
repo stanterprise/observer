@@ -22,7 +22,11 @@ func status(t *testing.T, addr, path string) (int, string) {
 	if err != nil {
 		t.Fatalf("GET %s: %v", path, err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			t.Errorf("close metrics response body: %v", err)
+		}
+	}()
 	b, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, string(b)
 }
@@ -32,7 +36,11 @@ func TestStartTelemetryFailureIsNotFatal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
+	defer func() {
+		if err := ln.Close(); err != nil {
+			t.Errorf("close occupied listener: %v", err)
+		}
+	}()
 	t.Setenv("METRICS_PORT", strconv.Itoa(ln.Addr().(*net.TCPAddr).Port))
 
 	var buf bytes.Buffer

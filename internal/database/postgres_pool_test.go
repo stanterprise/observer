@@ -311,7 +311,7 @@ func TestConnectPostgresFromEnvAppliesPoolSettings(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ConnectPostgresFromEnv() error = %v", err)
 		}
-		defer connection.Close()
+		registerDatabaseTestCleanup(t, "close PostgreSQL connection", connection.Close)
 
 		sqlDB, err := connection.DB.DB()
 		if err != nil {
@@ -339,7 +339,7 @@ func TestConnectPostgresFromEnvAppliesPoolSettings(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ConnectPostgresFromEnv() error = %v", err)
 		}
-		defer connection.Close()
+		registerDatabaseTestCleanup(t, "close PostgreSQL connection", connection.Close)
 
 		sqlDB, err := connection.DB.DB()
 		if err != nil {
@@ -366,7 +366,7 @@ func TestConnectPostgresFromEnvAppliesPoolSettings(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ConnectPostgresFromEnv() error = %v", err)
 		}
-		defer connection.Close()
+		registerDatabaseTestCleanup(t, "close PostgreSQL connection", connection.Close)
 
 		out := logs.String()
 		if !strings.Contains(out, "level=WARN") {

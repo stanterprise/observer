@@ -22,7 +22,7 @@ interface RunStat {
   runId: string;
   name: string;
   status?: string;
-  metadata?: Record<string, any>;
+  metadata?: Record<string, unknown>;
   startTime?: string;
   endTime?: string;
   duration?: number;
@@ -39,6 +39,25 @@ interface RunStat {
   unknown?: number;
   flaky: number;
 }
+
+type MarkerChartPoint = {
+  name: string;
+  runId: string;
+  passed: number;
+  flaky: number;
+  failed: number;
+  skipped: number;
+  duration?: number;
+  total: number;
+  passRate: number;
+  date: string;
+  fullDate: string;
+};
+
+type MarkerTooltipProps = {
+  active?: boolean;
+  payload?: Array<{ payload: MarkerChartPoint }>;
+};
 
 interface MarkerStatsResponse {
   key: string;
@@ -65,7 +84,9 @@ export function MarkerStatsPage() {
   const [searchParams] = useSearchParams();
   const markerKey = searchParams.get("key");
   const markerValueParam = searchParams.get("value");
-  const markerValue = markerKey ? `${markerKey}${markerValueParam ? ` = ${markerValueParam}` : ""}` : "";
+  const markerValue = markerKey
+    ? `${markerKey}${markerValueParam ? ` = ${markerValueParam}` : ""}`
+    : "";
   const [statsData, setStatsData] = useState<MarkerStatsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -84,9 +105,7 @@ export function MarkerStatsPage() {
   const fetchMarkerStats = async (marker: string) => {
     try {
       setLoading(true);
-      const response = await fetch(
-        apiUrl(`/markers/stats?${marker}`),
-      );
+      const response = await fetch(apiUrl(`/markers/stats?${marker}`));
       if (!response.ok) {
         throw new Error(`Failed to fetch marker stats: ${response.statusText}`);
       }
@@ -186,7 +205,7 @@ export function MarkerStatsPage() {
       });
   };
 
-  const CustomTooltip = ({ active, payload }: any) => {
+  const CustomTooltip = ({ active, payload }: MarkerTooltipProps) => {
     if (active && payload && payload.length) {
       const data = payload[0].payload;
       return (
@@ -285,9 +304,7 @@ export function MarkerStatsPage() {
 
   return (
     <div className="space-y-6">
-      <PageTitle
-        title={`Marker Statistics · ${markerValue}`}
-      />
+      <PageTitle title={`Marker Statistics · ${markerValue}`} />
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center space-x-4">
@@ -306,7 +323,9 @@ export function MarkerStatsPage() {
               </h1>
             </div>
             <p className="text-sm text-(--stitch-on-surface-muted) mt-1">
-              Historical performance data for {markerValueParam === null ? "any Marker with key" : "Marker"} "{markerValue}"
+              Historical performance data for{" "}
+              {markerValueParam === null ? "any Marker with key" : "Marker"} "
+              {markerValue}"
             </p>
           </div>
         </div>

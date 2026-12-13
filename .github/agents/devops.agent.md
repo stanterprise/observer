@@ -396,10 +396,10 @@ jobs:
           cache: true
 
       - name: Build
-        run: make build-all
+        run: mise run build:all
 
       - name: Test
-        run: make test
+        run: mise run test
 
       - name: Upload coverage
         uses: codecov/codecov-action@v4

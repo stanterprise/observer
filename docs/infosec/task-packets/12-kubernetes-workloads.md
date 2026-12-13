@@ -56,7 +56,7 @@ has retry and cleanup settings but no explicit active deadline.
 
 ## Verification
 
-- Run `HELM_REQUIRE_DEPENDENCIES=true make helm-test` and `make helm-lint`;
+- Run `HELM_REQUIRE_DEPENDENCIES=true mise run helm:test` and `mise run helm:lint`;
   verify the default, production, AIO, embedded, external, and migration variants
   relevant to the change. The test script can otherwise skip rendering when
   dependencies are unavailable, so record skipped or blocked runs explicitly.

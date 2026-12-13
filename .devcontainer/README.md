@@ -6,8 +6,7 @@ This directory contains the configuration for GitHub Codespaces and VS Code Dev 
 
 ### Container Features
 
-- **Go 1.23** (Debian Bookworm base)
-- **Node.js LTS** with npm and Yarn - For Web UI development
+- **Go and Node.js** - Versions pinned and managed by mise
 - **Docker-in-Docker** - Full Docker and Docker Compose support
 - **Protocol Buffers** - `protoc` compiler for gRPC code generation
 - **Zsh with Oh My Zsh** - Enhanced shell experience
@@ -29,7 +28,7 @@ This directory contains the configuration for GitHub Codespaces and VS Code Dev 
 - **ms-azuretools.vscode-docker** - Docker container management
 - **github.copilot** & **github.copilot-chat** - AI-powered coding assistance
 - **zxh404.vscode-proto3** - Protocol Buffers syntax highlighting
-- **ms-vscode.makefile-tools** - Makefile support
+- **mise** - Toolchain and task management
 - **esbenp.prettier-vscode** - Code formatting
 - **redhat.vscode-yaml** - YAML support
 
@@ -169,55 +168,55 @@ Launch configurations are available in the Debug panel (F5):
 
 ```bash
 # Build all components
-make build-all
+mise run build:all
 
 # Run all tests
-make test
+mise run test
 
 # Run tests with coverage
-make test-cover
+mise run test:cover
 
 # Lint code
-make lint
+mise run lint
 ```
 
 ### Running Services
 
 ```bash
 # Start infrastructure
-make mongo-up
-make nats-up
+mise run infra:mongo:up
+mise run infra:nats:up
 
 # Run individual services
 ./bin/ingestion    # Port 50051
 ./bin/processor    # Background consumer (no public port)
 ./bin/api          # Port 8080
 
-# Or use the legacy monolithic server
-make run-dev
+# Run all services in the AIO compose profile
+mise run docker:up:aio
 ```
 
 ### Database Operations
 
 ```bash
 # Open MongoDB shell
-make mongo-shell
+mise run infra:mongo:shell
 
 # Reset database
-make mongo-reset
+mise run infra:mongo:reset
 
 # View logs
-make mongo-logs
+mise run infra:mongo:logs
 ```
 
 ### NATS Operations
 
 ```bash
 # View NATS logs
-make nats-logs
+mise run infra:nats:logs
 
 # Run NATS integration tests
-make test-nats-integration
+mise run test:integration:nats
 ```
 
 ## Customization
@@ -273,9 +272,9 @@ docker compose up -d db nats
 Clean and rebuild:
 
 ```bash
-make clean
-make clean-cache
-make build-all
+mise run web:clean
+mise run docker:buildx:clean
+mise run build:all
 ```
 
 ### Go tools missing
@@ -283,7 +282,7 @@ make build-all
 Reinstall tools:
 
 ```bash
-make tools
+mise install
 ```
 
 ### Port conflicts

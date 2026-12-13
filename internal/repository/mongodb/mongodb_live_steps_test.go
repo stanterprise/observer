@@ -133,9 +133,7 @@ func storedDocument(t *testing.T, update liveStepUpdate) m.LiveStepDocument {
 	for _, operator := range []string{"$setOnInsert", "$min", "$set"} {
 		flat = append(flat, operatorDoc(t, update.update, operator)...)
 	}
-	for _, element := range update.filter {
-		flat = append(flat, element)
-	}
+	flat = append(flat, update.filter...)
 	raw, err := bson.Marshal(flat)
 	if err != nil {
 		t.Fatalf("marshal simulated document: %v", err)

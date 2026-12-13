@@ -18,6 +18,15 @@ import (
 	"github.com/prometheus/common/expfmt"
 )
 
+func registerTestCleanup(t *testing.T, description string, cleanup func() error) {
+	t.Helper()
+	t.Cleanup(func() {
+		if err := cleanup(); err != nil {
+			t.Errorf("%s: %v", description, err)
+		}
+	})
+}
+
 // TestMain removes the variables that Setup and ConfigFromEnv read, so that
 // the outcome of the tests does not depend on the environment of whoever runs
 // them. Tests that need a variable set it with t.Setenv.
@@ -92,7 +101,11 @@ func get(t *testing.T, tel *Telemetry, path string) (int, http.Header, string) {
 	if err != nil {
 		t.Fatalf("GET %s: %v", path, err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			t.Errorf("close response body: %v", err)
+		}
+	}()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)

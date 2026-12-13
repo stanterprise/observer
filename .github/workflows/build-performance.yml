@@ -57,7 +57,7 @@ jobs:
       # First build - measure cold cache performance
       - name: Build (Cold Cache)
         id: build_cold
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile.${{ matrix.image }}
@@ -70,7 +70,7 @@ jobs:
       # Second build - measure warm cache performance
       - name: Build (Warm Cache)
         id: build_warm
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile.${{ matrix.image }}

@@ -4,7 +4,7 @@
 // processor or repository package, so it measures any build and keeps compiling
 // while the processor changes.
 //
-// Most runs are driven by scripts/loadtest/run.sh (make loadtest), which builds
+// Most runs are driven by scripts/loadtest/run.sh (mise run loadtest), which builds
 // the services, starts the infrastructure in Docker, runs the phases below and
 // prints a result table and one JSON line per run. By hand:
 //
@@ -61,29 +61,36 @@ var commands = []command{
 	{"freeport", "print free loopback TCP ports", runFreePort},
 }
 
-func usage(w io.Writer) {
-	fmt.Fprint(w, `loadgen - load and integrity harness for the Observer event pipeline
+func usage(w io.Writer) error {
+	if _, err := fmt.Fprint(w, `loadgen - load and integrity harness for the Observer event pipeline
 
 usage: loadgen <command> [flags]      (loadgen <command> --help for the flags)
 
 commands:
-`)
-	for _, c := range commands {
-		fmt.Fprintf(w, "  %-11s %s\n", c.name, c.summary)
+`); err != nil {
+		return err
 	}
-	fmt.Fprint(w, `
+	for _, c := range commands {
+		if _, err := fmt.Fprintf(w, "  %-11s %s\n", c.name, c.summary); err != nil {
+			return err
+		}
+	}
+	_, err := fmt.Fprint(w, `
 Exit status: 0 success, 1 the run completed with a negative verdict (a check
 failed, the drain timed out) or an error occurred, 2 usage error, 130 interrupted.
 
-Most runs are driven by scripts/loadtest/run.sh (make loadtest).
+Most runs are driven by scripts/loadtest/run.sh (mise run loadtest).
 `)
+	return err
 }
 
 func main() { os.Exit(run(os.Args[1:])) }
 
 func run(args []string) int {
 	if len(args) == 0 {
-		usage(os.Stderr)
+		if err := usage(os.Stderr); err != nil {
+			return 1
+		}
 		return 2
 	}
 	name := args[0]
@@ -91,7 +98,9 @@ func run(args []string) int {
 		if name == "help" && len(args) > 1 {
 			return run([]string{args[1], "--help"})
 		}
-		usage(os.Stdout)
+		if err := usage(os.Stdout); err != nil {
+			return 1
+		}
 		return 0
 	}
 	var cmd *command
@@ -103,7 +112,9 @@ func run(args []string) int {
 	}
 	if cmd == nil {
 		fmt.Fprintf(os.Stderr, "loadgen: unknown command %q\n\n", name)
-		usage(os.Stderr)
+		if err := usage(os.Stderr); err != nil {
+			return 1
+		}
 		return 2
 	}
 

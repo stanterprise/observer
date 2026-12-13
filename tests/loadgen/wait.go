@@ -25,12 +25,16 @@ import (
 func runFreePort(_ context.Context, args []string) error {
 	fs := flag.NewFlagSet("freeport", flag.ContinueOnError)
 	n := fs.Int("n", 1, "number of ports")
+	var usageErr error
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), "usage: loadgen freeport [-n N]\n\nPrints N distinct free loopback TCP ports, one per line.\n\nflags:\n")
+		_, usageErr = fmt.Fprint(fs.Output(), "usage: loadgen freeport [-n N]\n\nPrints N distinct free loopback TCP ports, one per line.\n\nflags:\n")
 		fs.PrintDefaults()
 	}
 	if err := parseFlags(fs, args); err != nil {
-		return err
+		return errors.Join(err, usageErr)
+	}
+	if usageErr != nil {
+		return fmt.Errorf("print freeport usage: %w", usageErr)
 	}
 	if *n < 1 || *n > 1000 {
 		return usagef("-n must be within 1..1000")
@@ -72,12 +76,16 @@ func runWait(ctx context.Context, args []string) error {
 	stream := fs.String("stream", envOr("tests_events", "NATS_STREAM"), "JetStream stream name for --durables (env NATS_STREAM)")
 	consumer := fs.String("consumer", envOr("processor", "NATS_CONSUMER"), "durable name prefix for --durables (env NATS_CONSUMER)")
 	timeout := fs.Duration("timeout", 60*time.Second, "give up after this long")
+	var usageErr error
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), "usage: loadgen wait [--pg-dsn DSN] [--mongo-uri URI] [--nats-url URL [--durables N]] [--grpc ADDR] [--http URL] [--timeout 60s]\n\nWaits until every given service is ready; exits 1 on timeout.\n\nflags:\n")
+		_, usageErr = fmt.Fprint(fs.Output(), "usage: loadgen wait [--pg-dsn DSN] [--mongo-uri URI] [--nats-url URL [--durables N]] [--grpc ADDR] [--http URL] [--timeout 60s]\n\nWaits until every given service is ready; exits 1 on timeout.\n\nflags:\n")
 		fs.PrintDefaults()
 	}
 	if err := parseFlags(fs, args); err != nil {
-		return err
+		return errors.Join(err, usageErr)
+	}
+	if usageErr != nil {
+		return fmt.Errorf("print wait usage: %w", usageErr)
 	}
 	if *durables < 0 {
 		return usagef("--durables must be >= 0")

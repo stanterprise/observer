@@ -67,7 +67,7 @@ func TestHandleTestEndDefersRunStatsToScheduler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer sqlDB.Close()
+	registerConsumerTestCleanup(t, "close scheduler test database", sqlDB.Close)
 	sqlDB.SetMaxOpenConns(40)
 	db, err := gorm.Open(pg.New(pg.Config{Conn: sqlDB}), &gorm.Config{Logger: gormlogger.Default.LogMode(gormlogger.Silent)})
 	if err != nil {

@@ -191,8 +191,9 @@ func runDelayProxy(ctx context.Context, args []string) error {
 	listen := fs.String("listen", "127.0.0.1:0", "address to listen on (port 0 picks a free port)")
 	target := fs.String("target", "", "host:port to forward to")
 	delay := fs.Duration("delay", time.Millisecond, "one-way delay added in each direction (round trip adds twice this)")
+	var usageErr error
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), `usage: loadgen delayproxy --target host:port [--listen 127.0.0.1:0] [--delay 1ms]
+		_, usageErr = fmt.Fprint(fs.Output(), `usage: loadgen delayproxy --target host:port [--listen 127.0.0.1:0] [--delay 1ms]
 
 TCP proxy that delays every chunk by a fixed one-way latency in each direction
 without limiting bandwidth. The first line on stdout is the actual listen
@@ -203,7 +204,10 @@ flags:
 		fs.PrintDefaults()
 	}
 	if err := parseFlags(fs, args); err != nil {
-		return err
+		return errors.Join(err, usageErr)
+	}
+	if usageErr != nil {
+		return fmt.Errorf("print delayproxy usage: %w", usageErr)
 	}
 	if *target == "" {
 		return usagef("--target is required")
@@ -213,10 +217,11 @@ flags:
 		return fmt.Errorf("listen %s: %w", *listen, err)
 	}
 	w := bufio.NewWriter(os.Stdout)
-	fmt.Fprintln(w, p.Addr())
+	if _, err := fmt.Fprintln(w, p.Addr()); err != nil {
+		return errors.Join(fmt.Errorf("write delayproxy address: %w", err), p.Close())
+	}
 	if err := w.Flush(); err != nil {
-		_ = p.Close()
-		return err
+		return errors.Join(err, p.Close())
 	}
 	fmt.Fprintf(os.Stderr, "delayproxy: %s -> %s, one-way delay %s\n", p.Addr(), *target, *delay)
 
@@ -226,7 +231,6 @@ flags:
 	case <-ctx.Done():
 		return p.Close()
 	case err := <-errCh:
-		_ = p.Close()
-		return err
+		return errors.Join(err, p.Close())
 	}
 }

@@ -45,5 +45,7 @@ export function stripAnsi(text: string | undefined | null): string {
   if (!text) return "";
 
   // Remove all ANSI escape codes
+  // ANSI escape sequences are control characters by design.
+  // eslint-disable-next-line no-control-regex
   return text.replace(/\x1b\[[0-9;]*m/g, "");
 }

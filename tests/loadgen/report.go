@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -163,8 +164,9 @@ func runReport(_ context.Context, args []string) error {
 	fs.StringVar(&f.out, "out", "", "write the JSON record (indented) to this file")
 	fs.StringVar(&f.notes, "notes", "", "semicolon separated notes stored in the record")
 	fs.BoolVar(&f.quiet, "quiet", false, "do not print the table")
+	var usageErr error
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), `usage: loadgen report --send send.json [--drain drain.json] [--verify verify.json] [--rtt rtt.json] [flags]
+		_, usageErr = fmt.Fprint(fs.Output(), `usage: loadgen report --send send.json [--drain drain.json] [--verify verify.json] [--rtt rtt.json] [flags]
 
 Merges the result files of one run into a table and one JSON line (appended to
 --results). Exits 1 when the run is not OK: the drain timed out or a check failed.
@@ -174,7 +176,10 @@ flags:
 		fs.PrintDefaults()
 	}
 	if err := parseFlags(fs, args); err != nil {
-		return err
+		return errors.Join(err, usageErr)
+	}
+	if usageErr != nil {
+		return fmt.Errorf("print report usage: %w", usageErr)
 	}
 	if f.send == "" {
 		return usagef("--send is required")
@@ -187,7 +192,9 @@ flags:
 		return err
 	}
 	if !f.quiet {
-		printResultTable(os.Stdout, res)
+		if err := printResultTable(os.Stdout, res); err != nil {
+			return fmt.Errorf("write report table: %w", err)
+		}
 	}
 	line, err := json.Marshal(res)
 	if err != nil {
@@ -368,9 +375,12 @@ func partitionsText(p *int) string {
 	return dflt(p)
 }
 
-func printResultTable(w io.Writer, r *Result) {
+func printResultTable(w io.Writer, r *Result) error {
+	var writeErr error
 	row := func(key, format string, args ...any) {
-		fmt.Fprintf(w, "RESULT %-11s %s\n", key, fmt.Sprintf(format, args...))
+		if writeErr == nil {
+			_, writeErr = fmt.Fprintf(w, "RESULT %-11s %s\n", key, fmt.Sprintf(format, args...))
+		}
 	}
 	dirty := "clean"
 	if r.Build.Dirty {
@@ -438,4 +448,5 @@ func printResultTable(w io.Writer, r *Result) {
 		status = "FAILED"
 	}
 	row("status", "%s", status)
+	return writeErr
 }

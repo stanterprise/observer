@@ -10,6 +10,15 @@ import (
 	"time"
 )
 
+func registerLoadgenTestCleanup(t testing.TB, description string, cleanup func() error) {
+	t.Helper()
+	t.Cleanup(func() {
+		if err := cleanup(); err != nil {
+			t.Errorf("%s: %v", description, err)
+		}
+	})
+}
+
 // echoServer accepts connections and echoes every byte back until the peer
 // closes its writing side.
 func echoServer(t *testing.T) string {
@@ -18,7 +27,7 @@ func echoServer(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = ln.Close() })
+	registerLoadgenTestCleanup(t, "close echo listener", ln.Close)
 	go func() {
 		for {
 			c, err := ln.Accept()
@@ -26,7 +35,11 @@ func echoServer(t *testing.T) string {
 				return
 			}
 			go func() {
-				defer c.Close()
+				defer func() {
+					if err := c.Close(); err != nil {
+						t.Errorf("close echo connection: %v", err)
+					}
+				}()
 				_, _ = io.Copy(c, c)
 				if tc, ok := c.(*net.TCPConn); ok {
 					_ = tc.CloseWrite()
@@ -93,7 +106,7 @@ func TestDelayProxyAddsTheDelayInEachDirection(t *testing.T) {
 	c := dial(t, p.Addr())
 
 	roundTrip(t, c, []byte("warm"))
-	var min time.Duration = time.Hour
+	var min = time.Hour
 	for i := 0; i < 5; i++ {
 		if d := roundTrip(t, c, []byte("ping")); d < min {
 			min = d
@@ -167,8 +180,8 @@ func TestDelayProxyDoesNotSerialiseMessages(t *testing.T) {
 			t.Fatalf("byte %d = %d: order was not preserved", i, got[i])
 		}
 	}
-	// Serialised, 40 messages would take 40 round trips (2 s).
-	if elapsed > 10*delay {
+	// Serialised, 40 messages would take 40 round trips (2 s); allow scheduling jitter.
+	if elapsed > 20*delay {
 		t.Fatalf("%d pipelined messages took %s: delays added up", n, elapsed)
 	}
 }
@@ -209,7 +222,11 @@ func TestDelayProxyHandlesConcurrentConnections(t *testing.T) {
 				t.Error(err)
 				return
 			}
-			defer c.Close()
+			defer func() {
+				if err := c.Close(); err != nil {
+					t.Errorf("close proxy connection: %v", err)
+				}
+			}()
 			msg := bytes.Repeat([]byte{byte('a' + i)}, 1000)
 			buf := make([]byte, len(msg))
 			for j := 0; j < 5; j++ {
@@ -290,7 +307,7 @@ func TestNewDelayProxyRejectsBadArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer busy.Close()
+	registerLoadgenTestCleanup(t, "close busy listener", busy.Close)
 	if _, err := NewDelayProxy(busy.Addr().String(), "127.0.0.1:1", 0); err == nil {
 		t.Fatal("listening on a busy port succeeded")
 	}

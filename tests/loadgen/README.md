@@ -11,10 +11,10 @@ Related: [processor throughput (method, baseline, results)](../../docs/PROCESSOR
 ```bash
 # defaults: workload w1, 2 shards, 1 processor replica, no artificial latency
 scripts/loadtest/run.sh
-make loadtest
+mise run loadtest
 
 # a scenario: 2 replicas x 8 workers, 16 partitions, ~3 ms effective RTT to the databases
-make loadtest WORKLOAD=w2 REPLICAS=2 WORKERS=8 PARTITIONS=16 RTT_MS=3 REPEAT=3 RESULTS=/tmp/results.jsonl
+WORKLOAD=w2 REPLICAS=2 WORKERS=8 PARTITIONS=16 RTT_MS=3 REPEAT=3 RESULTS=/tmp/results.jsonl mise run loadtest
 
 # crash one processor 4 s into the load (SIGKILL), restart it, check nothing was lost
 scripts/loadtest/run.sh --workload w1 --rtt-ms 3 --kill-after 4 --kill-signal KILL --ack-wait 5s
@@ -24,7 +24,7 @@ scripts/loadtest/run.sh --help     # every option
 
 Requirements: Docker, Go, bash, `curl` (only for `--scrape-metrics`). Images (override with `--nats-image`, `--postgres-image`, `--mongo-image`): `nats:2.10.26-alpine` with the repo's `nats-server.conf` (JetStream, 48 MiB max payload), `postgres:16`, `mongo:7.0`. Ports are random; no fixed port is used. Containers are named `obs-loadtest-<pid>-{nats,pg,mongo}`.
 
-`make loadtest` forwards `WORKLOAD SHARDS REPLICAS WORKERS PARTITIONS RTT_MS MODE SRC REPEAT RESULTS KILL_AFTER KILL_SIGNAL INFRA_ENV KEEP_INFRA=1 SCRAPE_METRICS=1` given **on the make command line** and `LOADTEST_ARGS='...'` verbatim; `make loadtest-down` removes kept infrastructure.
+`mise run loadtest` reads the harness options from environment variables (for example, `WORKLOAD=w2`) or accepts the equivalent command-line flags when invoking `scripts/loadtest/run.sh` directly. Set `LOADTEST_KEEP_INFRA=1` and `INFRA_ENV=...` to keep infrastructure; `mise run loadtest:down` removes it.
 
 > ⚠️ The harness is resource-heavy (builds, three containers, a load generator). Do not run it on a machine that is being benchmarked by something else; results jump with concurrent load.
 
@@ -125,7 +125,8 @@ Every option can also come from the environment (bare names for the six above, `
 scripts/loadtest/run.sh --keep-infra --infra-env /tmp/obs-loadtest/infra.env --workload w1   # creates it
 scripts/loadtest/run.sh --infra-env /tmp/obs-loadtest/infra.env --workload w3 --replicas 2   # reuses it
 scripts/loadtest/run.sh --down --infra-env /tmp/obs-loadtest/infra.env                       # removes it
-make loadtest KEEP_INFRA=1 INFRA_ENV=/tmp/obs-loadtest/infra.env; make loadtest-down INFRA_ENV=/tmp/obs-loadtest/infra.env
+LOADTEST_KEEP_INFRA=1 INFRA_ENV=/tmp/obs-loadtest/infra.env mise run loadtest
+INFRA_ENV=/tmp/obs-loadtest/infra.env mise run loadtest:down
 ```
 
 The env file records the connection details; a lock keeps concurrent runs from sharing one infrastructure. Every run starts with `reset` (stream, tables, Mongo collections), so reuse is safe between runs. `migrate up` of the build under test runs on every invocation: use a fresh infrastructure per build rather than alternating builds with different schemas.

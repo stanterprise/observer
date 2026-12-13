@@ -25,7 +25,11 @@ import type { TestStatus } from "@/types/common";
 import Dialog from "@/components/Dialog";
 import { humanizeMilliseconds } from "@/utils/duration";
 import { PageTitle } from "@/components/PageTitle";
-import { MarkerChips, MarkerEditor, type MarkerMutationResult } from "@/components/Markers";
+import {
+  MarkerChips,
+  MarkerEditor,
+  type MarkerMutationResult,
+} from "@/components/Markers";
 
 export function TestRunsPage() {
   const pollIntervalMs = config.pollingIntervalMs;
@@ -151,10 +155,12 @@ export function TestRunsPage() {
   const handleMarkersUpdated = (result: MarkerMutationResult) => {
     markerRevision.current++;
     const byID = new Map(result.runs.map((run) => [run.runId, run.markers]));
-    setRuns((previous) => previous.map((run) => {
-      const markers = byID.get(run.id);
-      return markers === undefined ? run : { ...run, markers };
-    }));
+    setRuns((previous) =>
+      previous.map((run) => {
+        const markers = byID.get(run.id);
+        return markers === undefined ? run : { ...run, markers };
+      }),
+    );
   };
 
   if (loading) {
@@ -202,7 +208,10 @@ export function TestRunsPage() {
         <div className="flex gap-2">
           {selectedRuns.size > 0 && (
             <>
-              <MarkerEditor runs={runs.filter((run) => selectedRuns.has(run.id))} onUpdated={handleMarkersUpdated} />
+              <MarkerEditor
+                runs={runs.filter((run) => selectedRuns.has(run.id))}
+                onUpdated={handleMarkersUpdated}
+              />
               <button
                 onClick={() => setShowDeleteConfirm(true)}
                 className="px-4 py-2 bg-(--status-failure) text-white rounded-md hover:brightness-105 transition-colors flex items-center gap-2"

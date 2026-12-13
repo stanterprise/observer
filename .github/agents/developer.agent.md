@@ -145,10 +145,10 @@ web/
 #### Build and Test Commands
 ```bash
 # Backend
-make build-all              # Build all services
-make test                   # Run unit tests
-make test-nats-integration  # Run NATS integration tests
-make lint                   # Run golangci-lint
+mise run build:all              # Build all services
+mise run test                   # Run unit tests
+mise run test:integration:nats  # NATS integration tests
+mise run lint                   # Run quality checks
 
 # Frontend
 cd web && npm run dev       # Development server with hot reload
@@ -156,7 +156,7 @@ cd web && npm run build     # Production build
 cd web && npm run lint      # ESLint
 
 # Docker
-make docker-build-all       # Build all Docker images
+mise run docker:build:all    # Build all Docker images
 docker compose --profile web-dev up -d  # Backend services for web dev
 docker compose --profile dist up -d     # Full distributed deployment
 ```

@@ -209,8 +209,9 @@ func runRTT(ctx context.Context, args []string) error {
 	out := fs.String("out", "", "write the result JSON to this file")
 	calibrate := fs.Duration("calibrate", 0, "instead of measuring, find the one-way proxy delay per service whose measured round trip is this long")
 	tol := fs.Duration("tolerance", 100*time.Microsecond, "calibration tolerance")
+	var usageErr error
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), `usage: loadgen rtt [--pg-dsn DSN] [--mongo-uri URI] [--n 200] [--out FILE]
+		_, usageErr = fmt.Fprint(fs.Output(), `usage: loadgen rtt [--pg-dsn DSN] [--mongo-uri URI] [--n 200] [--out FILE]
        loadgen rtt --calibrate 3ms ...
 
 Measures the effective round-trip time (trivial SELECT 1 / ping) to PostgreSQL
@@ -225,7 +226,10 @@ flags:
 		fs.PrintDefaults()
 	}
 	if err := parseFlags(fs, args); err != nil {
-		return err
+		return errors.Join(err, usageErr)
+	}
+	if usageErr != nil {
+		return fmt.Errorf("print rtt usage: %w", usageErr)
 	}
 	if *n < 1 {
 		return usagef("--n must be >= 1")

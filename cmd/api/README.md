@@ -21,7 +21,7 @@ REST reads require PostgreSQL. WebSocket connections can be accepted without NAT
 ```bash
 ./bin/api
 # or
-make build-api && ./bin/api
+mise run build:api && ./bin/api
 ```
 
 ### With PostgreSQL (recommended)
@@ -234,7 +234,7 @@ curl http://localhost:8080/api/tests
 1. Start NATS:
 
    ```bash
-   make nats-up
+   mise run infra:nats:up
    ```
 
 2. Start API service with NATS:

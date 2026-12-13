@@ -8,12 +8,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/testcontainers/testcontainers-go"
 	mongocontainer "github.com/testcontainers/testcontainers-go/modules/mongodb"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
+
+func registerDatabaseTestCleanup(t *testing.T, description string, cleanup func() error) {
+	t.Helper()
+	t.Cleanup(func() {
+		if err := cleanup(); err != nil {
+			t.Errorf("%s: %v", description, err)
+		}
+	})
+}
 
 func TestExtractDBName(t *testing.T) {
 	tests := []struct {
@@ -64,25 +72,7 @@ func TestExtractDBName(t *testing.T) {
 }
 
 func TestBuildMongoURIFromSplitEnv(t *testing.T) {
-	// Save original env vars
-	origVars := map[string]string{
-		"MONGO_HOST":        os.Getenv("MONGO_HOST"),
-		"MONGO_PORT":        os.Getenv("MONGO_PORT"),
-		"MONGO_USER":        os.Getenv("MONGO_USER"),
-		"MONGO_PASSWORD":    os.Getenv("MONGO_PASSWORD"),
-		"MONGO_DATABASE":    os.Getenv("MONGO_DATABASE"),
-		"MONGO_AUTH_SOURCE": os.Getenv("MONGO_AUTH_SOURCE"),
-	}
-	defer func() {
-		// Restore original env vars
-		for k, v := range origVars {
-			if v == "" {
-				os.Unsetenv(k)
-			} else {
-				os.Setenv(k, v)
-			}
-		}
-	}()
+	envKeys := []string{"MONGO_HOST", "MONGO_PORT", "MONGO_USER", "MONGO_PASSWORD", "MONGO_DATABASE", "MONGO_AUTH_SOURCE"}
 
 	tests := []struct {
 		name     string
@@ -131,13 +121,11 @@ func TestBuildMongoURIFromSplitEnv(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Clear all MONGO* vars first
-			for k := range origVars {
-				os.Unsetenv(k)
+			for _, key := range envKeys {
+				t.Setenv(key, "")
 			}
-			// Set test-specific vars
 			for k, v := range tt.envVars {
-				os.Setenv(k, v)
+				t.Setenv(k, v)
 			}
 
 			uri := buildMongoURIFromSplitEnv()
@@ -201,26 +189,9 @@ func contains(s, substr string) bool {
 }
 
 func TestConnectMongoDBFromEnv_NoURI(t *testing.T) {
-	// Save and clear env vars
-	origVars := map[string]string{
-		"MONGODB_URI": os.Getenv("MONGODB_URI"),
-		"MONGO_URI":   os.Getenv("MONGO_URI"),
-		"MONGO_HOST":  os.Getenv("MONGO_HOST"),
-	}
-	defer func() {
-		for k, v := range origVars {
-			if v == "" {
-				os.Unsetenv(k)
-			} else {
-				os.Setenv(k, v)
-			}
-		}
-	}()
-
-	// Clear all MongoDB-related env vars
-	os.Unsetenv("MONGODB_URI")
-	os.Unsetenv("MONGO_URI")
-	os.Unsetenv("MONGO_HOST")
+	t.Setenv("MONGODB_URI", "")
+	t.Setenv("MONGO_URI", "")
+	t.Setenv("MONGO_HOST", "")
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	db, err := ConnectMongoDBFromEnv(logger)
@@ -233,15 +204,6 @@ func TestConnectMongoDBFromEnv_NoURI(t *testing.T) {
 }
 
 func TestMongoStepBufferTTL(t *testing.T) {
-	original := os.Getenv("MONGO_STEP_BUFFER_TTL")
-	defer func() {
-		if original == "" {
-			os.Unsetenv("MONGO_STEP_BUFFER_TTL")
-		} else {
-			os.Setenv("MONGO_STEP_BUFFER_TTL", original)
-		}
-	}()
-
 	tests := []struct {
 		name  string
 		value string
@@ -255,11 +217,7 @@ func TestMongoStepBufferTTL(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if tt.value == "" {
-				os.Unsetenv("MONGO_STEP_BUFFER_TTL")
-			} else {
-				os.Setenv("MONGO_STEP_BUFFER_TTL", tt.value)
-			}
+			t.Setenv("MONGO_STEP_BUFFER_TTL", tt.value)
 
 			got := MongoStepBufferTTL(nil)
 			if got != tt.want {
@@ -271,11 +229,13 @@ func TestMongoStepBufferTTL(t *testing.T) {
 
 func TestEnsureLiveStepBufferIndexes(t *testing.T) {
 	ctx := context.Background()
-	mongoContainer, err := mongocontainer.RunContainer(ctx, testcontainers.WithImage("mongo:7.0"))
+	mongoContainer, err := mongocontainer.Run(ctx, "mongo:7.0")
 	if err != nil {
 		t.Fatalf("RunContainer failed: %v", err)
 	}
-	defer mongoContainer.Terminate(ctx)
+	registerDatabaseTestCleanup(t, "terminate MongoDB container", func() error {
+		return mongoContainer.Terminate(ctx)
+	})
 
 	mongoURI, err := mongoContainer.ConnectionString(ctx)
 	if err != nil {
@@ -286,7 +246,9 @@ func TestEnsureLiveStepBufferIndexes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("mongo.Connect failed: %v", err)
 	}
-	defer client.Disconnect(ctx)
+	registerDatabaseTestCleanup(t, "disconnect MongoDB client", func() error {
+		return client.Disconnect(ctx)
+	})
 
 	dbName := "observer_index_test_" + time.Now().Format("20060102150405")
 	connection := &MongoDBConnection{
@@ -295,15 +257,7 @@ func TestEnsureLiveStepBufferIndexes(t *testing.T) {
 		logger:   slog.New(slog.NewTextHandler(os.Stdout, nil)),
 	}
 
-	original := os.Getenv("MONGO_STEP_BUFFER_TTL")
-	defer func() {
-		if original == "" {
-			os.Unsetenv("MONGO_STEP_BUFFER_TTL")
-		} else {
-			os.Setenv("MONGO_STEP_BUFFER_TTL", original)
-		}
-	}()
-	os.Setenv("MONGO_STEP_BUFFER_TTL", "30m")
+	t.Setenv("MONGO_STEP_BUFFER_TTL", "30m")
 
 	if err := connection.EnsureLiveStepBufferIndexes(ctx); err != nil {
 		t.Fatalf("EnsureLiveStepBufferIndexes failed: %v", err)
@@ -317,7 +271,9 @@ func TestEnsureLiveStepBufferIndexes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Indexes().List failed: %v", err)
 	}
-	defer cursor.Close(ctx)
+	registerDatabaseTestCleanup(t, "close MongoDB index cursor", func() error {
+		return cursor.Close(ctx)
+	})
 
 	var indexes []bson.M
 	if err := cursor.All(ctx, &indexes); err != nil {
@@ -353,11 +309,13 @@ func TestEnsureLiveStepBufferIndexes(t *testing.T) {
 
 func TestEnsureLiveStepBufferIndexesReconcilesLegacyTTLIndex(t *testing.T) {
 	ctx := context.Background()
-	mongoContainer, err := mongocontainer.RunContainer(ctx, testcontainers.WithImage("mongo:7.0"))
+	mongoContainer, err := mongocontainer.Run(ctx, "mongo:7.0")
 	if err != nil {
 		t.Fatalf("RunContainer failed: %v", err)
 	}
-	defer mongoContainer.Terminate(ctx)
+	registerDatabaseTestCleanup(t, "terminate MongoDB container", func() error {
+		return mongoContainer.Terminate(ctx)
+	})
 
 	mongoURI, err := mongoContainer.ConnectionString(ctx)
 	if err != nil {
@@ -368,7 +326,9 @@ func TestEnsureLiveStepBufferIndexesReconcilesLegacyTTLIndex(t *testing.T) {
 	if err != nil {
 		t.Fatalf("mongo.Connect failed: %v", err)
 	}
-	defer client.Disconnect(ctx)
+	registerDatabaseTestCleanup(t, "disconnect MongoDB client", func() error {
+		return client.Disconnect(ctx)
+	})
 
 	dbName := "observer_legacy_index_test_" + time.Now().Format("20060102150405")
 	connection := &MongoDBConnection{

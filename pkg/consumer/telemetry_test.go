@@ -20,6 +20,15 @@ import (
 	"github.com/stanterprise/observer/pkg/telemetry"
 )
 
+func registerConsumerTestCleanup(t testing.TB, description string, cleanup func() error) {
+	t.Helper()
+	t.Cleanup(func() {
+		if err := cleanup(); err != nil {
+			t.Errorf("%s: %v", description, err)
+		}
+	})
+}
+
 // startTestTelemetry runs telemetry on an ephemeral port until the test ends.
 func startTestTelemetry(t *testing.T) *telemetry.Telemetry {
 	t.Helper()
@@ -48,7 +57,11 @@ func scrapeBody(t *testing.T, tel *telemetry.Telemetry) string {
 	if err != nil {
 		t.Fatalf("GET /metrics: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			t.Errorf("close metrics response body: %v", err)
+		}
+	}()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		t.Fatalf("read /metrics: %v", err)
@@ -416,7 +429,9 @@ func BenchmarkDispatchInstrumentation(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		defer tel.Shutdown(context.Background())
+		registerConsumerTestCleanup(b, "shutdown benchmark telemetry", func() error {
+			return tel.Shutdown(context.Background())
+		})
 		run(b, newProcessorTelemetry())
 	})
 }

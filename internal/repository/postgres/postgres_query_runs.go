@@ -83,7 +83,7 @@ func (r *PostgresRepository) GetRunSummary(ctx context.Context, runID string) (*
 	return runDocs[0], nil
 }
 
-func (r *PostgresRepository) GetRunDetailVersion(ctx context.Context, runID string) (string, bool, error) {
+func (r *PostgresRepository) GetRunDetailVersion(ctx context.Context, runID string) (version string, exists bool, retErr error) {
 	if err := repository.ValidateRunID(runID); err != nil {
 		return "", false, err
 	}
@@ -92,7 +92,7 @@ func (r *PostgresRepository) GetRunDetailVersion(ctx context.Context, runID stri
 	}
 
 	rowVersion := "CAST(updated_at AS TEXT)"
-	if r.db.Dialector.Name() == "postgres" {
+	if isPostgres(r.db) {
 		rowVersion = "xmin::text"
 	}
 	query := fmt.Sprintf(`
@@ -122,7 +122,11 @@ func (r *PostgresRepository) GetRunDetailVersion(ctx context.Context, runID stri
 	if err != nil {
 		return "", false, fmt.Errorf("load run detail version: %w", err)
 	}
-	defer rows.Close()
+	defer func() {
+		if err := rows.Close(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close run detail rows: %w", err))
+		}
+	}()
 
 	versionHash := sha256.New()
 	hasRun := false

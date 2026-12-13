@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 )
@@ -52,12 +53,16 @@ func runPlan(_ context.Context, args []string) error {
 	fs := flag.NewFlagSet("plan", flag.ContinueOnError)
 	wf := addWorkloadFlags(fs, false)
 	asJSON := fs.Bool("json", false, "print one JSON line instead of the table")
+	var usageErr error
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "usage: loadgen plan [workload flags] [--json]\n\nPrints the number of messages (per kind) a workload produces and what verify\nwill expect, without contacting any service.\n\nworkloads:\n%s\nflags:\n", listPresets())
+		_, usageErr = fmt.Fprintf(fs.Output(), "usage: loadgen plan [workload flags] [--json]\n\nPrints the number of messages (per kind) a workload produces and what verify\nwill expect, without contacting any service.\n\nworkloads:\n%s\nflags:\n", listPresets())
 		fs.PrintDefaults()
 	}
 	if err := parseFlags(fs, args); err != nil {
-		return err
+		return errors.Join(err, usageErr)
+	}
+	if usageErr != nil {
+		return fmt.Errorf("print plan usage: %w", usageErr)
 	}
 	spec, err := wf.spec(true)
 	if err != nil {

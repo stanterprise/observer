@@ -129,5 +129,5 @@ func lockRunStats(tx *gorm.DB, runID string) error {
 }
 
 func isPostgres(tx *gorm.DB) bool {
-	return tx != nil && tx.Dialector != nil && tx.Dialector.Name() == "postgres"
+	return tx != nil && tx.Dialector != nil && tx.Name() == "postgres"
 }

@@ -470,14 +470,17 @@ type indexInfo struct {
 	ExpireAfterSeconds *int64 `bson:"expireAfterSeconds"`
 }
 
-func listIndexInfos(ctx context.Context, collection *mongo.Collection) ([]indexInfo, error) {
+func listIndexInfos(ctx context.Context, collection *mongo.Collection) (indexes []indexInfo, retErr error) {
 	cursor, err := collection.Indexes().List(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer cursor.Close(ctx)
+	defer func() {
+		if err := cursor.Close(ctx); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close index cursor: %w", err))
+		}
+	}()
 
-	var indexes []indexInfo
 	if err := cursor.All(ctx, &indexes); err != nil {
 		return nil, err
 	}
@@ -510,14 +513,17 @@ func indexKeyEquals(key bson.D, fields ...string) bool {
 	return true
 }
 
-func listCollectionIndexes(ctx context.Context, collection *mongo.Collection) ([]bson.M, error) {
+func listCollectionIndexes(ctx context.Context, collection *mongo.Collection) (indexes []bson.M, retErr error) {
 	cursor, err := collection.Indexes().List(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer cursor.Close(ctx)
+	defer func() {
+		if err := cursor.Close(ctx); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close collection index cursor: %w", err))
+		}
+	}()
 
-	var indexes []bson.M
 	if err := cursor.All(ctx, &indexes); err != nil {
 		return nil, err
 	}

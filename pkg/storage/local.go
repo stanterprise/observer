@@ -3,6 +3,7 @@ package storage
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -81,20 +82,17 @@ func (d *LocalDriver) Upload(ctx context.Context, scope AttachmentScope, name, m
 	// Copy content to temp file
 	size, err := io.Copy(tmpFile, bytes.NewReader(contentBytes))
 	if err != nil {
-		tmpFile.Close()
-		os.Remove(tmpPath)
-		return nil, fmt.Errorf("write content: %w", err)
+		cleanupErr := errors.Join(tmpFile.Close(), os.Remove(tmpPath))
+		return nil, fmt.Errorf("write content: %w", errors.Join(err, cleanupErr))
 	}
 
 	if err := tmpFile.Close(); err != nil {
-		os.Remove(tmpPath)
-		return nil, fmt.Errorf("close temp file: %w", err)
+		return nil, fmt.Errorf("close temp file: %w", errors.Join(err, os.Remove(tmpPath)))
 	}
 
 	// Atomic rename
 	if err := os.Rename(tmpPath, filePath); err != nil {
-		os.Remove(tmpPath)
-		return nil, fmt.Errorf("rename file: %w", err)
+		return nil, fmt.Errorf("rename file: %w", errors.Join(err, os.Remove(tmpPath)))
 	}
 
 	uploadedAt := time.Now()
