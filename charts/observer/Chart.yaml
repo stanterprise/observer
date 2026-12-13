@@ -2,8 +2,8 @@ apiVersion: v2
 name: observer
 description: A Helm chart for Observer - Test Observability System
 type: application
-version: 0.18.0-mise-rc
-appVersion: "v0.18.0-mise-rc"
+version: 0.18.0-search-engine-mk1
+appVersion: "v0.18.0-search-engine-mk1"
 icon: https://raw.githubusercontent.com/stanterprise/observer/master/web/public/favicon.ico
 keywords:
   - testing
