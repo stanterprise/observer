@@ -40,28 +40,10 @@ jobs:
         run: mise run build:all
 
       - name: Apply migrations to empty PostgreSQL
-        run: ./bin/migrate -action up
+        run: mise run migrate:up
 
       - name: Smoke test API startup against migrated database
-        run: |
-          set -euo pipefail
-          PORT=18080 ./bin/api >/tmp/observer-api.log 2>&1 &
-          api_pid=$!
-          trap 'kill $api_pid 2>/dev/null || true; wait $api_pid 2>/dev/null || true' EXIT
-
-          ready=false
-          for attempt in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:18080/health >/dev/null; then
-              ready=true
-              break
-            fi
-            sleep 1
-          done
-
-          if [ "$ready" != "true" ]; then
-            cat /tmp/observer-api.log
-            exit 1
-          fi
+        run: mise run test:migrations:smoke
 
       - name: Run migration-focused tests
-        run: go test ./internal/database/...
+        run: mise run test:database

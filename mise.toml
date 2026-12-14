@@ -1,13 +1,14 @@
+min_version = "2026.10.8"
 monorepo_root = true
 
 [monorepo]
 config_roots = ["components/web"]
 
 [settings]
-experimental = true
 lockfile = true
 
 [env]
+_.file = ".env"
 HK_MISE = "1"
 GOPATH = "{{env.HOME}}/go"
 GOTOOLCHAIN = "local"
@@ -19,6 +20,8 @@ protoc = "37.0"
 hk = "2.16.0"
 osv-scanner = "2.7.1"
 shellcheck = "0.12.0"
+"aqua:helm/chart-testing" = "3.13.0"
+"aqua:yannh/kubeconform" = "0.6.7"
 "go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint" = "2.16.0"
 "go:github.com/rhysd/actionlint/cmd/actionlint" = "1.7.12"
 "go:google.golang.org/protobuf/cmd/protoc-gen-go" = "1.36.12"
@@ -28,16 +31,40 @@ shellcheck = "0.12.0"
 "go:golang.org/x/tools/gopls" = "0.22.0"
 "go:github.com/go-delve/delve/cmd/dlv" = "1.25.2"
 
+[tools."github:hadolint/hadolint"]
+version = "2.16.1"
+format = "raw"
+github_attestations = false
+
+[tools."github:hadolint/hadolint".platforms]
+linux-arm64 = { asset_pattern = "hadolint-linux-arm64" }
+linux-arm64-musl = { asset_pattern = "hadolint-linux-arm64" }
+linux-x64 = { asset_pattern = "hadolint-linux-x86_64" }
+linux-x64-musl = { asset_pattern = "hadolint-linux-x86_64" }
+macos-arm64 = { asset_pattern = "hadolint-macos-arm64" }
+macos-x64 = { asset_pattern = "hadolint-macos-x86_64" }
+windows-x64 = { asset_pattern = "hadolint-windows-x86_64.exe" }
+
 [tasks."build:ingestion"]
 description = "Build the ingestion service"
 run = "bash scripts/mise-build-go.sh ingestion ./components/ingestion"
-sources = ["components/ingestion/**/*.go", "internal/**/*.go", "go.mod", "go.sum"]
+sources = [
+  "components/ingestion/**/*.go",
+  "internal/**/*.go",
+  "go.mod",
+  "go.sum",
+]
 outputs = ["bin/ingestion"]
 
 [tasks."build:processor"]
 description = "Build the processor service"
 run = "bash scripts/mise-build-go.sh processor ./components/processor"
-sources = ["components/processor/**/*.go", "internal/**/*.go", "go.mod", "go.sum"]
+sources = [
+  "components/processor/**/*.go",
+  "internal/**/*.go",
+  "go.mod",
+  "go.sum",
+]
 outputs = ["bin/processor"]
 
 [tasks."build:api"]
@@ -49,7 +76,13 @@ outputs = ["bin/api"]
 [tasks."build:migrate"]
 description = "Build the database migration binary"
 run = "bash scripts/mise-build-go.sh migrate ./components/migrate"
-sources = ["components/migrate/**/*.go", "internal/**/*.go", "migrations/**/*.sql", "go.mod", "go.sum"]
+sources = [
+  "components/migrate/**/*.go",
+  "internal/**/*.go",
+  "migrations/**/*.sql",
+  "go.mod",
+  "go.sum",
+]
 outputs = ["bin/migrate"]
 
 [tasks."build:all"]
@@ -73,6 +106,15 @@ description = "Run Go tests with coverage"
 run = "go test -coverprofile=coverage.out ./..."
 outputs = ["coverage.out"]
 
+[tasks."test:database"]
+description = "Run database package tests"
+run = "go test ./internal/database/..."
+
+[tasks."test:migrations:smoke"]
+description = "Smoke-test API startup against a migrated PostgreSQL database"
+depends = ["build:api"]
+run = "bash scripts/smoke-api-migrated-db.sh"
+
 [tasks."test:integration:postgres"]
 description = "Run PostgreSQL integration tests with testcontainers"
 run = "OBSERVER_POSTGRES_TEST=1 go test -count=1 ./..."
@@ -93,17 +135,25 @@ run = "OBSERVER_MONGO_TEST=1 go test -count=1 ./..."
 description = "Format Go code with goimports"
 run = "git ls-files -z '*.go' | xargs -0 goimports -w"
 
+[tasks."fmt:mise"]
+description = "Format mise configuration files"
+run = "mise fmt"
+
 [tasks.fmt]
 description = "Format Go and web code"
-depends = ["fmt:go", "//components/web:fmt"]
+depends = ["fmt:go", "fmt:mise", "//components/web:fmt"]
 
 [tasks."fmt:check:go"]
 description = "Check Go formatting"
 run = "test -z \"$(git ls-files -z '*.go' | xargs -0 goimports -d)\""
 
+[tasks."fmt:check:mise"]
+description = "Check mise configuration formatting"
+run = "mise fmt --check"
+
 [tasks."fmt:check"]
 description = "Check Go and web formatting"
-depends = ["fmt:check:go", "//components/web:fmt:check"]
+depends = ["fmt:check:go", "fmt:check:mise", "//components/web:fmt:check"]
 
 [tasks."lint:go"]
 description = "Lint Go code"
@@ -115,7 +165,7 @@ run = "actionlint -shellcheck="
 
 [tasks."lint:docker"]
 description = "Lint Dockerfiles"
-run = "for file in docker/aio/Dockerfile components/api/Dockerfile components/ingestion/Dockerfile components/processor/Dockerfile components/web/Dockerfile; do docker run --rm -i hadolint/hadolint:v2.16.1 < \"$file\"; done"
+run = "hadolint docker/aio/Dockerfile components/api/Dockerfile components/ingestion/Dockerfile components/processor/Dockerfile components/web/Dockerfile"
 
 [tasks."lint:shell"]
 description = "Lint shell scripts"
@@ -123,7 +173,13 @@ run = "find scripts .devcontainer -type f -name '*.sh' -print0 | xargs -0 shellc
 
 [tasks.lint]
 description = "Lint Go, web, workflows, Dockerfiles and shell scripts"
-depends = ["lint:go", "//components/web:lint", "lint:actions", "lint:docker", "lint:shell"]
+depends = [
+  "lint:go",
+  "//components/web:lint",
+  "lint:actions",
+  "lint:docker",
+  "lint:shell",
+]
 
 [tasks."deps:tidy"]
 description = "Tidy Go modules"
@@ -155,7 +211,7 @@ run = "if [ -d proto ] && find proto -name '*.proto' -print -quit | grep -q .; t
 
 [tasks."tools:install"]
 description = "Install the pinned mise toolchain, including component tools"
-run = "mise install --monorepo"
+run = "mise install --locked --monorepo"
 
 [tasks.clean]
 description = "Remove build and coverage artifacts"
@@ -167,7 +223,20 @@ run = "go clean -cache -testcache"
 
 [tasks."coverage:report"]
 description = "Open the HTML coverage report"
+depends = ["test:cover"]
 run = "if [ -f coverage.out ]; then go tool cover -html=coverage.out; else echo 'coverage.out not found; run mise run test:cover first' >&2; exit 1; fi"
+
+[tasks."infra:postgres:down"]
+description = "Stop PostgreSQL"
+run = "docker compose stop postgres"
+
+[tasks."infra:postgres:logs"]
+description = "Follow PostgreSQL logs"
+run = "docker compose logs -f postgres"
+
+[tasks."infra:postgres:reset"]
+description = "Recreate the PostgreSQL service container, preserving its data volume"
+run = "docker compose rm --stop --force --volumes postgres && docker compose up -d postgres"
 
 [tasks."infra:postgres:up"]
 description = "Start PostgreSQL"
@@ -186,8 +255,8 @@ description = "Follow MongoDB logs"
 run = "docker compose logs -f mongodb"
 
 [tasks."infra:mongo:reset"]
-description = "Recreate MongoDB and its data volume"
-run = "docker compose down -v && docker compose up -d mongodb"
+description = "Reset the configured MongoDB database"
+run = "mise run infra:mongo:clear"
 
 [tasks."infra:mongo:clear"]
 description = "Drop the configured MongoDB database"
@@ -208,6 +277,35 @@ run = "docker compose stop nats"
 [tasks."infra:nats:logs"]
 description = "Follow NATS logs"
 run = "docker compose logs -f nats"
+
+[tasks."migrate:up"]
+description = "Apply PostgreSQL migrations"
+depends = ["build:migrate"]
+run = "./bin/migrate -action up"
+
+[tasks."migrate:down"]
+description = "Roll back all PostgreSQL migrations"
+depends = ["build:migrate"]
+run = "./bin/migrate -action down"
+
+[tasks."run:ingestion"]
+description = "Run the ingestion service"
+depends = ["build:ingestion"]
+run = "./bin/ingestion"
+
+[tasks."run:processor"]
+description = "Run the processor service"
+depends = ["build:processor"]
+run = "./bin/processor"
+
+[tasks."run:api"]
+description = "Run the API service"
+depends = ["build:api"]
+run = "./bin/api"
+
+[tasks."dev:up"]
+description = "Start local infrastructure, migrate the database, and run services"
+run = "bash scripts/start-dev.sh"
 
 [tasks."docker:build:aio"]
 description = "Build the all-in-one Docker image"
@@ -231,7 +329,13 @@ run = "docker build --build-arg VERSION=${VERSION:-dev} -f components/web/Docker
 
 [tasks."docker:build:all"]
 description = "Build all Docker images"
-depends = ["docker:build:aio", "docker:build:ingestion", "docker:build:processor", "docker:build:api", "docker:build:web"]
+depends = [
+  "docker:build:aio",
+  "docker:build:ingestion",
+  "docker:build:processor",
+  "docker:build:api",
+  "docker:build:web",
+]
 
 [tasks."docker:buildx:aio"]
 description = "Build a locally loadable AIO image with Buildx"
@@ -268,7 +372,12 @@ run = "docker compose --profile aio up -d"
 
 [tasks."docker:up:dist"]
 description = "Build and start the distributed compose profile"
-depends = ["docker:build:ingestion", "docker:build:processor", "docker:build:api", "docker:build:web"]
+depends = [
+  "docker:build:ingestion",
+  "docker:build:processor",
+  "docker:build:api",
+  "docker:build:web",
+]
 run = "docker compose --profile dist up -d"
 
 [tasks."docker:down"]
@@ -277,11 +386,60 @@ run = "docker compose down"
 
 [tasks."helm:deps"]
 description = "Update Helm chart dependencies"
+depends = ["helm:repos"]
 run = "helm dependency update charts/observer"
+
+[tasks."helm:version"]
+description = "Set the Helm chart version and application image tag"
+run = "bash scripts/set-helm-chart-version.sh"
+
+[tasks."helm:package"]
+description = "Package the Helm chart at HELM_PACKAGE_VERSION"
+depends = ["helm:deps"]
+run = "helm package charts/observer --version \"${HELM_PACKAGE_VERSION:?Set HELM_PACKAGE_VERSION}\""
+
+[tasks."helm:package:validate"]
+description = "Validate a packaged Helm chart"
+env = { HELM_REQUIRE_DEPENDENCIES = "true" }
+run = "bash scripts/test-helm-chart.sh \"${HELM_PACKAGE_PATH:?Set HELM_PACKAGE_PATH}\""
+
+[tasks."helm:registry:login"]
+description = "Log in to the Helm OCI registry"
+run = "printf '%s' \"${HELM_REGISTRY_PASSWORD:?Set HELM_REGISTRY_PASSWORD}\" | helm registry login \"${HELM_REGISTRY:?Set HELM_REGISTRY}\" --username \"${HELM_REGISTRY_USER:?Set HELM_REGISTRY_USER}\" --password-stdin"
+
+[tasks."helm:push"]
+description = "Push HELM_PACKAGE_PATH to the Helm OCI registry"
+run = "helm push \"${HELM_PACKAGE_PATH:?Set HELM_PACKAGE_PATH}\" \"oci://${HELM_REGISTRY:?Set HELM_REGISTRY}/${HELM_REPOSITORY:?Set HELM_REPOSITORY}\""
+
+[tasks."helm:repo:index"]
+description = "Generate the Helm repository index at HELM_REPOSITORY_URL"
+run = "helm repo index . --url \"${HELM_REPOSITORY_URL:?Set HELM_REPOSITORY_URL}\""
+
+[tasks."helm:repos"]
+description = "Add or update Helm chart repositories"
+run = "helm repo add --force-update bitnami https://charts.bitnami.com/bitnami && helm repo add --force-update nats https://nats-io.github.io/k8s/helm/charts/ && helm repo update"
 
 [tasks."helm:lint"]
 description = "Lint the Helm chart"
+depends = ["helm:deps"]
 run = "helm lint charts/observer --set-string=distributed.ingestion.auth.existingSecret=chart-test-ingestion-auth"
+
+[tasks."helm:lint:all"]
+description = "Lint the chart with every supported values file"
+run = """
+helm lint charts/observer --set-string=distributed.ingestion.auth.existingSecret=chart-test-ingestion-auth
+helm lint charts/observer -f charts/observer/values-aio.yaml
+helm lint charts/observer -f charts/observer/values-production.yaml --set-string=distributed.ingestion.auth.existingSecret=chart-test-ingestion-auth
+helm lint charts/observer -f charts/observer/values-aio-gateway.yaml
+"""
+
+[tasks."helm:ct"]
+description = "Run chart-testing lint"
+run = "ct lint --config .github/ct.yaml --charts charts/observer --skip-helm-dependencies --lint-conf .github/lintconf.yaml --validate-chart-schema=false --helm-lint-extra-args=--set-string=distributed.ingestion.auth.existingSecret=chart-test-ingestion-auth"
+
+[tasks."helm:manifests"]
+description = "Render chart variants and validate manifests with kubeconform"
+run = "bash scripts/validate-helm-manifests.sh"
 
 [tasks."helm:template"]
 description = "Render the default Helm chart"
@@ -309,11 +467,18 @@ run = "helm install observer-test charts/observer -f charts/observer/values-prod
 
 [tasks."helm:test"]
 description = "Run Helm chart tests"
+env = { HELM_REQUIRE_DEPENDENCIES = "true" }
 run = "bash scripts/test-helm-chart.sh"
 
 [tasks."helm:validate"]
 description = "Update dependencies, lint and test the chart"
-depends = ["helm:deps", "helm:lint", "helm:test"]
+run = """
+mise run helm:deps
+mise run helm:lint:all
+mise run helm:ct
+mise run helm:manifests
+mise run helm:test
+"""
 
 [tasks.loadtest]
 description = "Run the load and integrity harness"
@@ -325,50 +490,14 @@ run = "bash scripts/loadtest/run.sh --down"
 
 [tasks.ci]
 description = "Run the local CI checks"
-depends = ["fmt:check", "lint", "deps:tidy:check", "test:race", "//components/web:test", "//components/web:build", "//components/web:knip", "build:all"]
-
-# Compatibility aliases for the web component tasks in components/web/mise.toml.
-[tasks."web:install"]
-description = "Alias for //components/web:install"
-hide = true
-run = [{ task = "//components/web:install" }]
-
-[tasks."web:dev"]
-description = "Alias for //components/web:dev"
-hide = true
-run = [{ task = "//components/web:dev" }]
-
-[tasks."web:build"]
-description = "Alias for //components/web:build"
-hide = true
-run = [{ task = "//components/web:build" }]
-
-[tasks."web:test"]
-description = "Alias for //components/web:test"
-hide = true
-run = [{ task = "//components/web:test" }]
-
-[tasks."web:knip"]
-description = "Alias for //components/web:knip"
-hide = true
-run = [{ task = "//components/web:knip" }]
-
-[tasks."web:clean"]
-description = "Alias for //components/web:clean"
-hide = true
-run = [{ task = "//components/web:clean" }]
-
-[tasks."fmt:web"]
-description = "Alias for //components/web:fmt"
-hide = true
-run = [{ task = "//components/web:fmt" }]
-
-[tasks."fmt:check:web"]
-description = "Alias for //components/web:fmt:check"
-hide = true
-run = [{ task = "//components/web:fmt:check" }]
-
-[tasks."lint:web"]
-description = "Alias for //components/web:lint"
-hide = true
-run = [{ task = "//components/web:lint" }]
+depends = [
+  "fmt:check",
+  "lint",
+  "deps:tidy:check",
+  "test:race",
+  "vet",
+  "//components/web:test",
+  "//components/web:build",
+  "//components/web:knip",
+  "build:all",
+]

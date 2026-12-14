@@ -15,6 +15,7 @@ Thanks for your interest in contributing to Observer!
 
 - Go: run `mise run fmt:go` and `mise run lint:go` when relevant.
 - Web UI: run `mise run //components/web:fmt`, `mise run //components/web:lint`, and `mise run //components/web:test` (or `mise run :fmt`, `:lint`, `:test` from inside `components/web`).
+- Copy `.env.example` to `.env` for local service settings; use an ignored `mise.local.toml` for machine-specific mise overrides.
 - Run `mise exec -- hk check --all` to check formatting across the repository.
 
 After a Go toolchain upgrade, if an existing mise-installed analyzer reports a

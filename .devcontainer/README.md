@@ -282,7 +282,7 @@ mise run build:all
 Reinstall tools:
 
 ```bash
-mise install --monorepo
+mise install --locked --monorepo
 ```
 
 ### Port conflicts

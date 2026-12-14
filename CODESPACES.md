@@ -309,7 +309,7 @@ go get -u github.com/nats-io/nats.go@latest
 go mod tidy
 
 # Install new dev tools
-mise install --monorepo
+mise install --locked --monorepo
 ```
 
 ## 🧹 Cleanup
@@ -383,7 +383,7 @@ kill -9 <PID>
 
 ```bash
 # Reinstall tools
-mise install --monorepo
+mise install --locked --monorepo
 
 # Install specific tool
 mise exec -- gopls version

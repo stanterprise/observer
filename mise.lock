@@ -2,6 +2,161 @@
 
 lockfile_version = 3
 
+[[tools."aqua:helm/chart-testing"]]
+version = "3.13.0"
+backend = "aqua:helm/chart-testing"
+specifiers = ["3.13.0"]
+
+[tools."aqua:helm/chart-testing"."platforms.linux-arm64"]
+checksum = "sha256:281420d4d4feb498090bffe7003866e43dfe9b270c10f3573044161b28659e97"
+url = "https://github.com/helm/chart-testing/releases/download/v3.13.0/chart-testing_3.13.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/helm/chart-testing/releases/assets/260188055"
+
+[tools."aqua:helm/chart-testing"."platforms.linux-arm64-musl"]
+checksum = "sha256:281420d4d4feb498090bffe7003866e43dfe9b270c10f3573044161b28659e97"
+url = "https://github.com/helm/chart-testing/releases/download/v3.13.0/chart-testing_3.13.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/helm/chart-testing/releases/assets/260188055"
+
+[tools."aqua:helm/chart-testing"."platforms.linux-x64"]
+checksum = "sha256:fcbae93a01887730054b5b0b4536b8cfbfe6010fdffccf66b8b87f5f764287d9"
+url = "https://github.com/helm/chart-testing/releases/download/v3.13.0/chart-testing_3.13.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/helm/chart-testing/releases/assets/260188062"
+
+[tools."aqua:helm/chart-testing"."platforms.linux-x64-musl"]
+checksum = "sha256:fcbae93a01887730054b5b0b4536b8cfbfe6010fdffccf66b8b87f5f764287d9"
+url = "https://github.com/helm/chart-testing/releases/download/v3.13.0/chart-testing_3.13.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/helm/chart-testing/releases/assets/260188062"
+
+[tools."aqua:helm/chart-testing"."platforms.macos-arm64"]
+checksum = "sha256:28a9904faec853aa295bab89ee9fa43dad7d990862990ab0e8eb5aff6bdce013"
+url = "https://github.com/helm/chart-testing/releases/download/v3.13.0/chart-testing_3.13.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/helm/chart-testing/releases/assets/260188061"
+
+[tools."aqua:helm/chart-testing"."platforms.macos-x64"]
+checksum = "sha256:8974f43f382511bf27ebcdf79df8d7da84391bc81723f89e9c94fa99ecdf2dea"
+url = "https://github.com/helm/chart-testing/releases/download/v3.13.0/chart-testing_3.13.0_darwin_amd64.tar.gz"
+url_api = "https://api.github.com/repos/helm/chart-testing/releases/assets/260188056"
+
+[tools."aqua:helm/chart-testing"."platforms.windows-x64"]
+checksum = "sha256:25a00adf758589591bbc1152b40f7286af67f9e78421ae9cc7ec2d8e962c8606"
+url = "https://github.com/helm/chart-testing/releases/download/v3.13.0/chart-testing_3.13.0_windows_amd64.zip"
+url_api = "https://api.github.com/repos/helm/chart-testing/releases/assets/260188063"
+
+[[tools."aqua:yannh/kubeconform"]]
+version = "0.6.7"
+backend = "aqua:yannh/kubeconform"
+specifiers = ["0.6.7"]
+
+[tools."aqua:yannh/kubeconform"."platforms.linux-arm64"]
+checksum = "sha256:dc82f79bb03c5479b1ae5fd4af221e4b5a3111f62bf01a2795d9c5c20fa96644"
+url = "https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/yannh/kubeconform/releases/assets/182839736"
+
+[tools."aqua:yannh/kubeconform"."platforms.linux-arm64-musl"]
+checksum = "sha256:dc82f79bb03c5479b1ae5fd4af221e4b5a3111f62bf01a2795d9c5c20fa96644"
+url = "https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/yannh/kubeconform/releases/assets/182839736"
+
+[tools."aqua:yannh/kubeconform"."platforms.linux-x64"]
+checksum = "sha256:95f14e87aa28c09d5941f11bd024c1d02fdc0303ccaa23f61cef67bc92619d73"
+url = "https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/yannh/kubeconform/releases/assets/182839734"
+
+[tools."aqua:yannh/kubeconform"."platforms.linux-x64-musl"]
+checksum = "sha256:95f14e87aa28c09d5941f11bd024c1d02fdc0303ccaa23f61cef67bc92619d73"
+url = "https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/yannh/kubeconform/releases/assets/182839734"
+
+[tools."aqua:yannh/kubeconform"."platforms.macos-arm64"]
+checksum = "sha256:cbb47d938a8d18eb5f79cb33663b2cecdee0c8ac0bf562ebcfca903df5f0802f"
+url = "https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/yannh/kubeconform/releases/assets/182839731"
+
+[tools."aqua:yannh/kubeconform"."platforms.macos-x64"]
+checksum = "sha256:3b5324ac4fd38ac60a49823b4051ff42ff7eb70144f1e9741fed1d14bc4fdb4e"
+url = "https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-darwin-amd64.tar.gz"
+url_api = "https://api.github.com/repos/yannh/kubeconform/releases/assets/182839738"
+
+[tools."aqua:yannh/kubeconform"."platforms.windows-x64"]
+checksum = "sha256:450a561ae833cbd1fc41201f7ebb64395c56e7d01e2dc954332143bff81277a3"
+url = "https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-windows-amd64.zip"
+url_api = "https://api.github.com/repos/yannh/kubeconform/releases/assets/182839728"
+
+[[tools."github:hadolint/hadolint"]]
+version = "2.16.1"
+backend = "github:hadolint/hadolint"
+specifiers = ["2.16.1"]
+
+[tools."github:hadolint/hadolint".options]
+asset_pattern = "hadolint-linux-arm64"
+
+[tools."github:hadolint/hadolint"."platforms.linux-arm64"]
+checksum = "sha256:1456de767eff1cdd566a4a2f73d600f98d9f7af7e010212de98b40a02e02802e"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-linux-arm64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/845529324"
+
+[tools."github:hadolint/hadolint"."platforms.linux-arm64-musl"]
+checksum = "sha256:1456de767eff1cdd566a4a2f73d600f98d9f7af7e010212de98b40a02e02802e"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-linux-arm64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/845529324"
+
+[[tools."github:hadolint/hadolint"]]
+version = "2.16.1"
+backend = "github:hadolint/hadolint"
+specifiers = ["2.16.1"]
+
+[tools."github:hadolint/hadolint".options]
+asset_pattern = "hadolint-linux-x86_64"
+
+[tools."github:hadolint/hadolint"."platforms.linux-x64"]
+checksum = "sha256:a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-linux-x86_64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/845529322"
+
+[tools."github:hadolint/hadolint"."platforms.linux-x64-musl"]
+checksum = "sha256:a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-linux-x86_64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/845529322"
+
+[[tools."github:hadolint/hadolint"]]
+version = "2.16.1"
+backend = "github:hadolint/hadolint"
+specifiers = ["2.16.1"]
+
+[tools."github:hadolint/hadolint".options]
+asset_pattern = "hadolint-windows-x86_64.exe"
+
+[tools."github:hadolint/hadolint"."platforms.windows-x64"]
+checksum = "sha256:5a6143afe4def7cab2d0f7deb1038171ee16095c2a020df648fdb75d541301da"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-windows-x86_64.exe"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/845529332"
+
+[[tools."github:hadolint/hadolint"]]
+version = "2.16.1"
+backend = "github:hadolint/hadolint"
+specifiers = ["2.16.1"]
+
+[tools."github:hadolint/hadolint".options]
+asset_pattern = "hadolint-macos-x86_64"
+
+[tools."github:hadolint/hadolint"."platforms.macos-x64"]
+checksum = "sha256:a92fe0bfefe1d4aa5082c54ad051f1e9c8b5b21f0a9cfa475867ee1cd5882672"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-macos-x86_64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/845529323"
+
+[[tools."github:hadolint/hadolint"]]
+version = "2.16.1"
+backend = "github:hadolint/hadolint"
+specifiers = ["2.16.1"]
+
+[tools."github:hadolint/hadolint".options]
+asset_pattern = "hadolint-macos-arm64"
+
+[tools."github:hadolint/hadolint"."platforms.macos-arm64"]
+checksum = "sha256:9c04539bd0eb6306b07bb42431013ddc2099f3d3e2363449df11709008d61712"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-macos-arm64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/845529327"
+
 [[tools.go]]
 version = "1.27.5"
 backend = "core:go"

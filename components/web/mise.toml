@@ -15,7 +15,16 @@ run = "npm run dev"
 [tasks.build]
 description = "Build the web app"
 run = "npm run build"
-sources = ["src/**/*.ts", "src/**/*.tsx", "*.json", "*.config.js", "*.config.ts"]
+sources = [
+  "src/**/*",
+  "public/**/*",
+  "index.html",
+  "package.json",
+  "package-lock.json",
+  "*.config.js",
+  "*.config.ts",
+  "*.json",
+]
 outputs = ["dist"]
 
 [tasks.test]

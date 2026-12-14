@@ -155,17 +155,20 @@ metadata and the envelope.
 - `mise run deps:check` – Check module consistency and known vulnerabilities
 - `mise run ci` – Run the local CI checks
 - `mise run loadtest` – Run the load + integrity harness; see [`tests/loadgen/README.md`](tests/loadgen/README.md)
+- `mise run dev:up` – Start local infrastructure, apply migrations, and run Go services
+- `mise run run:api`, `mise run run:ingestion`, `mise run run:processor` – Run an individual service
+- `mise run migrate:up` – Apply PostgreSQL migrations
 
 ### Component tasks
 
-The root `mise.toml` is a [mise monorepo root](https://mise.jdx.dev/tasks/monorepo.html). Components with their own toolchain or task set have their own `mise.toml`, listed under `[monorepo].config_roots`; their tasks run by path from anywhere in the repository:
+The root `mise.toml` is a [mise monorepo root](https://mise.jdx.dev/tasks/monorepo.html) and requires mise 2026.10.8 or newer. Components with their own toolchain or task set have their own `mise.toml`, listed under `[monorepo].config_roots`; their tasks run by path from anywhere in the repository:
 
 - `mise run //components/web:dev` – Run the web development server (`build`, `test`, `lint`, `fmt`, `fmt:check`, `knip`, `install` and `clean` are also available)
 - `mise run :dev` – The same task from inside `components/web`
 - `mise tasks --all` – List root and component tasks
-- `mise install --monorepo` – Install root and component tools (plain `mise install` installs only root tools)
+- `mise install --locked --monorepo` – Install root and component tools from their lockfiles
 
-Root aggregates such as `fmt`, `fmt:check` and `lint` depend on the component tasks. The legacy `web:*`, `fmt:web`, `fmt:check:web` and `lint:web` names remain as hidden aliases.
+Root aggregates such as `fmt`, `fmt:check` and `lint` depend on the component tasks. Copy `.env.example` to `.env` for local service defaults; mise loads the ignored `.env` automatically. Personal overrides can go in an ignored `mise.local.toml` at the repository root or under a component.
 
 ### Tools
 
