@@ -143,7 +143,7 @@ for (const testState of testStates.values()) {
 }
 ```
 
-This mirrors the MongoDB processor logic in `pkg/api/rest_mongodb.go` lines 269-311:
+This mirrors the MongoDB processor logic in `components/api/internal/api/rest_mongodb.go` lines 269-311:
 
 ```go
 for _, test := range allTests {
@@ -220,19 +220,19 @@ for _, test := range allTests {
 
 ## Architecture Alignment
 
-### WebSocket Hub (`pkg/websocket/websocket.go`)
+### WebSocket Hub (`components/api/internal/websocket/websocket.go`)
 
 - Sends `TestDocument` events with full test state
 - Includes `id`, `retryIndex`, `status`, etc.
 - No changes needed - already sends correct data
 
-### MongoDB Processor (`pkg/consumer/nats_test_handlers.go`)
+### MongoDB Processor (`components/processor/internal/consumer/nats_test_handlers.go`)
 
 - Upserts tests by `(runID, testID, retryIndex)`
 - Ensures unique test tracking in database
 - No changes needed - already correct
 
-### REST API (`pkg/api/rest_mongodb.go`)
+### REST API (`components/api/internal/api/rest_mongodb.go`)
 
 - Queries all tests from database
 - Counts by status to generate statistics

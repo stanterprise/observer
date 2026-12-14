@@ -15,14 +15,14 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/stanterprise/observer/components/processor/internal/consumer"
+	"github.com/stanterprise/observer/components/processor/internal/repository/mongodb"
 	"github.com/stanterprise/observer/internal/database"
-	"github.com/stanterprise/observer/internal/repository/mongodb"
+	"github.com/stanterprise/observer/internal/partition"
+	"github.com/stanterprise/observer/internal/publisher"
 	"github.com/stanterprise/observer/internal/repository/postgres"
-	"github.com/stanterprise/observer/pkg/consumer"
-	"github.com/stanterprise/observer/pkg/partition"
-	"github.com/stanterprise/observer/pkg/publisher"
-	"github.com/stanterprise/observer/pkg/telemetry"
-	"github.com/stanterprise/observer/pkg/version"
+	"github.com/stanterprise/observer/internal/telemetry"
+	"github.com/stanterprise/observer/internal/version"
 )
 
 func main() {

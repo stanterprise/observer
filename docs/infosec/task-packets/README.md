@@ -149,7 +149,7 @@ by [TP-00](00-decisions-and-scope.md) and
 ## Corrections and qualifications to the preliminary review
 
 - Ingestion already performs some required-field and ID checks in
-  [server.go](../../../pkg/server/server.go); it does not yet provide the
+  [server.go](../../../internal/server/server.go); it does not yet provide the
   full validation and authorization required by the package.
 - The repository has an existing [Helm contract test script](../../../scripts/test-helm-chart.sh),
   and [Helm CI](../../../.github/workflows/helm-publish.yml) runs chart testing

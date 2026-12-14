@@ -27,6 +27,13 @@ The [Observer documentation website](https://observer.stanterprise.com/) is the 
 
 For component internals, see [`docs/architecture/`](docs/architecture/) and the service READMEs in [`components/`](components/). GraphQL, authentication/OIDC, metrics, Kafka, and non-Playwright reporters are not currently supported interfaces; see the [public roadmap](https://observer.stanterprise.com/docs/roadmap/) for planned work.
 
+## Go code layout
+
+- `components/` contains service entrypoints and component-private code under each service's `internal/` directory.
+- Root `internal/` contains code shared across services but private to this Go module.
+- `components/processor/internal/repository/mongodb/` owns the processor's transient MongoDB live-step buffer.
+- `tests/`, `migrations/`, and `web/` contain cross-service tests, database migrations, and the frontend.
+
 ## Development Environment
 
 ### GitHub Codespaces (Recommended)

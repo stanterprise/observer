@@ -12,6 +12,7 @@ metadata:
 # Testing Agent
 
 > **Coding Guidelines**: This agent file follows Observer's cognitive load management principles:
+> - Target size: 400-600 lines (current: ~612 lines    eventmodel "github.com/stanterprise/observer/internal/event"
 > - Target size: 400-600 lines (current: ~612 lines)
 > - Clear structure with consistent heading hierarchy
 > - 3-5 concrete examples per major topic
@@ -319,7 +320,7 @@ func TestNATSEventFlow(t *testing.T) {
     require.NoError(t, err)
     
     // Publish event
-    err = pub.Publish(ctx, publisher.EventTypeTestBegin, testData)
+    err = pub.Publish(ctx, eventmodel.EventTypeTestBegin, testData)
     require.NoError(t, err)
     
     // Wait for processing
@@ -444,7 +445,7 @@ func BenchmarkEventProcessing(b *testing.B) {
     
     b.ResetTimer()
     for i := 0; i < b.N; i++ {
-        pub.Publish(context.Background(), publisher.EventTypeTestBegin, event)
+        pub.Publish(context.Background(), eventmodel.EventTypeTestBegin, event)
     }
 }
 

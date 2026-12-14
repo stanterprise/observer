@@ -28,7 +28,7 @@ In a distributed event-driven system with NATS JetStream, events can arrive out 
 ### Existing Error Handling (Good ✅)
 
 ```go
-// pkg/consumer/nats_mongodb.go:191-202
+// components/processor/internal/consumer/nats_mongodb.go:191-202
 if err := c.processMessage(ctx, msg); err != nil {
     c.logger.Error("failed to process message", "error", err)
     // NAK message for redelivery
@@ -58,7 +58,7 @@ Make repository methods create missing parent structures on-demand.
 **Implementation:**
 
 ```go
-// internal/repository/mongodb_step_begin.go
+// components/processor/internal/repository/mongodb_step_begin.go
 // After line 164, when MatchedCount == 0
 
 if result.MatchedCount == 0 {
@@ -112,7 +112,7 @@ if result.MatchedCount == 0 {
 **Helper Methods to Add:**
 
 ```go
-// internal/repository/mongodb_helpers.go
+// components/processor/internal/repository/mongodb_helpers.go
 
 // testExistsWithID checks if a test exists in the document
 func (r *MongoRepository) testExistsWithID(ctx context.Context, runID, testID string) (bool, error) {
@@ -225,7 +225,7 @@ Enhance consumer to distinguish between transient and permanent errors.
 #### Solution 2.1: Typed Error Handling with Exponential Backoff
 
 ```go
-// pkg/consumer/nats_mongodb.go
+// components/processor/internal/consumer/nats_mongodb.go
 
 import (
     "errors"
@@ -238,7 +238,7 @@ func (c *MongoNATSConsumer) processMessage(ctx context.Context, msg jetstream.Ms
 
     var err error
     switch event.Type {
-    case publisher.EventTypeStepBegin:
+    case event.EventTypeStepBegin:
         err = c.handleStepBegin(ctx, event.Data)
     // ... other cases ...
     }
@@ -250,7 +250,7 @@ func (c *MongoNATSConsumer) processMessage(ctx context.Context, msg jetstream.Ms
     return nil
 }
 
-func (c *MongoNATSConsumer) handleProcessingError(ctx context.Context, msg jetstream.Msg, err error, eventType publisher.EventType) error {
+func (c *MongoNATSConsumer) handleProcessingError(ctx context.Context, msg jetstream.Msg, err error, eventType event.EventType) error {
     var parentNotFound *repository.ParentNotFoundError
 
     if errors.As(err, &parentNotFound) {
@@ -323,7 +323,7 @@ func isTransientDBError(err error) bool {
 **Update NATS Consumer Configuration:**
 
 ```go
-// components/processor/main.go or pkg/consumer/nats_mongodb.go config
+// components/processor/main.go or components/processor/internal/consumer/nats_mongodb.go config
 
 consumerConfig := jetstream.ConsumerConfig{
     Durable:       "processor",
@@ -364,7 +364,7 @@ NATS → Consumer → Event Buffer → Dependency Checker → Repository
 **Implementation Sketch:**
 
 ```go
-// pkg/consumer/event_buffer.go (new file)
+// components/processor/internal/consumer/event_buffer.go (new file)
 
 type EventBuffer struct {
     mu              sync.RWMutex

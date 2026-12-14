@@ -16,7 +16,7 @@ import (
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 
-	"github.com/stanterprise/observer/pkg/telemetry"
+	"github.com/stanterprise/observer/internal/telemetry"
 )
 
 const defaultMongoStepBufferTTL = 15 * time.Minute

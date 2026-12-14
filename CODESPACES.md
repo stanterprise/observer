@@ -282,7 +282,7 @@ mise run infra:nats:up
 
 # Focus on specific package
 
-go test ./pkg/server -v
+go test ./internal/server -v
 
 ```
 

@@ -9,7 +9,8 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
-	"github.com/stanterprise/observer/pkg/publisher"
+	eventmodel "github.com/stanterprise/observer/internal/event"
+	"github.com/stanterprise/observer/internal/publisher"
 	"github.com/stanterprise/proto-go/testsystem/v1/common"
 	"github.com/stanterprise/proto-go/testsystem/v1/entities"
 	events "github.com/stanterprise/proto-go/testsystem/v1/events"
@@ -60,26 +61,26 @@ func TestAllEventTypes(t *testing.T) {
 	}
 
 	// Map of event types to verify
-	expectedEvents := map[publisher.EventType]bool{
-		publisher.EventTypeTestBegin:   false,
-		publisher.EventTypeTestEnd:     false,
-		publisher.EventTypeStepBegin:   false,
-		publisher.EventTypeStepEnd:     false,
-		publisher.EventTypeSuiteBegin:  false,
-		publisher.EventTypeSuiteEnd:    false,
-		publisher.EventTypeTestFailure: false,
-		publisher.EventTypeTestError:   false,
-		publisher.EventTypeStdOutput:   false,
-		publisher.EventTypeStdError:    false,
-		publisher.EventTypeHeartbeat:   false,
-		publisher.EventTypeRunEnd:      false,
+	expectedEvents := map[eventmodel.EventType]bool{
+		eventmodel.EventTypeTestBegin:   false,
+		eventmodel.EventTypeTestEnd:     false,
+		eventmodel.EventTypeStepBegin:   false,
+		eventmodel.EventTypeStepEnd:     false,
+		eventmodel.EventTypeSuiteBegin:  false,
+		eventmodel.EventTypeSuiteEnd:    false,
+		eventmodel.EventTypeTestFailure: false,
+		eventmodel.EventTypeTestError:   false,
+		eventmodel.EventTypeStdOutput:   false,
+		eventmodel.EventTypeStdError:    false,
+		eventmodel.EventTypeHeartbeat:   false,
+		eventmodel.EventTypeRunEnd:      false,
 	}
 
 	// Publish all event types
 	t.Log("Publishing all event types...")
 
 	// 1. SuiteBegin
-	if err := pub.Publish(ctx, publisher.EventTypeSuiteBegin, &events.SuiteBeginEventRequest{
+	if err := pub.Publish(ctx, eventmodel.EventTypeSuiteBegin, &events.SuiteBeginEventRequest{
 		Suite: &entities.TestSuiteRun{
 			Id:   "suite-1",
 			Name: "Test Suite",
@@ -89,7 +90,7 @@ func TestAllEventTypes(t *testing.T) {
 	}
 
 	// 2. TestBegin
-	if err := pub.Publish(ctx, publisher.EventTypeTestBegin, &events.TestBeginEventRequest{
+	if err := pub.Publish(ctx, eventmodel.EventTypeTestBegin, &events.TestBeginEventRequest{
 		TestCase: &entities.TestCaseRun{
 			Id:    "test-1",
 			RunId: "run-1",
@@ -100,7 +101,7 @@ func TestAllEventTypes(t *testing.T) {
 	}
 
 	// 3. StdOutput
-	if err := pub.Publish(ctx, publisher.EventTypeStdOutput, &events.StdOutputEventRequest{
+	if err := pub.Publish(ctx, eventmodel.EventTypeStdOutput, &events.StdOutputEventRequest{
 		TestId:    "test-1",
 		Message:   "Console output",
 		Timestamp: timestamppb.Now(),
@@ -109,7 +110,7 @@ func TestAllEventTypes(t *testing.T) {
 	}
 
 	// 4. StepBegin
-	if err := pub.Publish(ctx, publisher.EventTypeStepBegin, &events.StepBeginEventRequest{
+	if err := pub.Publish(ctx, eventmodel.EventTypeStepBegin, &events.StepBeginEventRequest{
 		Step: &entities.StepRun{
 			TestCaseId: "test-1",
 		},
@@ -118,7 +119,7 @@ func TestAllEventTypes(t *testing.T) {
 	}
 
 	// 5. StepEnd
-	if err := pub.Publish(ctx, publisher.EventTypeStepEnd, &events.StepEndEventRequest{
+	if err := pub.Publish(ctx, eventmodel.EventTypeStepEnd, &events.StepEndEventRequest{
 		Step: &entities.StepRun{
 			TestCaseId: "test-1",
 			Status:     common.TestStatus_PASSED,
@@ -128,7 +129,7 @@ func TestAllEventTypes(t *testing.T) {
 	}
 
 	// 6. TestFailure
-	if err := pub.Publish(ctx, publisher.EventTypeTestFailure, &events.TestFailureEventRequest{
+	if err := pub.Publish(ctx, eventmodel.EventTypeTestFailure, &events.TestFailureEventRequest{
 		TestId:         "test-1",
 		FailureMessage: "Test failed",
 		StackTrace:     "at line 1",
@@ -138,7 +139,7 @@ func TestAllEventTypes(t *testing.T) {
 	}
 
 	// 7. TestError
-	if err := pub.Publish(ctx, publisher.EventTypeTestError, &events.TestErrorEventRequest{
+	if err := pub.Publish(ctx, eventmodel.EventTypeTestError, &events.TestErrorEventRequest{
 		TestId:       "test-1",
 		ErrorMessage: "Test error",
 		StackTrace:   "at line 2",
@@ -148,7 +149,7 @@ func TestAllEventTypes(t *testing.T) {
 	}
 
 	// 8. StdError
-	if err := pub.Publish(ctx, publisher.EventTypeStdError, &events.StdErrorEventRequest{
+	if err := pub.Publish(ctx, eventmodel.EventTypeStdError, &events.StdErrorEventRequest{
 		TestId:    "test-1",
 		Message:   "Error output",
 		Timestamp: timestamppb.Now(),
@@ -157,7 +158,7 @@ func TestAllEventTypes(t *testing.T) {
 	}
 
 	// 9. TestEnd
-	if err := pub.Publish(ctx, publisher.EventTypeTestEnd, &events.TestEndEventRequest{
+	if err := pub.Publish(ctx, eventmodel.EventTypeTestEnd, &events.TestEndEventRequest{
 		TestCase: &entities.TestCaseRun{
 			Id:     "test-1",
 			RunId:  "run-1",
@@ -168,7 +169,7 @@ func TestAllEventTypes(t *testing.T) {
 	}
 
 	// 10. SuiteEnd
-	if err := pub.Publish(ctx, publisher.EventTypeSuiteEnd, &events.SuiteEndEventRequest{
+	if err := pub.Publish(ctx, eventmodel.EventTypeSuiteEnd, &events.SuiteEndEventRequest{
 		Suite: &entities.TestSuiteRun{
 			Id:     "suite-1",
 			Status: common.TestStatus_FAILED,
@@ -178,7 +179,7 @@ func TestAllEventTypes(t *testing.T) {
 	}
 
 	// 11. Heartbeat
-	if err := pub.Publish(ctx, publisher.EventTypeHeartbeat, &events.HeartbeatEventRequest{
+	if err := pub.Publish(ctx, eventmodel.EventTypeHeartbeat, &events.HeartbeatEventRequest{
 		SourceId:  "test-runner",
 		Timestamp: timestamppb.Now(),
 	}); err != nil {
@@ -186,7 +187,7 @@ func TestAllEventTypes(t *testing.T) {
 	}
 
 	// 12. RunEnd
-	if err := pub.Publish(ctx, publisher.EventTypeRunEnd, &events.TestRunEndEventRequest{
+	if err := pub.Publish(ctx, eventmodel.EventTypeRunEnd, &events.TestRunEndEventRequest{
 		RunId:       "run-1",
 		FinalStatus: common.TestStatus_PASSED,
 	}); err != nil {
@@ -219,7 +220,7 @@ fetchLoop:
 			}
 
 			for msg := range msgs.Messages() {
-				var event publisher.Event
+				var event eventmodel.Event
 				if err := json.Unmarshal(msg.Data(), &event); err != nil {
 					t.Errorf("Failed to unmarshal event: %v", err)
 					if err := msg.Nak(); err != nil {

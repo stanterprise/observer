@@ -40,7 +40,7 @@ Test Reporter -> Ingestion (gRPC) -> NATS JetStream ---> Processor -> PostgreSQL
    - No direct persistence
 
 2. Processor Service (`components/processor/`)
-   - One durable JetStream consumer per partition (`<NATS_CONSUMER>-pNN`, `MaxAckPending=1`) plus a worker semaphore (`PROCESSOR_WORKERS`); engine in `pkg/consumer/`, routing/keys in `pkg/partition/`
+   - One durable JetStream consumer per partition (`<NATS_CONSUMER>-pNN`, `MaxAckPending=1`) plus a worker semaphore (`PROCESSOR_WORKERS`); engine in `components/processor/internal/consumer/`, routing/keys in `internal/partition/`
    - Writes relational execution data to PostgreSQL via `internal/repository/postgres/`; run finalization uses the run-end barrier (`run_end_barriers`) and `run_stats` is recomputed by a debounced scheduler
    - Uses MongoDB only for live in-flight step buffering (`live_steps`, one doc per step; legacy `live_step_buffers` is dual-read)
    - Failure classes: permanent → DLQ; infra → retried, never DLQ; data → retried then DLQ
@@ -65,7 +65,7 @@ Use these locations for relational work:
 - Connection: `internal/database/postgres.go`
 - Relational models: `internal/models/relational.go`
 - Repository: `internal/repository/postgres/`
-- REST handlers: `pkg/api/rest_postgres.go`, `pkg/api/attachments_postgres.go`
+- REST handlers: `components/api/internal/api/rest_postgres.go`, `components/api/internal/api/attachments_postgres.go`
 - SQL migrations: `migrations/*.sql` via `components/migrate/`
 
 ### Secondary Data Store: MongoDB (Limited Scope)
@@ -75,7 +75,7 @@ MongoDB is retained for limited transient workflows, primarily active step buffe
 Use these locations only for that scope:
 
 - Connection/index setup: `internal/database/mongodb.go`
-- Repository: `internal/repository/mongodb/`
+- Repository: `components/processor/internal/repository/mongodb/`
 - Main collection: `live_steps` (legacy `live_step_buffers` is still read for in-flight tests during migration)
 
 Do not introduce new durable read models in MongoDB unless explicitly requested.
@@ -175,7 +175,7 @@ MongoDB changes should be minimal and scoped to transient buffer documents/index
 
 ### Publisher
 
-Located in `pkg/publisher/nats.go` (routing in `pkg/publisher/route.go`, partition keys/subjects in `pkg/partition/`).
+Located in `internal/publisher/nats.go` (routing in `internal/publisher/route.go`, partition keys/subjects in `internal/partition/`).
 
 - Ingestion validates gRPC request
 - Publishes event envelope to JetStream on `tests.events.v1.p<NN>.<type>` with `Nats-Msg-Id`; `run.end` goes to every partition
@@ -195,7 +195,7 @@ Processor consumes events per partition and routes them by type.
 
 ### Interceptor Chain
 
-Use `pkg/server/NewGRPCServer()` chain order:
+Use `internal/server/NewGRPCServer()` chain order:
 
 1. recovery interceptor
 2. logging interceptor
@@ -330,15 +330,15 @@ Follow existing project visual language and accessibility requirements.
 
 1. Update protobuf in `stanterprise/proto-go`
 2. Bump dependency in `go.mod`
-3. Implement ingestion handler in `pkg/server/server.go`
-4. Add/update processor event handling in `pkg/consumer/`
+3. Implement ingestion handler in `internal/server/server.go`
+4. Add/update processor event handling in `components/processor/internal/consumer/`
 5. Add `bufconn` tests in `tests/`
 
 ### Add Database Change
 
 1. Add SQL migration(s) under `migrations/`
 2. Update relational models/repository (`internal/models/relational.go`, `internal/repository/postgres/`)
-3. Update API response/query behavior in `pkg/api/rest_postgres.go`
+3. Update API response/query behavior in `components/api/internal/api/rest_postgres.go`
 4. Add/adjust tests for migration + repository + API paths
 
 ### Debug PostgreSQL Connection

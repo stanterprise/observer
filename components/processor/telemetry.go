@@ -10,7 +10,7 @@ import (
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/readpref"
 
-	"github.com/stanterprise/observer/pkg/telemetry"
+	"github.com/stanterprise/observer/internal/telemetry"
 )
 
 const (

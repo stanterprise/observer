@@ -43,19 +43,17 @@ You are an expert full-stack developer specializing in Go backend services and R
 #### Backend Codebase Structure
 ```
 components/
-  ingestion/    - gRPC service entrypoint, signal handling
-  processor/    - NATS consumer entrypoint, graceful shutdown
-  api/          - REST/GraphQL + WebSocket API server
-pkg/
-  server/       - gRPC service implementation, interceptors
-  publisher/    - NATS publisher with event envelope
-  consumer/     - NATS consumer with event routing
-  websocket/    - WebSocket hub for real-time streaming
-  api/          - REST handlers, GraphQL resolvers
+  ingestion/              - gRPC entrypoint and component-private health endpoint
+  processor/              - NATS consumer entrypoint and component-private processing
+  api/                    - REST + WebSocket entrypoint and component-private handlers
+  */internal/             - implementation private to the owning component
 internal/
-  database/     - MongoDB connection and client management
-  models/       - MongoDB document models with BSON tags
-  repository/   - Data access layer (MongoDB collections)
+  database/, models/      - shared database connections and models
+  event/, partition/      - shared event envelope and partition contracts
+  publisher/, server/     - shared NATS publisher and gRPC server
+  repository/postgres/    - shared durable PostgreSQL repository
+  storage/, telemetry/    - shared attachment storage and telemetry
+migrations/               - embedded PostgreSQL migrations
 tests/          - Unit tests with bufconn, NATS integration tests
 ```
 
@@ -336,14 +334,14 @@ When reviewing PRs or existing code:
 
 **Implementation Steps**:
 1. Update protobuf dependency if schema changed
-2. Implement handler in `pkg/server/server.go`:
+2. Implement handler in `internal/server/server.go`:
    - Validate input (test run ID)
    - Check if DB is configured
    - Perform deletion with transaction if needed
    - Log operation with context
    - Return appropriate gRPC status
 3. Add NATS publisher call if needed
-4. Implement consumer handler in `pkg/consumer/nats.go`
+4. Implement consumer handler in `components/processor/internal/consumer/nats_consumer.go`
 5. Write bufconn test in `tests/`
 6. Update relevant documentation
 
@@ -351,7 +349,7 @@ When reviewing PRs or existing code:
 **Request**: "WebSocket connections are not closing properly on client disconnect"
 
 **Investigation Steps**:
-1. Review `pkg/websocket/hub.go` connection lifecycle
+1. Review `components/api/internal/websocket/hub.go` connection lifecycle
 2. Check if unregister is called on connection close
 3. Verify goroutine cleanup in read/write pumps
 4. Add logging to track connection state transitions

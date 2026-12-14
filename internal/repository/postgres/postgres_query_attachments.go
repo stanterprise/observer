@@ -13,7 +13,7 @@ import (
 
 	m "github.com/stanterprise/observer/internal/models"
 	"github.com/stanterprise/observer/internal/repository"
-	"github.com/stanterprise/observer/pkg/storage"
+	"github.com/stanterprise/observer/internal/storage"
 	"gorm.io/gorm"
 )
 

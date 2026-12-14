@@ -15,8 +15,8 @@ the contracts from
 Prevent browser-origin bypasses and cross-project event delivery while preserving
 authorized live updates. The [CORS middleware](../../../components/api/main.go#L205)
 defaults to `*` and reflects any nonempty origin in its configured-list branch.
-The [WebSocket upgrader](../../../pkg/websocket/websocket.go#L79) accepts every
-origin; the [relay](../../../pkg/websocket/websocket.go#L341) consumes raw events
+The [WebSocket upgrader](../../../components/api/internal/websocket/websocket.go#L79) accepts every
+origin; the [relay](../../../components/api/internal/websocket/websocket.go#L341) consumes raw events
 and has a raw-data fallback when normalization fails.
 
 The P1 browser safeguards below can and should proceed before human sign-in
@@ -80,7 +80,7 @@ project isolation. Record the remaining private-access risk in TP-16.
 - For full access enforcement, additionally test authenticated and unauthenticated
   upgrades, cross-project and unfiltered subscriptions, expiry, revocation, and
   the measured reauthorization bound. Track this separately from the P1 milestone.
-- Run `go test ./components/api ./pkg/websocket` and, for UI changes,
+- Run `go test ./components/api ./components/api/internal/websocket` and, for UI changes,
   `cd web && npm run build`. Exercise applicable V-04/05 cases through the actual
   gateway using synthetic events; do not claim V-05 passes before project
   filtering exists.

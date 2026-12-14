@@ -431,7 +431,7 @@ Implementation occurs on a feature branch (`feature/relational-execution`) in se
 
 - Implement flush handler: read Mongo buffer → serialize → size check → write PG or object storage.
 - Implement state machine: active → flush_in_progress → (success: delete Mongo; failure: retry).
-- Add object storage integration for payloads > ~4MB (reuse existing `pkg/storage` drivers).
+- Add object storage integration for payloads > ~4MB (reuse existing `internal/storage` drivers).
 - Add idempotency by flush ID and event key to handle retries safely.
 - Test crashes and partial failures during flush.
 
@@ -478,7 +478,7 @@ Implementation occurs on a feature branch (`feature/relational-execution`) in se
 
 ✅ **Object storage (DECIDED: Phase 1):**
 
-- Object storage is already implemented in `pkg/storage` for attachments (>= 100KB).
+- Object storage is already implemented in `internal/storage` for attachments (>= 100KB).
 - Extend same infrastructure to step payloads when flushing to PG.
 - Size threshold at flush: payload exceeds ~4MB → redirect to object storage, store pointer in `steps_ref`.
 - Supported backends: local (file), S3, extensible.

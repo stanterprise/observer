@@ -59,13 +59,13 @@ Use this as the execution tracker for implementing logical run aggregation with 
 
 ### 2.1 gRPC server acceptance
 
-- [ ] Update validation in [pkg/server/server.go](pkg/server/server.go) to accept execution-aware payloads.
+- [ ] Update validation in [internal/server/server.go](internal/server/server.go) to accept execution-aware payloads.
 - [ ] Keep legacy payloads without `execution_id` accepted during the initial rollout.
 - [ ] Ensure event payloads continue through NATS without dropping `execution_id`.
 
 ### 2.2 Shared identity helpers in the processor
 
-- [ ] Add `extractExecutionID(...)` helpers in [pkg/consumer/nats_consumer.go](pkg/consumer/nats_consumer.go) or the appropriate shared helper location.
+- [ ] Add `extractExecutionID(...)` helpers in [components/processor/internal/consumer/nats_consumer.go](components/processor/internal/consumer/nats_consumer.go) or the appropriate shared helper location.
 - [ ] Update step identity extraction to include `execution_id`.
 - [ ] Update test identity extraction to include `execution_id` where concrete attempt identity depends on it.
 - [ ] Update deferred-queue and reconciliation keys to include `execution_id`.
@@ -73,12 +73,12 @@ Use this as the execution tracker for implementing logical run aggregation with 
 
 ### 2.3 Consumer handler propagation
 
-- [ ] Update [pkg/consumer/nats_run_handlers.go](pkg/consumer/nats_run_handlers.go) to extract and persist `execution_id`.
-- [ ] Update [pkg/consumer/nats_test_handlers.go](pkg/consumer/nats_test_handlers.go) to propagate `execution_id` into test and attempt writes.
-- [ ] Update [pkg/consumer/nats_step_handlers.go](pkg/consumer/nats_step_handlers.go) to use execution-aware step identity.
-- [ ] Update [pkg/consumer/nats_suite_handlers.go](pkg/consumer/nats_suite_handlers.go) to propagate execution-aware suite identity.
-- [ ] Update [pkg/consumer/nats_std_handlers.go](pkg/consumer/nats_std_handlers.go) so stdout and stderr events remain execution-aware.
-- [ ] Update [pkg/consumer/event_classifier.go](pkg/consumer/event_classifier.go) to classify execution-aware, legacy, and ambiguous flows.
+- [ ] Update [components/processor/internal/consumer/nats_run_handlers.go](components/processor/internal/consumer/nats_run_handlers.go) to extract and persist `execution_id`.
+- [ ] Update [components/processor/internal/consumer/nats_test_handlers.go](components/processor/internal/consumer/nats_test_handlers.go) to propagate `execution_id` into test and attempt writes.
+- [ ] Update [components/processor/internal/consumer/nats_step_handlers.go](components/processor/internal/consumer/nats_step_handlers.go) to use execution-aware step identity.
+- [ ] Update [components/processor/internal/consumer/nats_suite_handlers.go](components/processor/internal/consumer/nats_suite_handlers.go) to propagate execution-aware suite identity.
+- [ ] Update [components/processor/internal/consumer/nats_std_handlers.go](components/processor/internal/consumer/nats_std_handlers.go) so stdout and stderr events remain execution-aware.
+- [ ] Update [components/processor/internal/consumer/event_classifier.go](components/processor/internal/consumer/event_classifier.go) to classify execution-aware, legacy, and ambiguous flows.
 
 ### 2.4 Compatibility and ambiguity classification
 
@@ -131,7 +131,7 @@ Use this as the execution tracker for implementing logical run aggregation with 
 
 ### 4.1 Live buffer identity
 
-- [ ] Update live step buffer identity in [internal/repository/mongodb/mongodb_step_buffer.go](internal/repository/mongodb/mongodb_step_buffer.go) to include `execution_id`.
+- [ ] Update live step buffer identity in [components/processor/internal/repository/mongodb/mongodb_step_buffer.go](components/processor/internal/repository/mongodb/mongodb_step_buffer.go) to include `execution_id`.
 - [ ] Ensure live step buffer identity also includes the logical or external test key needed to avoid cross-execution collisions.
 - [ ] Update any helper that computes active test buffer IDs to stop assuming `run_id` plus test ID is globally unique.
 
@@ -153,7 +153,7 @@ Use this as the execution tracker for implementing logical run aggregation with 
 
 ### 5.1 API response model
 
-- [ ] Extend API responses in [pkg/api](pkg/api) to expose execution-scope summaries.
+- [ ] Extend API responses in [components/api/internal/api](components/api/internal/api) to expose execution-scope summaries.
 - [ ] Add execution-scope count and status information to run detail responses.
 - [ ] Annotate attempt detail responses with `execution_id` and shard provenance where available.
 - [ ] Keep response changes additive where possible for backward compatibility.
@@ -166,7 +166,7 @@ Use this as the execution tracker for implementing logical run aggregation with 
 
 ### 5.3 WebSocket propagation
 
-- [ ] Update [pkg/websocket/proto_to_model.go](pkg/websocket/proto_to_model.go) and related websocket code to propagate `execution_id` in real-time payloads where needed.
+- [ ] Update [components/api/internal/websocket/proto_to_model.go](components/api/internal/websocket/proto_to_model.go) and related websocket code to propagate `execution_id` in real-time payloads where needed.
 - [ ] Ensure live updates for repeated logical tests remain distinguishable across execution scopes.
 
 ### 5.4 Web UI

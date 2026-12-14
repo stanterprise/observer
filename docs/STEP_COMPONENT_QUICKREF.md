@@ -238,7 +238,7 @@ const failedSteps = test.steps?.filter(s => s.status === "FAILED");
 
 ### Step Type (Backend)
 ```go
-// pkg/api/rest_mongodb.go
+// components/api/internal/api/rest_mongodb.go
 type Step struct {
     ID       string      `json:"id"`
     Title    string      `json:"title"`

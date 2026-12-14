@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/stanterprise/observer/pkg/telemetry"
+	"github.com/stanterprise/observer/internal/telemetry"
 )
 
 const (

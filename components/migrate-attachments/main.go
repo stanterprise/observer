@@ -12,7 +12,7 @@ import (
 
 	"github.com/stanterprise/observer/internal/database"
 	"github.com/stanterprise/observer/internal/repository/postgres"
-	"github.com/stanterprise/observer/pkg/storage"
+	"github.com/stanterprise/observer/internal/storage"
 )
 
 func main() {

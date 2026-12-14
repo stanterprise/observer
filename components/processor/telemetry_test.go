@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stanterprise/observer/pkg/telemetry"
+	"github.com/stanterprise/observer/internal/telemetry"
 )
 
 func status(t *testing.T, addr, path string) (int, string) {

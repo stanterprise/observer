@@ -540,7 +540,8 @@ import (
     "context"
     "log"
 
-    "github.com/stanterprise/observer/pkg/publisher"
+    "github.com/stanterprise/observer/internal/publisher"
+    eventmodel "github.com/stanterprise/observer/internal/event"
 )
 
 func main() {
@@ -556,7 +557,7 @@ func main() {
 
     // Publish event
     err = pub.Publish(context.Background(),
-        publisher.EventTypeTestBegin,
+        eventmodel.EventTypeTestBegin,
         testData)
     if err != nil {
         log.Printf("Failed to publish: %v", err)

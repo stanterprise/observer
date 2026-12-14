@@ -126,7 +126,7 @@ On the legacy durable, a message that does not match the legacy subjects is term
 
 ## Observability
 
-Prometheus names below (OTLP exports the same names without the `_total` / `_seconds` suffixes). The labels `type` (event type) and `op` are limited to 128 distinct values. The authoritative table is in [`pkg/telemetry/doc.go`](../pkg/telemetry/doc.go).
+Prometheus names below (OTLP exports the same names without the `_total` / `_seconds` suffixes). The labels `type` (event type) and `op` are limited to 128 distinct values. The authoritative table is in [`internal/telemetry/doc.go`](../internal/telemetry/doc.go).
 
 ### Processor
 

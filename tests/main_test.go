@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	obsrv "github.com/stanterprise/observer/pkg/server"
+	obsrv "github.com/stanterprise/observer/internal/server"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/test/bufconn"
 )

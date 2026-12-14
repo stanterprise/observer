@@ -13,7 +13,7 @@ Use this as the execution tracker for implementation, rollout, and cutover.
 
 ✅ **Object storage (DECIDED: Phase 1):**
 
-- Already implemented in `pkg/storage` for attachments (>= 100KB).
+- Already implemented in `internal/storage` for attachments (>= 100KB).
 - Extend to step payloads: use same infrastructure and drivers (local, S3).
 - Threshold: ~4MB default (configurable).
 
@@ -143,7 +143,7 @@ Current implementation note: the standalone `live_step_buffers` collection and i
 - [x] Implement final payload assembly from Mongo step tree (serialize to JSON).
 - [ ] Implement payload size guard before PG write (threshold: ~4MB default, configurable).
 - [x] Write to `test_attempts.steps` JSONB when under threshold.
-- [ ] When above threshold: compress payload, use existing `pkg/storage` drivers (local, S3) to persist, store pointer in `test_attempts.steps_ref`.
+- [ ] When above threshold: compress payload, use existing `internal/storage` drivers (local, S3) to persist, store pointer in `test_attempts.steps_ref`.
 - [x] Confirm PG finalize success before deleting Mongo buffer.
 - [x] Implement immediate retry-safe behavior on flush failure by clearing `flush_in_progress` so later retry paths remain possible.
 - [ ] Emit structured logs with attempt IDs, flush outcome, flush latency, and storage location.
@@ -256,7 +256,7 @@ Since this is a feature branch with complete cutover on merge (no incremental ro
 1. Foundation + PG schema + Repositories.
 2. Logical run stitching + Attempt state machine.
 3. Mongo live buffer + TTL.
-4. Flush protocol + Object storage integration (via pkg/storage).
+4. Flush protocol + Object storage integration (via internal/storage).
 5. Reconciliation loop.
 6. API/WebSocket read routing.
 7. Full integration testing + Load tests.

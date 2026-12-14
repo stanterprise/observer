@@ -12,13 +12,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/stanterprise/observer/pkg/healthhttp"
-	"github.com/stanterprise/observer/pkg/partition"
-	"github.com/stanterprise/observer/pkg/publisher"
-	"github.com/stanterprise/observer/pkg/server"
-	"github.com/stanterprise/observer/pkg/storage"
-	"github.com/stanterprise/observer/pkg/telemetry"
-	"github.com/stanterprise/observer/pkg/version"
+	"github.com/stanterprise/observer/components/ingestion/internal/healthhttp"
+	"github.com/stanterprise/observer/internal/partition"
+	"github.com/stanterprise/observer/internal/publisher"
+	"github.com/stanterprise/observer/internal/server"
+	"github.com/stanterprise/observer/internal/storage"
+	"github.com/stanterprise/observer/internal/telemetry"
+	"github.com/stanterprise/observer/internal/version"
 	"google.golang.org/grpc"
 )
 

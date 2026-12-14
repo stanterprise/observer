@@ -19,7 +19,6 @@ RUN --mount=type=cache,target=/go/pkg/mod,sharing=locked \
 
 # Copy only necessary source files
 COPY components/processor/ ./components/processor/
-COPY pkg/ ./pkg/
 COPY internal/ ./internal/
 
 # Build processor binary
@@ -31,7 +30,7 @@ ARG BUILD_DATE=unknown
 RUN --mount=type=cache,target=/go/pkg/mod,sharing=locked \
     --mount=type=cache,target=/root/.cache/go-build,sharing=locked \
     CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
-    go build -ldflags="-w -s -X github.com/stanterprise/observer/pkg/version.Version=${VERSION} -X github.com/stanterprise/observer/pkg/version.Commit=${COMMIT} -X github.com/stanterprise/observer/pkg/version.BuildDate=${BUILD_DATE}" \
+    go build -ldflags="-w -s -X github.com/stanterprise/observer/internal/version.Version=${VERSION} -X github.com/stanterprise/observer/internal/version.Commit=${COMMIT} -X github.com/stanterprise/observer/internal/version.BuildDate=${BUILD_DATE}" \
     -o /bin/processor ./components/processor
 
 # ============================================================================

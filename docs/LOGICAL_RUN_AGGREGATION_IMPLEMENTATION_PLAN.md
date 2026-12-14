@@ -131,13 +131,13 @@ Required because reporter-side ID generation and env-var behavior are part of th
 
 Observer packages most affected:
 
-- `pkg/server`
-- `pkg/consumer`
-- `pkg/websocket`
+- `internal/server`
+- `components/processor/internal/consumer`
+- `components/api/internal/websocket`
 - `internal/models`
 - `internal/repository/postgres`
-- `internal/repository/mongodb`
-- `pkg/api`
+- `components/processor/internal/repository/mongodb`
+- `components/api/internal/api`
 - `web`
 
 ### 4.3 Recommended Order
@@ -210,7 +210,7 @@ Add reporter-side tests for:
 
 ### 6.1 gRPC Server Acceptance Rules
 
-Update [pkg/server/server.go](pkg/server/server.go) validation rules to accept the new field set.
+Update [internal/server/server.go](internal/server/server.go) validation rules to accept the new field set.
 
 Rules:
 
@@ -238,7 +238,7 @@ However, the processor must gain helpers to extract `execution_id` from all even
 
 ### 7.1 Shared Identity Helpers
 
-Add execution-aware extraction and identity helpers in `pkg/consumer`.
+Add execution-aware extraction and identity helpers in `components/processor/internal/consumer`.
 
 Required helpers:
 
@@ -246,18 +246,18 @@ Required helpers:
 - execution-aware variants of step/test identity extractors
 - execution-aware composite keys for deferred queues and reconciliation
 
-Current run-only helpers in [pkg/consumer/nats_consumer.go](pkg/consumer/nats_consumer.go) should be extended rather than duplicated blindly.
+Current run-only helpers in [components/processor/internal/consumer/nats_consumer.go](components/processor/internal/consumer/nats_consumer.go) should be extended rather than duplicated blindly.
 
 ### 7.2 Consumer Handler Updates
 
 Update these handlers to read and propagate `execution_id`:
 
-- [pkg/consumer/nats_run_handlers.go](pkg/consumer/nats_run_handlers.go)
-- [pkg/consumer/nats_test_handlers.go](pkg/consumer/nats_test_handlers.go)
-- [pkg/consumer/nats_step_handlers.go](pkg/consumer/nats_step_handlers.go)
-- [pkg/consumer/nats_suite_handlers.go](pkg/consumer/nats_suite_handlers.go)
-- [pkg/consumer/nats_std_handlers.go](pkg/consumer/nats_std_handlers.go)
-- [pkg/consumer/event_classifier.go](pkg/consumer/event_classifier.go)
+- [components/processor/internal/consumer/nats_run_handlers.go](components/processor/internal/consumer/nats_run_handlers.go)
+- [components/processor/internal/consumer/nats_test_handlers.go](components/processor/internal/consumer/nats_test_handlers.go)
+- [components/processor/internal/consumer/nats_step_handlers.go](components/processor/internal/consumer/nats_step_handlers.go)
+- [components/processor/internal/consumer/nats_suite_handlers.go](components/processor/internal/consumer/nats_suite_handlers.go)
+- [components/processor/internal/consumer/nats_std_handlers.go](components/processor/internal/consumer/nats_std_handlers.go)
+- [components/processor/internal/consumer/event_classifier.go](components/processor/internal/consumer/event_classifier.go)
 
 ### 7.3 Integrity Tracking
 
@@ -392,7 +392,7 @@ At minimum, buffer identity should include:
 - `execution_id`
 - logical or external test key
 
-Update [internal/repository/mongodb/mongodb_step_buffer.go](internal/repository/mongodb/mongodb_step_buffer.go) accordingly.
+Update [components/processor/internal/repository/mongodb/mongodb_step_buffer.go](components/processor/internal/repository/mongodb/mongodb_step_buffer.go) accordingly.
 
 ### 9.2 Flush Protocol
 
@@ -442,7 +442,7 @@ The plan should preserve a clear transition path between those modes.
 
 ### 11.1 REST Response Shape
 
-Update API responses in `pkg/api` to expose execution-aware structure.
+Update API responses in `components/api/internal/api` to expose execution-aware structure.
 
 Recommended additions:
 
@@ -625,20 +625,20 @@ Exit criteria:
 Expected Observer code areas to change:
 
 - [go.mod](go.mod)
-- [pkg/server/server.go](pkg/server/server.go)
-- [pkg/consumer/nats_consumer.go](pkg/consumer/nats_consumer.go)
-- [pkg/consumer/nats_run_handlers.go](pkg/consumer/nats_run_handlers.go)
-- [pkg/consumer/nats_test_handlers.go](pkg/consumer/nats_test_handlers.go)
-- [pkg/consumer/nats_step_handlers.go](pkg/consumer/nats_step_handlers.go)
-- [pkg/consumer/nats_suite_handlers.go](pkg/consumer/nats_suite_handlers.go)
-- [pkg/consumer/nats_std_handlers.go](pkg/consumer/nats_std_handlers.go)
-- [pkg/consumer/event_classifier.go](pkg/consumer/event_classifier.go)
-- [pkg/websocket/proto_to_model.go](pkg/websocket/proto_to_model.go)
+- [internal/server/server.go](internal/server/server.go)
+- [components/processor/internal/consumer/nats_consumer.go](components/processor/internal/consumer/nats_consumer.go)
+- [components/processor/internal/consumer/nats_run_handlers.go](components/processor/internal/consumer/nats_run_handlers.go)
+- [components/processor/internal/consumer/nats_test_handlers.go](components/processor/internal/consumer/nats_test_handlers.go)
+- [components/processor/internal/consumer/nats_step_handlers.go](components/processor/internal/consumer/nats_step_handlers.go)
+- [components/processor/internal/consumer/nats_suite_handlers.go](components/processor/internal/consumer/nats_suite_handlers.go)
+- [components/processor/internal/consumer/nats_std_handlers.go](components/processor/internal/consumer/nats_std_handlers.go)
+- [components/processor/internal/consumer/event_classifier.go](components/processor/internal/consumer/event_classifier.go)
+- [components/api/internal/websocket/proto_to_model.go](components/api/internal/websocket/proto_to_model.go)
 - [internal/models/relational.go](internal/models/relational.go)
 - [internal/models/relational_mappers.go](internal/models/relational_mappers.go)
 - [internal/repository/postgres](internal/repository/postgres)
-- [internal/repository/mongodb/mongodb_step_buffer.go](internal/repository/mongodb/mongodb_step_buffer.go)
-- [pkg/api](pkg/api)
+- [components/processor/internal/repository/mongodb/mongodb_step_buffer.go](components/processor/internal/repository/mongodb/mongodb_step_buffer.go)
+- [components/api/internal/api](components/api/internal/api)
 - [web/src](web/src)
 - [tests](tests)
 

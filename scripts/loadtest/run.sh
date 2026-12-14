@@ -125,7 +125,7 @@ Execution
   --expect-retry-fix true|false|auto
                        whether failures must be attached to the attempt of their
                        retry_index. auto = false when the build still hard-codes
-                       retry index 0 in pkg/consumer/nats_test_handlers.go (the
+                       retry index 0 in components/processor/internal/consumer/nats_test_handlers.go (the
                        check is then reported as "FAIL (known-baseline-bug)" and
                        does not fail the run). Default: auto
   --no-verify          skip the integrity verifier
@@ -1178,7 +1178,7 @@ run_iteration() { # run_iteration <n>: 0 = OK, 1 = not OK
 # ---------------------------------------------------------------------------
 
 decide_retry_fix() {
-  local handlers="$SRC/pkg/consumer/nats_test_handlers.go"
+  local handlers="$SRC/components/processor/internal/consumer/nats_test_handlers.go"
   case "$EXPECT_RETRY_FIX" in
     true | false) RETRY_FIX="$EXPECT_RETRY_FIX" ;;
     *)
@@ -1194,11 +1194,11 @@ resolve_expect_consumers() {
   EXPECT_N=1
   if [ "$EXPECT_CONSUMERS" != auto ]; then
     EXPECT_N="$EXPECT_CONSUMERS"
-  elif [ -d "$SRC/pkg/partition" ]; then
+  elif [ -d "$SRC/internal/partition" ]; then
     if [ -n "$PARTITIONS" ]; then
       if [ "$PARTITIONS" -gt 0 ]; then EXPECT_N="$PARTITIONS"; fi
     else
-      p="$(sed -nE 's/.*DefaultPartitions[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' "$SRC/pkg/partition/partition.go" 2>/dev/null | head -n 1 || true)"
+      p="$(sed -nE 's/.*DefaultPartitions[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' "$SRC/internal/partition/partition.go" 2>/dev/null | head -n 1 || true)"
       if is_uint "$p" && [ "$p" -gt 0 ]; then EXPECT_N="$p"; fi
     fi
   fi

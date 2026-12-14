@@ -50,7 +50,7 @@ application and the selected gateway.
   DNS-rebinding to local and private addresses, response headers, preflight
   behavior, health responses, and legitimate local and distributed WebSocket
   upgrades/timeouts. Run
-  `go test ./components/api ./pkg/api ./pkg/websocket`.
+  `go test ./components/api ./components/api/internal/api ./components/api/internal/websocket`.
 - If UI or nginx configuration changes, run `cd web && npm run build` and test
   the rendered UI plus API/WS paths through the selected gateway. Record V-04,
   V-09, and V-10 results with the actual proxy configuration.

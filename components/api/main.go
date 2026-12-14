@@ -13,13 +13,13 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/stanterprise/observer/components/api/internal/api"
+	"github.com/stanterprise/observer/components/api/internal/websocket"
 	"github.com/stanterprise/observer/internal/database"
 	"github.com/stanterprise/observer/internal/repository/postgres"
-	"github.com/stanterprise/observer/pkg/api"
-	"github.com/stanterprise/observer/pkg/storage"
-	"github.com/stanterprise/observer/pkg/telemetry"
-	"github.com/stanterprise/observer/pkg/version"
-	"github.com/stanterprise/observer/pkg/websocket"
+	"github.com/stanterprise/observer/internal/storage"
+	"github.com/stanterprise/observer/internal/telemetry"
+	"github.com/stanterprise/observer/internal/version"
 )
 
 func main() {

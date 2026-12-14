@@ -27,19 +27,19 @@ shellcheck = "0.12.0"
 [tasks."build:ingestion"]
 description = "Build the ingestion service"
 run = "bash scripts/mise-build-go.sh ingestion ./components/ingestion"
-sources = ["components/ingestion/**/*.go", "pkg/**/*.go", "internal/**/*.go", "go.mod", "go.sum"]
+sources = ["components/ingestion/**/*.go", "internal/**/*.go", "go.mod", "go.sum"]
 outputs = ["bin/ingestion"]
 
 [tasks."build:processor"]
 description = "Build the processor service"
 run = "bash scripts/mise-build-go.sh processor ./components/processor"
-sources = ["components/processor/**/*.go", "pkg/**/*.go", "internal/**/*.go", "go.mod", "go.sum"]
+sources = ["components/processor/**/*.go", "internal/**/*.go", "go.mod", "go.sum"]
 outputs = ["bin/processor"]
 
 [tasks."build:api"]
 description = "Build the API service"
 run = "bash scripts/mise-build-go.sh api ./components/api"
-sources = ["components/api/**/*.go", "pkg/**/*.go", "internal/**/*.go", "go.mod", "go.sum"]
+sources = ["components/api/**/*.go", "internal/**/*.go", "go.mod", "go.sum"]
 outputs = ["bin/api"]
 
 [tasks."build:migrate"]
