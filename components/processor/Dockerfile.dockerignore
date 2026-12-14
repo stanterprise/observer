@@ -1,0 +1,8 @@
+# Allowlist build context for this image (BuildKit uses this file instead of the root .dockerignore).
+*
+!go.mod
+!go.sum
+!internal
+!components/processor
+**/*_test.go
+**/testdata

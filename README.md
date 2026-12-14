@@ -33,6 +33,7 @@ For component internals, see [`docs/architecture/`](docs/architecture/) and the 
 - Root `internal/` contains code shared across services but private to this Go module.
 - `components/processor/internal/repository/mongodb/` owns the processor's transient MongoDB live-step buffer.
 - `tests/`, `migrations/`, and `web/` contain cross-service tests, database migrations, and the frontend.
+- Each image's Dockerfile sits with its component (`components/<service>/Dockerfile`, `web/Dockerfile`); the all-in-one image is `docker/aio/Dockerfile`. Build from the repo root, and keep each sibling `Dockerfile.dockerignore` allowlist in sync with the Dockerfile's `COPY` inputs.
 
 ## Development Environment
 

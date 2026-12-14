@@ -11,7 +11,7 @@ services:
   aio:
     build:
       context: .
-      dockerfile: Dockerfile.aio
+      dockerfile: docker/aio/Dockerfile
       args: *build-args
     image: observer:aio
     container_name: observer-aio
@@ -54,7 +54,7 @@ services:
   ingestion:
     build:
       context: .
-      dockerfile: Dockerfile.ingestion
+      dockerfile: components/ingestion/Dockerfile
       args: *build-args
     image: observer:ingestion
     container_name: observer-ingestion
@@ -84,7 +84,7 @@ services:
   migrate:
     build:
       context: .
-      dockerfile: Dockerfile.api
+      dockerfile: components/api/Dockerfile
       args: *build-args
     image: observer:api
     container_name: observer-migrate
@@ -103,7 +103,7 @@ services:
   processor:
     build:
       context: .
-      dockerfile: Dockerfile.processor
+      dockerfile: components/processor/Dockerfile
       args: *build-args
     image: observer:processor
     container_name: observer-processor
@@ -142,7 +142,7 @@ services:
   processor-mongo:
     build:
       context: .
-      dockerfile: Dockerfile.processor
+      dockerfile: components/processor/Dockerfile
       args: *build-args
     image: observer:processor
     container_name: observer-processor-mongo
@@ -170,7 +170,7 @@ services:
   api:
     build:
       context: .
-      dockerfile: Dockerfile.api
+      dockerfile: components/api/Dockerfile
       args: *build-args
     image: observer:api
     container_name: observer-api
@@ -212,7 +212,7 @@ services:
   api-mongo:
     build:
       context: .
-      dockerfile: Dockerfile.api
+      dockerfile: components/api/Dockerfile
       args: *build-args
     image: observer:api
     container_name: observer-api-mongo
@@ -244,7 +244,7 @@ services:
   web:
     build:
       context: .
-      dockerfile: Dockerfile.web
+      dockerfile: web/Dockerfile
       args: *build-args
     image: observer:web
     container_name: observer-web
@@ -270,7 +270,7 @@ services:
   web-mongo:
     build:
       context: .
-      dockerfile: Dockerfile.web
+      dockerfile: web/Dockerfile
       args: *build-args
     image: observer:web
     container_name: observer-web-mongo

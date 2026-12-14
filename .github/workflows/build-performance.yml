@@ -37,6 +37,9 @@ jobs:
       matrix:
         image: ${{ (github.event.inputs.test_image == 'all' || github.event.inputs.test_image == '') && fromJSON('["aio", "ingestion", "processor", "api", "web"]') || fromJSON(format('["{0}"]', github.event.inputs.test_image)) }}
 
+    env:
+      DOCKERFILE: ${{ fromJSON('{"aio":"docker/aio/Dockerfile","ingestion":"components/ingestion/Dockerfile","processor":"components/processor/Dockerfile","api":"components/api/Dockerfile","web":"web/Dockerfile"}')[matrix.image] }}
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -60,7 +63,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: ./Dockerfile.${{ matrix.image }}
+          file: ${{ env.DOCKERFILE }}
           platforms: linux/amd64,linux/arm64
           push: false
           cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.image }}:buildcache
@@ -73,7 +76,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: ./Dockerfile.${{ matrix.image }}
+          file: ${{ env.DOCKERFILE }}
           platforms: linux/amd64
           push: false
           cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.image }}:buildcache
@@ -89,7 +92,7 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: ./Dockerfile.${{ matrix.image }}
+          file: ${{ env.DOCKERFILE }}
           platforms: linux/amd64
           push: false
           cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.image }}:buildcache

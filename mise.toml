@@ -126,7 +126,7 @@ run = "actionlint -shellcheck="
 
 [tasks."lint:docker"]
 description = "Lint Dockerfiles"
-run = "for file in Dockerfile.aio Dockerfile.api Dockerfile.ingestion Dockerfile.processor Dockerfile.web; do docker run --rm -i hadolint/hadolint:v2.16.1 < \"$file\"; done"
+run = "for file in docker/aio/Dockerfile components/api/Dockerfile components/ingestion/Dockerfile components/processor/Dockerfile web/Dockerfile; do docker run --rm -i hadolint/hadolint:v2.16.1 < \"$file\"; done"
 
 [tasks."lint:shell"]
 description = "Lint shell scripts"
@@ -254,23 +254,23 @@ run = "docker compose logs -f nats"
 
 [tasks."docker:build:aio"]
 description = "Build the all-in-one Docker image"
-run = "docker build --build-arg VERSION=${VERSION:-dev} --build-arg COMMIT=$(git rev-parse HEAD) --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) -f Dockerfile.aio -t ${IMAGE_NAME:-observer}:aio ."
+run = "docker build --build-arg VERSION=${VERSION:-dev} --build-arg COMMIT=$(git rev-parse HEAD) --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) -f docker/aio/Dockerfile -t ${IMAGE_NAME:-observer}:aio ."
 
 [tasks."docker:build:ingestion"]
 description = "Build the ingestion Docker image"
-run = "docker build --build-arg VERSION=${VERSION:-dev} --build-arg COMMIT=$(git rev-parse HEAD) --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) -f Dockerfile.ingestion -t ${IMAGE_NAME:-observer}:ingestion ."
+run = "docker build --build-arg VERSION=${VERSION:-dev} --build-arg COMMIT=$(git rev-parse HEAD) --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) -f components/ingestion/Dockerfile -t ${IMAGE_NAME:-observer}:ingestion ."
 
 [tasks."docker:build:processor"]
 description = "Build the processor Docker image"
-run = "docker build --build-arg VERSION=${VERSION:-dev} --build-arg COMMIT=$(git rev-parse HEAD) --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) -f Dockerfile.processor -t ${IMAGE_NAME:-observer}:processor ."
+run = "docker build --build-arg VERSION=${VERSION:-dev} --build-arg COMMIT=$(git rev-parse HEAD) --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) -f components/processor/Dockerfile -t ${IMAGE_NAME:-observer}:processor ."
 
 [tasks."docker:build:api"]
 description = "Build the API Docker image"
-run = "docker build --build-arg VERSION=${VERSION:-dev} --build-arg COMMIT=$(git rev-parse HEAD) --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) -f Dockerfile.api -t ${IMAGE_NAME:-observer}:api ."
+run = "docker build --build-arg VERSION=${VERSION:-dev} --build-arg COMMIT=$(git rev-parse HEAD) --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) -f components/api/Dockerfile -t ${IMAGE_NAME:-observer}:api ."
 
 [tasks."docker:build:web"]
 description = "Build the web Docker image"
-run = "docker build --build-arg VERSION=${VERSION:-dev} -f Dockerfile.web -t ${IMAGE_NAME:-observer}:web ."
+run = "docker build --build-arg VERSION=${VERSION:-dev} -f web/Dockerfile -t ${IMAGE_NAME:-observer}:web ."
 
 [tasks."docker:build:all"]
 description = "Build all Docker images"
@@ -278,7 +278,7 @@ depends = ["docker:build:aio", "docker:build:ingestion", "docker:build:processor
 
 [tasks."docker:buildx:aio"]
 description = "Build a locally loadable AIO image with Buildx"
-run = "docker buildx build --platform linux/amd64 --load --build-arg VERSION=${VERSION:-dev} -f Dockerfile.aio -t ${IMAGE_NAME:-observer}:aio ."
+run = "docker buildx build --platform linux/amd64 --load --build-arg VERSION=${VERSION:-dev} -f docker/aio/Dockerfile -t ${IMAGE_NAME:-observer}:aio ."
 
 [tasks."docker:buildx:setup"]
 description = "Create or select the multi-architecture Buildx builder"
