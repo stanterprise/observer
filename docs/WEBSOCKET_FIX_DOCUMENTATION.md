@@ -47,7 +47,7 @@ Instead of incrementing/decrementing counters, we now:
 
 ### Implementation Details
 
-**File**: `web/src/pages/TestSuiteRunsPage/suiteEventHandlers/testHandlers.ts`
+**File**: `components/web/src/pages/TestSuiteRunsPage/suiteEventHandlers/testHandlers.ts`
 
 #### Before (Incremental):
 

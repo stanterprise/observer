@@ -59,7 +59,7 @@ tests/          - Unit tests with bufconn, NATS integration tests
 
 #### Frontend Codebase Structure
 ```
-web/
+components/web/
   src/
     components/  - Reusable UI components (TestRunCard, Header, etc.)
     hooks/       - Custom hooks (useWebSocket, useTestRuns)
@@ -149,9 +149,9 @@ mise run test:integration:nats  # NATS integration tests
 mise run lint                   # Run quality checks
 
 # Frontend
-cd web && npm run dev       # Development server with hot reload
-cd web && npm run build     # Production build
-cd web && npm run lint      # ESLint
+cd components/web && npm run dev       # Development server with hot reload
+cd components/web && npm run build     # Production build
+cd components/web && npm run lint      # ESLint
 
 # Docker
 mise run docker:build:all    # Build all Docker images

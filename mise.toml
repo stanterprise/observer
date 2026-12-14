@@ -92,7 +92,7 @@ run = "git ls-files -z '*.go' | xargs -0 goimports -w"
 [tasks."fmt:web"]
 description = "Format web code with Prettier"
 run = "npm run format"
-dir = "web"
+dir = "components/web"
 
 [tasks.fmt]
 description = "Format Go and web code"
@@ -105,7 +105,7 @@ run = "test -z \"$(git ls-files -z '*.go' | xargs -0 goimports -d)\""
 [tasks."fmt:check:web"]
 description = "Check web formatting"
 run = "npm run format:check"
-dir = "web"
+dir = "components/web"
 
 [tasks."fmt:check"]
 description = "Check Go and web formatting"
@@ -118,7 +118,7 @@ run = "golangci-lint run ./..."
 [tasks."lint:web"]
 description = "Lint and typecheck the web app"
 run = "npm run lint && npm run typecheck"
-dir = "web"
+dir = "components/web"
 
 [tasks."lint:actions"]
 description = "Lint GitHub Actions workflows"
@@ -126,7 +126,7 @@ run = "actionlint -shellcheck="
 
 [tasks."lint:docker"]
 description = "Lint Dockerfiles"
-run = "for file in docker/aio/Dockerfile components/api/Dockerfile components/ingestion/Dockerfile components/processor/Dockerfile web/Dockerfile; do docker run --rm -i hadolint/hadolint:v2.16.1 < \"$file\"; done"
+run = "for file in docker/aio/Dockerfile components/api/Dockerfile components/ingestion/Dockerfile components/processor/Dockerfile components/web/Dockerfile; do docker run --rm -i hadolint/hadolint:v2.16.1 < \"$file\"; done"
 
 [tasks."lint:shell"]
 description = "Lint shell scripts"
@@ -183,34 +183,34 @@ run = "if [ -f coverage.out ]; then go tool cover -html=coverage.out; else echo 
 [tasks."web:install"]
 description = "Install locked web dependencies"
 run = "npm ci"
-dir = "web"
+dir = "components/web"
 
 [tasks."web:dev"]
 description = "Run the web development server"
 run = "npm run dev"
-dir = "web"
+dir = "components/web"
 
 [tasks."web:build"]
 description = "Build the web app"
 run = "npm run build"
-dir = "web"
+dir = "components/web"
 sources = ["src/**/*.ts", "src/**/*.tsx", "*.json", "*.config.js", "*.config.ts"]
 outputs = ["dist"]
 
 [tasks."web:test"]
 description = "Run web unit tests"
 run = "npm run test:run"
-dir = "web"
+dir = "components/web"
 
 [tasks."web:knip"]
 description = "Check for unused web dependencies and exports"
 run = "npx knip --dependencies"
-dir = "web"
+dir = "components/web"
 
 [tasks."web:clean"]
 description = "Remove web build output and installed dependencies"
 run = "rm -rf dist node_modules"
-dir = "web"
+dir = "components/web"
 
 [tasks."infra:postgres:up"]
 description = "Start PostgreSQL"
@@ -270,7 +270,7 @@ run = "docker build --build-arg VERSION=${VERSION:-dev} --build-arg COMMIT=$(git
 
 [tasks."docker:build:web"]
 description = "Build the web Docker image"
-run = "docker build --build-arg VERSION=${VERSION:-dev} -f web/Dockerfile -t ${IMAGE_NAME:-observer}:web ."
+run = "docker build --build-arg VERSION=${VERSION:-dev} -f components/web/Dockerfile -t ${IMAGE_NAME:-observer}:web ."
 
 [tasks."docker:build:all"]
 description = "Build all Docker images"

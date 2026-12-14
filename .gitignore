@@ -43,10 +43,10 @@ tests/node_modules/
 tests/package*.json
 
 # Web UI
-web/node_modules/
-web/dist/
-web/.env
-web/.env.local
+components/web/node_modules/
+components/web/dist/
+components/web/.env
+components/web/.env.local
 
 
 .archify/

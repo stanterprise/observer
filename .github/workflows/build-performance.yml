@@ -38,7 +38,7 @@ jobs:
         image: ${{ (github.event.inputs.test_image == 'all' || github.event.inputs.test_image == '') && fromJSON('["aio", "ingestion", "processor", "api", "web"]') || fromJSON(format('["{0}"]', github.event.inputs.test_image)) }}
 
     env:
-      DOCKERFILE: ${{ fromJSON('{"aio":"docker/aio/Dockerfile","ingestion":"components/ingestion/Dockerfile","processor":"components/processor/Dockerfile","api":"components/api/Dockerfile","web":"web/Dockerfile"}')[matrix.image] }}
+      DOCKERFILE: ${{ fromJSON('{"aio":"docker/aio/Dockerfile","ingestion":"components/ingestion/Dockerfile","processor":"components/processor/Dockerfile","api":"components/api/Dockerfile","web":"components/web/Dockerfile"}')[matrix.image] }}
 
     steps:
       - name: Checkout repository
@@ -85,7 +85,7 @@ jobs:
       # Make a trivial code change and rebuild
       - name: Simulate code change
         run: |
-          echo "// Test change $(date)" >> components/ingestion/main.go || echo "// Test change $(date)" >> web/src/App.tsx || true
+          echo "// Test change $(date)" >> components/ingestion/main.go || echo "// Test change $(date)" >> components/web/src/App.tsx || true
 
       - name: Build (Code Change)
         id: build_change

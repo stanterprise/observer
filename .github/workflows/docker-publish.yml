@@ -45,7 +45,7 @@ jobs:
             dockerfile: components/api/Dockerfile
             context: .
           - image: web
-            dockerfile: web/Dockerfile
+            dockerfile: components/web/Dockerfile
             context: .
 
     steps:
@@ -64,7 +64,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: cache-mount
-          key: buildkit-${{ runner.os }}-${{ matrix.image }}-${{ hashFiles('go.sum', 'web/package-lock.json') }}
+          key: buildkit-${{ runner.os }}-${{ matrix.image }}-${{ hashFiles('go.sum', 'components/web/package-lock.json') }}
           restore-keys: |
             buildkit-${{ runner.os }}-${{ matrix.image }}-
 

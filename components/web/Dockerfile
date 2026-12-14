@@ -9,14 +9,14 @@ FROM --platform=$BUILDPLATFORM node:24-alpine AS builder
 WORKDIR /build
 
 # Copy package files (cached layer)
-COPY web/package*.json ./
+COPY components/web/package*.json ./
 
 # Install all dependencies (including dev deps needed for build)
 RUN --mount=type=cache,target=/root/.npm \
     npm ci --ignore-scripts
 
 # Copy source code
-COPY web/ ./
+COPY components/web/ ./
 
 # Build the application
 ARG VERSION=dev

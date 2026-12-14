@@ -186,7 +186,7 @@ data and resolve the reported issue first.
 go test ./internal/markers ./internal/models ./internal/repository/postgres ./components/api/internal/api ./tests
 OBSERVER_POSTGRES_TEST=1 go test ./internal/repository/postgres -run TestMarkerPostgresIntegration -count=1
 OBSERVER_NATS_TEST=1 go test ./components/processor/internal/consumer -run TestMarkerNATSIntegration -count=1
-cd web && npm run build
+cd components/web && npm run build
 ```
 
 Integration switches start disposable Docker containers and clean them up.

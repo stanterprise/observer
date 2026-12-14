@@ -9,4 +9,4 @@ coverage.out
 *.test
 **/node_modules
 bin/
-web/dist/
+components/web/dist/

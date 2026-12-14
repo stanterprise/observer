@@ -27,13 +27,13 @@ The [Observer documentation website](https://observer.stanterprise.com/) is the 
 
 For component internals, see [`docs/architecture/`](docs/architecture/) and the service READMEs in [`components/`](components/). GraphQL, authentication/OIDC, metrics, Kafka, and non-Playwright reporters are not currently supported interfaces; see the [public roadmap](https://observer.stanterprise.com/docs/roadmap/) for planned work.
 
-## Go code layout
+## Code layout
 
-- `components/` contains service entrypoints and component-private code under each service's `internal/` directory.
+- `components/` contains every deployable component: the Go services (with component-private code under each service's `internal/` directory) and the React web UI in `components/web/`.
 - Root `internal/` contains code shared across services but private to this Go module.
 - `components/processor/internal/repository/mongodb/` owns the processor's transient MongoDB live-step buffer.
-- `tests/`, `migrations/`, and `web/` contain cross-service tests, database migrations, and the frontend.
-- Each image's Dockerfile sits with its component (`components/<service>/Dockerfile`, `web/Dockerfile`); the all-in-one image is `docker/aio/Dockerfile`. Build from the repo root, and keep each sibling `Dockerfile.dockerignore` allowlist in sync with the Dockerfile's `COPY` inputs.
+- `tests/` and `migrations/` contain cross-service tests and database migrations.
+- Each image's Dockerfile sits with its component (`components/<component>/Dockerfile`); the all-in-one image is `docker/aio/Dockerfile`. Build from the repo root, and keep each sibling `Dockerfile.dockerignore` allowlist in sync with the Dockerfile's `COPY` inputs.
 
 ## Development Environment
 
@@ -335,7 +335,7 @@ The Observer service includes a modern web interface built with React, TypeScrip
 
 ### Development
 
-See [web/README.md](./web/README.md) for web UI development and [web/README-LOCAL-DEV.md](./web/README-LOCAL-DEV.md) for running web locally with Docker backend.
+See [components/web/README.md](./components/web/README.md) for web UI development and [components/web/README-LOCAL-DEV.md](./components/web/README-LOCAL-DEV.md) for running web locally with Docker backend.
 
 **Option 1: Local Web + Docker Backend** (Recommended)
 
@@ -344,7 +344,7 @@ See [web/README.md](./web/README.md) for web UI development and [web/README-LOCA
 docker compose --profile web-dev up -d
 
 # Run web dev server
-cd web
+cd components/web
 npm install
 npm run dev  # Opens on http://localhost:3000
 ```
@@ -352,7 +352,7 @@ npm run dev  # Opens on http://localhost:3000
 **Option 2: Full Development Mode**
 
 ```bash
-cd web
+cd components/web
 npm install
 npm run dev
 ```

@@ -8,7 +8,7 @@ The AIO build uses multiple stages:
 2. The web builder compiles the React application.
 3. The Debian runtime stage includes Nginx, s6-overlay, NATS, MongoDB, PostgreSQL, and the service binaries.
 
-The AIO Dockerfile lives at `docker/aio/Dockerfile`. Distributed images use Dockerfiles colocated with their component: `components/ingestion/Dockerfile`, `components/processor/Dockerfile`, `components/api/Dockerfile`, and `web/Dockerfile`.
+The AIO Dockerfile lives at `docker/aio/Dockerfile`. Distributed images use Dockerfiles colocated with their component: `components/ingestion/Dockerfile`, `components/processor/Dockerfile`, `components/api/Dockerfile`, and `components/web/Dockerfile`.
 
 All images build from the repository root (`docker build -f <path>/Dockerfile .`) because Go images need the shared `go.mod`, `internal/`, and `migrations/`. Each Dockerfile has a sibling `Dockerfile.dockerignore` that allowlists only that image's inputs; BuildKit uses it instead of the root `.dockerignore`, so update it when an image starts copying new paths.
 

@@ -11,7 +11,7 @@ FROM --platform=$BUILDPLATFORM node:24-alpine AS web-builder
 WORKDIR /build
 
 # Copy package files (cached layer)
-COPY web/package*.json ./
+COPY components/web/package*.json ./
 
 # Install all dependencies (including dev deps needed for build)
 # Use cache mount for npm to speed up rebuilds
@@ -19,7 +19,7 @@ RUN --mount=type=cache,target=/root/.npm \
     npm ci --ignore-scripts
 
 # Copy source code
-COPY web/ ./
+COPY components/web/ ./
 
 # Build the application
 ARG VERSION=dev
@@ -41,7 +41,10 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     go mod download && go mod verify
 
 # Copy only necessary source files
-COPY components/ ./components/
+COPY components/ingestion/ ./components/ingestion/
+COPY components/processor/ ./components/processor/
+COPY components/api/ ./components/api/
+COPY components/migrate/ ./components/migrate/
 COPY migrations/ ./migrations/
 COPY internal/ ./internal/
 

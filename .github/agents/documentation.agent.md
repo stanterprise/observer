@@ -80,10 +80,8 @@ You are an expert technical writer specializing in developer-focused documentati
     ingestion/README.md              - Ingestion service documentation
     processor/README.md              - Processor service documentation
     api/README.md                    - API service documentation
-
-  web/
-    README.md                        - Web UI overview
-    README-LOCAL-DEV.md              - Web UI development guide
+    web/README.md                    - Web UI overview
+    web/README-LOCAL-DEV.md          - Web UI development guide
 
   charts/observer/
     README.md                        - Helm chart documentation
@@ -602,7 +600,7 @@ mise run infra:nats:up
 ./bin/api &
 
 # Access web UI
-cd web && npm run dev
+cd components/web && npm run dev
 ```
 
 ````
@@ -684,7 +682,7 @@ mise run infra:nats:up
 mise run test:integration:nats
 
 # Web UI tests
-cd web && npm test
+cd components/web && npm test
 ```
 
 ### Code Style

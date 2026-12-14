@@ -94,7 +94,7 @@ echo "  kill $INGESTION_PID $PROCESSOR_PID $API_PID"
 echo "  mise run infra:mongo:down && mise run infra:nats:down && docker compose stop postgres"
 echo ""
 echo "To start Web UI:"
-echo "  cd web && npm run dev"
+echo "  cd components/web && npm run dev"
 echo ""
 
 # Test API health

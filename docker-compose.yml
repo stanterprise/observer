@@ -244,7 +244,7 @@ services:
   web:
     build:
       context: .
-      dockerfile: web/Dockerfile
+      dockerfile: components/web/Dockerfile
       args: *build-args
     image: observer:web
     container_name: observer-web
@@ -270,7 +270,7 @@ services:
   web-mongo:
     build:
       context: .
-      dockerfile: web/Dockerfile
+      dockerfile: components/web/Dockerfile
       args: *build-args
     image: observer:web
     container_name: observer-web-mongo

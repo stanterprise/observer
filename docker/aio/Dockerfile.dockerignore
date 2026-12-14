@@ -14,8 +14,8 @@
 **/Dockerfile
 **/Dockerfile.dockerignore
 **/README.md
-web/node_modules
-web/dist
-web/coverage
-web/test-results
-web/playwright-report
+components/web/node_modules
+components/web/dist
+components/web/coverage
+components/web/test-results
+components/web/playwright-report

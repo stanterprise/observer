@@ -639,7 +639,7 @@ Expected Observer code areas to change:
 - [internal/repository/postgres](internal/repository/postgres)
 - [components/processor/internal/repository/mongodb/mongodb_step_buffer.go](components/processor/internal/repository/mongodb/mongodb_step_buffer.go)
 - [components/api/internal/api](components/api/internal/api)
-- [web/src](web/src)
+- [components/web/src](components/web/src)
 - [tests](tests)
 
 ## 17. Exit Criteria

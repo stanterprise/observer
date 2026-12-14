@@ -1,10 +1,10 @@
 # Allowlist build context for this image (BuildKit uses this file instead of the root .dockerignore).
 *
-!web
+!components/web
 !docker/nginx/nginx.web.conf.template
-web/node_modules
-web/dist
-web/coverage
-web/test-results
-web/playwright-report
+components/web/node_modules
+components/web/dist
+components/web/coverage
+components/web/test-results
+components/web/playwright-report
 **/*.md

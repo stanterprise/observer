@@ -81,6 +81,6 @@ project isolation. Record the remaining private-access risk in TP-16.
   upgrades, cross-project and unfiltered subscriptions, expiry, revocation, and
   the measured reauthorization bound. Track this separately from the P1 milestone.
 - Run `go test ./components/api ./components/api/internal/websocket` and, for UI changes,
-  `cd web && npm run build`. Exercise applicable V-04/05 cases through the actual
+  `cd components/web && npm run build`. Exercise applicable V-04/05 cases through the actual
   gateway using synthetic events; do not claim V-05 passes before project
   filtering exists.

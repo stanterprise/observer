@@ -229,10 +229,10 @@ const failedSteps = test.steps?.filter(s => s.status === "FAILED");
 
 ## Related Components
 
-- **Badge** (`/web/src/components/Badge.tsx`) - Status indicator
-- **TagList** (`/web/src/components/TagList.tsx`) - Tag display
-- **Card** (`/web/src/components/Card.tsx`) - Container component
-- **StepContainer** (`/web/src/pages/TestDetailPage/StepContainer.tsx`) - Step list wrapper
+- **Badge** (`/components/web/src/components/Badge.tsx`) - Status indicator
+- **TagList** (`/components/web/src/components/TagList.tsx`) - Tag display
+- **Card** (`/components/web/src/components/Card.tsx`) - Container component
+- **StepContainer** (`/components/web/src/pages/TestDetailPage/StepContainer.tsx`) - Step list wrapper
 
 ## API Reference
 
@@ -332,6 +332,6 @@ A: Not currently, but can be added with `dark:` Tailwind variants.
 ---
 
 **Component**: Step.tsx
-**Location**: `/web/src/pages/TestDetailPage/Step.tsx`
+**Location**: `/components/web/src/pages/TestDetailPage/Step.tsx`
 **Dependencies**: Badge, Card, TagList, lucide-react
 **Last Updated**: [Current Date]

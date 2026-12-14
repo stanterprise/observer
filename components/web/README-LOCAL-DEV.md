@@ -19,7 +19,7 @@ This guide explains how to run the web UI locally for development while running 
 2. **Install web dependencies** (first time only):
 
    ```bash
-   cd web
+   cd components/web
    mise run web:install
    ```
 

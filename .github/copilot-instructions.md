@@ -50,7 +50,7 @@ Test Reporter -> Ingestion (gRPC) -> NATS JetStream ---> Processor -> PostgreSQL
    - PostgreSQL is required for REST API queries
    - Optional NATS subscription for WebSocket event relay
 
-4. Web UI (`web/`)
+4. Web UI (`components/web/`)
    - React + TypeScript + Tailwind CSS
    - Consumes REST and WebSocket endpoints
 
@@ -226,10 +226,10 @@ if in == nil || in.TestCase == nil {
 
 ### Frontend
 
-For UI-affecting changes under `web/src/**`, run:
+For UI-affecting changes under `components/web/src/**`, run:
 
 ```bash
-cd web && npm run build
+cd components/web && npm run build
 ```
 
 Verify:
@@ -316,11 +316,11 @@ defer cancel()
 
 ## Frontend Implementation Guardrails (Stitch)
 
-When editing UI under `web/src/**`, treat Stitch guidance as source-of-truth:
+When editing UI under `components/web/src/**`, treat Stitch guidance as source-of-truth:
 
-- Tokens/usage: `web/src/lib/styleGuide.ts`
-- Policy: `web/STYLE_GUIDE.md`
-- Fonts/variables: `web/src/index.css`
+- Tokens/usage: `components/web/src/lib/styleGuide.ts`
+- Policy: `components/web/STYLE_GUIDE.md`
+- Fonts/variables: `components/web/src/index.css`
 
 Follow existing project visual language and accessibility requirements.
 

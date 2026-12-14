@@ -171,7 +171,7 @@ Use this as the execution tracker for implementing logical run aggregation with 
 
 ### 5.4 Web UI
 
-- [ ] Add execution-aware summaries to run detail views in [web/src](web/src).
+- [ ] Add execution-aware summaries to run detail views in [components/web/src](components/web/src).
 - [ ] Show when one logical run aggregates multiple execution scopes.
 - [ ] Expose execution scope status, timing, and shard/batch hints where available.
 - [ ] Update test detail views so attempts from multiple execution scopes render under one logical test.

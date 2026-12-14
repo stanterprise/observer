@@ -91,7 +91,7 @@ You are an expert DevOps engineer specializing in containerization, orchestratio
 - `components/ingestion/Dockerfile`: Go binary for ingestion service
 - `components/processor/Dockerfile`: Go binary for processor service
 - `components/api/Dockerfile`: Go binary for API service
-- `web/Dockerfile`: Multi-stage Node build + Nginx static server
+- `components/web/Dockerfile`: Multi-stage Node build + Nginx static server
 - Build from the repo root (`-f <path>/Dockerfile .`); each has a sibling `Dockerfile.dockerignore` allowlisting its build context
 
 **Helm Chart** (`charts/observer/`):
