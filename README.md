@@ -25,7 +25,7 @@ The [Observer documentation website](https://observer.stanterprise.com/) is the 
 - The API provides REST queries and an optional NATS-backed WebSocket event relay.
 - The web UI consumes the API and live event stream.
 
-For component internals, see [`docs/architecture/`](docs/architecture/) and the service READMEs in `cmd/`. GraphQL, authentication/OIDC, metrics, Kafka, and non-Playwright reporters are not currently supported interfaces; see the [public roadmap](https://observer.stanterprise.com/docs/roadmap/) for planned work.
+For component internals, see [`docs/architecture/`](docs/architecture/) and the service READMEs in [`components/`](components/). GraphQL, authentication/OIDC, metrics, Kafka, and non-Playwright reporters are not currently supported interfaces; see the [public roadmap](https://observer.stanterprise.com/docs/roadmap/) for planned work.
 
 ## Development Environment
 
@@ -155,7 +155,7 @@ metadata and the envelope.
 
 ## Configuration
 
-Complete per-service tables (defaults, ranges, deprecated flags) are in [`cmd/ingestion/README.md`](cmd/ingestion/README.md#environment-variables), [`cmd/processor/README.md`](cmd/processor/README.md#environment-variables) and [`cmd/api/README.md`](cmd/api/README.md#environment-variables). Helm values map to the same variables ([chart README](charts/observer/README.md#processor-and-ingestion-tuning)). The most important ones:
+Complete per-service tables (defaults, ranges, deprecated flags) are in [`components/ingestion/README.md`](components/ingestion/README.md#environment-variables), [`components/processor/README.md`](components/processor/README.md#environment-variables) and [`components/api/README.md`](components/api/README.md#environment-variables). Helm values map to the same variables ([chart README](charts/observer/README.md#processor-and-ingestion-tuning)). The most important ones:
 
 ### Ingestion Service
 

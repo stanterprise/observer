@@ -76,7 +76,7 @@ You are an expert technical writer specializing in developer-focused documentati
     WEB_UI_TESTING.md                - Web UI testing guide
     FIX_MISSING_EVENT_TYPES.md       - Specific fix documentation
 
-  cmd/
+  components/
     ingestion/README.md              - Ingestion service documentation
     processor/README.md              - Processor service documentation
     api/README.md                    - API service documentation

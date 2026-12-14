@@ -82,7 +82,7 @@ jobs:
       # Make a trivial code change and rebuild
       - name: Simulate code change
         run: |
-          echo "// Test change $(date)" >> cmd/ingestion/main.go || echo "// Test change $(date)" >> web/src/App.tsx || true
+          echo "// Test change $(date)" >> components/ingestion/main.go || echo "// Test change $(date)" >> web/src/App.tsx || true
 
       - name: Build (Code Change)
         id: build_change

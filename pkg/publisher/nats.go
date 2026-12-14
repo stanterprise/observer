@@ -44,7 +44,7 @@ type NATSConfig struct {
 	SubjectPrefix string
 	// Partitions is the number of event partitions (0..partition.MaxPartitions).
 	// Zero (the default) publishes to the legacy "<prefix>.<type>" subjects
-	// without partition headers. cmd/ingestion defaults NATS_PARTITIONS to 64.
+	// without partition headers. components/ingestion defaults NATS_PARTITIONS to 64.
 	Partitions int
 }
 

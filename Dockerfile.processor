@@ -18,7 +18,7 @@ RUN --mount=type=cache,target=/go/pkg/mod,sharing=locked \
     go mod download && go mod verify
 
 # Copy only necessary source files
-COPY cmd/processor/ ./cmd/processor/
+COPY components/processor/ ./components/processor/
 COPY pkg/ ./pkg/
 COPY internal/ ./internal/
 
@@ -32,7 +32,7 @@ RUN --mount=type=cache,target=/go/pkg/mod,sharing=locked \
     --mount=type=cache,target=/root/.cache/go-build,sharing=locked \
     CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -ldflags="-w -s -X github.com/stanterprise/observer/pkg/version.Version=${VERSION} -X github.com/stanterprise/observer/pkg/version.Commit=${COMMIT} -X github.com/stanterprise/observer/pkg/version.BuildDate=${BUILD_DATE}" \
-    -o /bin/processor ./cmd/processor
+    -o /bin/processor ./components/processor
 
 # ============================================================================
 # Runtime stage

@@ -42,7 +42,7 @@ You are an expert full-stack developer specializing in Go backend services and R
 
 #### Backend Codebase Structure
 ```
-cmd/
+components/
   ingestion/    - gRPC service entrypoint, signal handling
   processor/    - NATS consumer entrypoint, graceful shutdown
   api/          - REST/GraphQL + WebSocket API server

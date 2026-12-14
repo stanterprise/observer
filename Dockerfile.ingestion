@@ -18,7 +18,7 @@ RUN --mount=type=cache,target=/go/pkg/mod,sharing=locked \
     go mod download && go mod verify
 
 # Copy only necessary source files
-COPY cmd/ingestion/ ./cmd/ingestion/
+COPY components/ingestion/ ./components/ingestion/
 COPY pkg/ ./pkg/
 
 # Build ingestion binary with optimizations
@@ -31,7 +31,7 @@ RUN --mount=type=cache,target=/go/pkg/mod,sharing=locked \
     --mount=type=cache,target=/root/.cache/go-build,sharing=locked \
     CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -ldflags="-w -s -extldflags '-static' -X github.com/stanterprise/observer/pkg/version.Version=${VERSION} -X github.com/stanterprise/observer/pkg/version.Commit=${COMMIT} -X github.com/stanterprise/observer/pkg/version.BuildDate=${BUILD_DATE}" \
-    -o /bin/ingestion ./cmd/ingestion
+    -o /bin/ingestion ./components/ingestion
 
 # ============================================================================
 # Runtime stage

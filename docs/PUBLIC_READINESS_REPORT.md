@@ -51,7 +51,7 @@ The Observer repository has been thoroughly evaluated for public release readine
 - [x] QUICKSTART.md - Detailed getting started guide
 - [x] DEPLOYMENT.md - Production deployment documentation
 - [x] CODESPACES.md - GitHub Codespaces setup
-- [x] Component-specific READMEs in `cmd/` directories
+- [x] Component-specific READMEs in `components/` directories
 - [x] Architecture documentation in `docs/architecture/`
 
 ### ✅ Development Documentation

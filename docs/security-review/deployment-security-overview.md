@@ -44,9 +44,9 @@ events to ingestion and NATS JetStream. The processor persists results in
 PostgreSQL and buffers active steps in MongoDB. React pages poll REST; `/ws`
 also relays live events to other clients.
 ([Reporter integration](../architecture/08-reporter-integration.md),
-[processor](../../cmd/processor/main.go),
+[processor](../../components/processor/main.go),
 [UI polling](../../web/src/pages/TestRunsPage/TestRunsPage.tsx),
-[API](../../cmd/api/main.go))
+[API](../../components/api/main.go))
 
 ## 2. Deployment footprint
 
@@ -78,7 +78,7 @@ Service exposes only `50051`; probes use gRPC health. Bundled NATS monitoring
 `8222` is on its headless Service. `ClusterIP` alone does not establish
 isolation; exposing the API directly can bypass the web proxy. External
 dependency ports and TLS are configurable.
-([Ingestion](../../cmd/ingestion/main.go),
+([Ingestion](../../components/ingestion/main.go),
 [web proxy](../../docker/nginx/nginx.web.conf.template),
 [Services](../../charts/observer/templates/distributed/),
 [publisher](../../pkg/publisher/nats.go))
@@ -102,7 +102,7 @@ CORS defaults to `*`; its non-wildcard branch reflects any origin, and
 WebSocket accepts all origins. These are not access controls. Web, API, and
 gRPC listeners do not terminate TLS; access restrictions and TLS depend on
 the selected platform.
-([API routes and CORS](../../cmd/api/main.go),
+([API routes and CORS](../../components/api/main.go),
 [mutations](../../pkg/api/rest_postgres.go#L32),
 [WebSocket origin check](../../pkg/websocket/websocket.go#L79))
 

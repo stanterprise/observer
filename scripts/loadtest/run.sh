@@ -618,7 +618,7 @@ go_build() { # go_build <module dir> <package> <output>: atomic, never into the 
 }
 
 build_all() {
-  local key svc b
+  local component_dir="$1" key svc b
   key="$(printf '%s' "$SRC" | cksum | awk '{ print $1 }')"
   SVC_BIN="$BIN_ROOT/$(basename "$SRC")-$key"
   LOADGEN="$BIN_ROOT/loadgen-$(printf '%s' "$REPO_ROOT" | cksum | awk '{ print $1 }')"
@@ -632,9 +632,9 @@ build_all() {
   log "building tests/loadgen from $REPO_ROOT"
   go_build "$REPO_ROOT" ./tests/loadgen "$LOADGEN" || die "building tests/loadgen failed"
   for svc in ingestion processor migrate; do
-    log "building cmd/$svc from $SRC"
-    go_build "$SRC" "./cmd/$svc" "$SVC_BIN/$svc" ||
-      die "building cmd/$svc from $SRC failed. The working tree may be mid-edit: export a snapshot (git archive HEAD | tar -x -C DIR) and pass --src DIR"
+    log "building $component_dir/$svc from $SRC"
+    go_build "$SRC" "./$component_dir/$svc" "$SVC_BIN/$svc" ||
+      die "building $component_dir/$svc from $SRC failed. The working tree may be mid-edit: export a snapshot (git archive HEAD | tar -x -C DIR) and pass --src DIR"
   done
 }
 
@@ -1206,16 +1206,17 @@ resolve_expect_consumers() {
 }
 
 prerequisites() {
+  local component_dir="$1"
   command -v docker >/dev/null 2>&1 || die "docker is required"
   docker info >/dev/null 2>&1 || die "the docker daemon is not reachable"
   command -v awk >/dev/null 2>&1 || die "awk is required"
   command -v cksum >/dev/null 2>&1 || die "cksum is required"
   if ! truthy "$NO_BUILD"; then command -v go >/dev/null 2>&1 || die "go is required to build (or use --no-build)"; fi
-  if [ ! -f "$SRC/go.mod" ] || [ ! -d "$SRC/cmd/processor" ]; then die "--src $SRC is not an Observer source tree"; fi
+  if [ ! -f "$SRC/go.mod" ] || [ ! -d "$SRC/$component_dir/processor" ]; then die "--src $SRC is not an Observer source tree"; fi
 }
 
 main() {
-  local i rc overall=0 ok=0
+  local i rc overall=0 ok=0 component_dir=components
   parse_args "$@"
   validate_args
 
@@ -1228,7 +1229,9 @@ main() {
     return 0
   fi
 
-  prerequisites
+  # Older --src snapshots still use cmd/.
+  if [ ! -d "$SRC/$component_dir/processor" ]; then component_dir=cmd; fi
+  prerequisites "$component_dir"
   trap cleanup EXIT
   trap 'STOP_GRACE=2; exit 130' INT
   trap 'STOP_GRACE=2; exit 143' TERM
@@ -1237,7 +1240,7 @@ main() {
   BIN_ROOT="$OBS_ROOT/bin"
   mkdir -p "$PID_DIR" "$BIN_ROOT"
 
-  build_all
+  build_all "$component_dir"
   build_info
   log "workload plan:"
   "$LOADGEN" plan "${WL_ARGS[@]}" >&2 || {

@@ -200,7 +200,7 @@ A telemetry start failure (for example the port is taken) is logged as a warning
 
 **AIO image:** each service gets its own port through the s6 scripts: processor `PROCESSOR_METRICS_PORT` = **9090**, ingestion `INGESTION_METRICS_PORT` = **9091**, API `API_METRICS_PORT` = **9092**. Set one to `off` to disable it. Do not set a shared `METRICS_PORT` in AIO. The AIO Kubernetes Service does not expose these ports.
 
-**OTLP export:** set `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`, which wins). See the [processor README](../cmd/processor/README.md#environment-variables).
+**OTLP export:** set `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`, which wins). See the [processor README](../components/processor/README.md#environment-variables).
 
 ## Crash and stall behaviour
 
@@ -211,7 +211,7 @@ A telemetry start failure (for example the port is taken) is logged as a warning
 
 ## Environment variable reference
 
-Full tables: [processor](../cmd/processor/README.md#environment-variables), [ingestion](../cmd/ingestion/README.md#environment-variables), [API](../cmd/api/README.md#environment-variables). Invalid values of the strict variables (`PROCESSOR_WORKERS`, `NATS_PARTITIONS`, pool sizes, durations, `HEAVY_FLUSH_CONCURRENCY`) stop the service at startup instead of falling back to the default.
+Full tables: [processor](../components/processor/README.md#environment-variables), [ingestion](../components/ingestion/README.md#environment-variables), [API](../components/api/README.md#environment-variables). Invalid values of the strict variables (`PROCESSOR_WORKERS`, `NATS_PARTITIONS`, pool sizes, durations, `HEAVY_FLUSH_CONCURRENCY`) stop the service at startup instead of falling back to the default.
 
 ## Troubleshooting
 

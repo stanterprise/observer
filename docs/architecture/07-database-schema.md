@@ -83,6 +83,6 @@ Indexes: `live_steps_b_o_idx {b:1, o:1}` and TTL index `live_steps_ttl_at_ttl` o
 ## Migrations
 
 Migrations are checked-in SQL files embedded and applied by the repository's
-golang-migrate runner (`cmd/migrate`). Local AutoMigrate does not install the
+golang-migrate runner (`components/migrate`). Local AutoMigrate does not install the
 Marker SQL guards or digest indexes; use SQL migrations for production and
 integration validation. See [Marker migration guidance](../markers.md).

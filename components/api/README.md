@@ -108,7 +108,7 @@ queued events and does not fall back inline on upload failure.
 To inventory existing inline attachment bodies without changing data:
 
 ```bash
-STORAGE_DRIVER=s3 go run ./cmd/migrate-attachments --dry-run
+STORAGE_DRIVER=s3 go run ./components/migrate-attachments --dry-run
 ```
 
 After confirming the inventory and available bucket/database capacity, run the
@@ -215,7 +215,7 @@ The API does not use MongoDB. The WebSocket consumer sees the partitioned and li
 Run the API tests:
 
 ```bash
-go test ./cmd/api/... -v
+go test ./components/api/... -v
 ```
 
 ```bash

@@ -323,7 +323,7 @@ func isTransientDBError(err error) bool {
 **Update NATS Consumer Configuration:**
 
 ```go
-// cmd/processor/main.go or pkg/consumer/nats_mongodb.go config
+// components/processor/main.go or pkg/consumer/nats_mongodb.go config
 
 consumerConfig := jetstream.ConsumerConfig{
     Durable:       "processor",

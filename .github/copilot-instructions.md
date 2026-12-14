@@ -34,18 +34,18 @@ Test Reporter -> Ingestion (gRPC) -> NATS JetStream ---> Processor -> PostgreSQL
 
 ### Components
 
-1. Ingestion Service (`cmd/ingestion/`)
+1. Ingestion Service (`components/ingestion/`)
    - Stateless gRPC endpoint
    - Validates events and publishes to NATS on partition subjects (`tests.events.v1.pNN.<type>`, `NATS_PARTITIONS` default 64); fans `run.end` out to all partitions
    - No direct persistence
 
-2. Processor Service (`cmd/processor/`)
+2. Processor Service (`components/processor/`)
    - One durable JetStream consumer per partition (`<NATS_CONSUMER>-pNN`, `MaxAckPending=1`) plus a worker semaphore (`PROCESSOR_WORKERS`); engine in `pkg/consumer/`, routing/keys in `pkg/partition/`
    - Writes relational execution data to PostgreSQL via `internal/repository/postgres/`; run finalization uses the run-end barrier (`run_end_barriers`) and `run_stats` is recomputed by a debounced scheduler
    - Uses MongoDB only for live in-flight step buffering (`live_steps`, one doc per step; legacy `live_step_buffers` is dual-read)
    - Failure classes: permanent → DLQ; infra → retried, never DLQ; data → retried then DLQ
 
-3. API Service (`cmd/api/`)
+3. API Service (`components/api/`)
    - REST + WebSocket
    - PostgreSQL is required for REST API queries
    - Optional NATS subscription for WebSocket event relay
@@ -66,7 +66,7 @@ Use these locations for relational work:
 - Relational models: `internal/models/relational.go`
 - Repository: `internal/repository/postgres/`
 - REST handlers: `pkg/api/rest_postgres.go`, `pkg/api/attachments_postgres.go`
-- SQL migrations: `migrations/*.sql` via `cmd/migrate/`
+- SQL migrations: `migrations/*.sql` via `components/migrate/`
 
 ### Secondary Data Store: MongoDB (Limited Scope)
 
@@ -150,7 +150,7 @@ PostgreSQL migrations are mandatory for schema changes. When you modify GORM mod
 
 5. **Test Migrations Locally**:
    - Spin up PostgreSQL: `mise run infra:postgres:up` (or use `docker compose up -d`; ensure `POSTGRES_DSN` is set)
-   - Run migration forward: `cmd/migrate` binary or custom migration runner
+   - Run migration forward: `migrate` binary from `components/migrate/` or custom migration runner
    - Verify schema change via `psql` or migration state logs
    - Test rollback: Revert and re-apply to confirm `.down.sql` works
    - Test backward compatibility: Ensure old code can still connect to new schema
@@ -163,7 +163,7 @@ PostgreSQL migrations are mandatory for schema changes. When you modify GORM mod
    - Avoid large data transformations in migrations; use processor/API to backfill if needed
 
 7. **Deployment**:
-   - Migrations run automatically at service startup via connection initialization or explicit `cmd/migrate` call
+   - Migrations run automatically at service startup via connection initialization or explicit `migrate` call
    - CI/deployment pipelines validate migrations before service restart
    - Monitor migration logs for errors; rollback to previous migration on failure
 
@@ -248,8 +248,8 @@ Use root-level mise tasks and service READMEs for detailed commands.
 
 For service-specific runtime env examples, prefer:
 
-- `cmd/api/README.md`
-- `cmd/processor/README.md`
+- `components/api/README.md`
+- `components/processor/README.md`
 - `README.md`
 
 ## Environment Variables (Important)
@@ -270,7 +270,7 @@ For service-specific runtime env examples, prefer:
 - `STATS_DEBOUNCE`, `RUN_END_BARRIER_TIMEOUT`, `HEAVY_FLUSH_CONCURRENCY`, `MONGO_STEP_BUFFER_TTL`
 - `POSTGRES_MAX_OPEN_CONNS`, `POSTGRES_MAX_IDLE_CONNS`, `POSTGRES_CONN_MAX_LIFETIME`, `MONGODB_MAX_POOL_SIZE`, `MONGODB_MIN_POOL_SIZE`
 - `METRICS_PORT`, `OTEL_EXPORTER_OTLP_ENDPOINT`
-- Full table: `cmd/processor/README.md` (deprecated no-ops: `-batch-size`, `-max-wait`, `DEFER_QUEUE_*`, `RETAIN_MESSAGES`)
+- Full table: `components/processor/README.md` (deprecated no-ops: `-batch-size`, `-max-wait`, `DEFER_QUEUE_*`, `RETAIN_MESSAGES`)
 - `POSTGRES_DSN` or `DATABASE_URL` (primary persistence path)
 - `MONGODB_URI` or `MONGO_URI` (live step buffer path)
 
@@ -345,7 +345,7 @@ Follow existing project visual language and accessibility requirements.
 
 - Verify DSN env (`POSTGRES_DSN` or `DATABASE_URL`)
 - Confirm API startup logs for postgres connect success/failure
-- Use migration tool (`cmd/migrate`) to verify schema state
+- Use migration tool (`components/migrate`) to verify schema state
 
 ### Debug MongoDB Buffer Path
 

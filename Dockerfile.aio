@@ -41,7 +41,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     go mod download && go mod verify
 
 # Copy only necessary source files
-COPY cmd/ ./cmd/
+COPY components/ ./components/
 COPY migrations/ ./migrations/
 COPY pkg/ ./pkg/
 COPY internal/ ./internal/
@@ -59,18 +59,18 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -ldflags="${GO_LDFLAGS}" -tags 'netgo osusergo' \
-    -o /bin/ingestion ./cmd/ingestion && \
+    -o /bin/ingestion ./components/ingestion && \
     CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -ldflags="${GO_LDFLAGS}" -tags 'netgo osusergo' \
-    -o /bin/processor ./cmd/processor && \
+    -o /bin/processor ./components/processor && \
     CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -ldflags="${GO_LDFLAGS}" -tags 'netgo osusergo' \
-    -o /bin/api ./cmd/api
+    -o /bin/api ./components/api
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -ldflags='-w -s -extldflags "-static"' -tags 'netgo osusergo' \
-    -o /bin/migrate ./cmd/migrate
+    -o /bin/migrate ./components/migrate
 
 # ============================================================================
 # Runtime stage - Debian with s6-overlay, Nginx, MongoDB, PostgreSQL, NATS, and all services

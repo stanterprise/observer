@@ -70,7 +70,7 @@ or a complete audit trail. The full package audit requirements remain applicable
   mutations, assert structured outcomes and correlation, and use synthetic
   canaries to verify that tokens, signed URLs, connection credentials, and raw
   payloads are absent. Run the same redaction checks for the early milestone.
-- Run `go test ./cmd/api ./pkg/server ./pkg/api ./pkg/publisher ./pkg/consumer
+- Run `go test ./components/api ./pkg/server ./pkg/api ./pkg/publisher ./pkg/consumer
   ./pkg/websocket`. In a non-production deployment, execute V-13 using the real
   collector and alert route; verify access/tampering controls and retain only
   sanitized evidence. Mark human-attribution and full-audit tests pending until

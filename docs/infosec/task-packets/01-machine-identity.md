@@ -21,7 +21,7 @@ current implementation uses one shared bearer key from the
 `INGESTION_AUTH_KEY` environment variable in distributed mode. The
 [server constructor](../../../pkg/server/server.go#L338) configures recovery
 and logging interceptors; the
-[ingestion entrypoint](../../../cmd/ingestion/main.go) selects authenticated
+[ingestion entrypoint](../../../components/ingestion/main.go) selects authenticated
 distributed mode or keyless local mode. The
 [identity requirements](../04-identity-and-ingestion.md) prefer per-reporter
 identities; the shared key is a lower-assurance compromise and does not provide
@@ -68,7 +68,7 @@ CI job uses a compatible version or securely receives the key.
 
 - Test missing, duplicate, malformed, weak, and incorrect bearer metadata on
   every RPC category; verify health probes remain usable and rejected calls
-  publish nothing. Run `go test ./pkg/server ./cmd/ingestion ./tests`.
+  publish nothing. Run `go test ./pkg/server ./components/ingestion ./tests`.
 - Render the distributed chart and verify the referenced Secret supplies the
   key without placing it in rendered values; verify missing Secret references
   fail chart validation. Verify AIO/local templates set local mode and contain
