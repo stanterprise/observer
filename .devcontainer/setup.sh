@@ -30,7 +30,7 @@ fi
 # Install pinned development tools
 echo "📦 Installing development tools with mise..."
 mise trust -y .
-mise install
+mise install --monorepo
 mise exec -- hk install
 
 # Download dependencies

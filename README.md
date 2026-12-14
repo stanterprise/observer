@@ -156,6 +156,17 @@ metadata and the envelope.
 - `mise run ci` – Run the local CI checks
 - `mise run loadtest` – Run the load + integrity harness; see [`tests/loadgen/README.md`](tests/loadgen/README.md)
 
+### Component tasks
+
+The root `mise.toml` is a [mise monorepo root](https://mise.jdx.dev/tasks/monorepo.html). Components with their own toolchain or task set have their own `mise.toml`, listed under `[monorepo].config_roots`; their tasks run by path from anywhere in the repository:
+
+- `mise run //components/web:dev` – Run the web development server (`build`, `test`, `lint`, `fmt`, `fmt:check`, `knip`, `install` and `clean` are also available)
+- `mise run :dev` – The same task from inside `components/web`
+- `mise tasks --all` – List root and component tasks
+- `mise install --monorepo` – Install root and component tools (plain `mise install` installs only root tools)
+
+Root aggregates such as `fmt`, `fmt:check` and `lint` depend on the component tasks. The legacy `web:*`, `fmt:web`, `fmt:check:web` and `lint:web` names remain as hidden aliases.
+
 ### Tools
 
 - `make bootstrap` – Install pinned tools and web dependencies

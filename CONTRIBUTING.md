@@ -14,7 +14,7 @@ Thanks for your interest in contributing to Observer!
 ## Code Style
 
 - Go: run `mise run fmt:go` and `mise run lint:go` when relevant.
-- Web UI: run `mise run fmt:web`, `mise run lint:web`, and `mise run web:test`.
+- Web UI: run `mise run //components/web:fmt`, `mise run //components/web:lint`, and `mise run //components/web:test` (or `mise run :fmt`, `:lint`, `:test` from inside `components/web`).
 - Run `mise exec -- hk check --all` to check formatting across the repository.
 
 After a Go toolchain upgrade, if an existing mise-installed analyzer reports a

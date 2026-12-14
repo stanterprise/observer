@@ -20,13 +20,13 @@ This guide explains how to run the web UI locally for development while running 
 
    ```bash
    cd components/web
-   mise run web:install
+   mise run //components/web:install
    ```
 
 3. **Run web dev server**:
 
    ```bash
-   mise run web:dev
+   mise run //components/web:dev
    ```
 
 4. **Access the app** at http://localhost:3000
@@ -160,7 +160,7 @@ To test production build locally:
 
 ```bash
 # Build web UI
-mise run web:build
+mise run //components/web:build
 
 # Run full distributed stack (includes Nginx serving the built UI)
 docker compose --profile dist up -d

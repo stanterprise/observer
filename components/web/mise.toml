@@ -1,0 +1,43 @@
+# Web UI component tasks. Run from anywhere as `mise run //components/web:<task>`,
+# or as `mise run :<task>` from inside components/web.
+
+[tools]
+node = "24.24.0"
+
+[tasks.install]
+description = "Install locked web dependencies"
+run = "npm ci"
+
+[tasks.dev]
+description = "Run the web development server"
+run = "npm run dev"
+
+[tasks.build]
+description = "Build the web app"
+run = "npm run build"
+sources = ["src/**/*.ts", "src/**/*.tsx", "*.json", "*.config.js", "*.config.ts"]
+outputs = ["dist"]
+
+[tasks.test]
+description = "Run web unit tests"
+run = "npm run test:run"
+
+[tasks.lint]
+description = "Lint and typecheck the web app"
+run = "npm run lint && npm run typecheck"
+
+[tasks.fmt]
+description = "Format web code with Prettier"
+run = "npm run format"
+
+[tasks."fmt:check"]
+description = "Check web formatting"
+run = "npm run format:check"
+
+[tasks.knip]
+description = "Check for unused web dependencies and exports"
+run = "npx knip --dependencies"
+
+[tasks.clean]
+description = "Remove web build output and installed dependencies"
+run = "rm -rf dist node_modules"

@@ -4,8 +4,10 @@ import "hk:/Builtins.pkl"
 steps {
   ["go-imports"] = Builtins.go_imports
   ["prettier"] = (Builtins.prettier) {
-    glob = List("components/web/**/*.{css,html,js,json,ts,tsx}")
-    prefix = List("mise", "exec", "--", "npm", "--prefix", "components/web", "exec", "--")
+    // Run inside the web component so mise resolves its Node toolchain.
+    dir = "components/web"
+    glob = List("**/*.{css,html,js,json,ts,tsx}")
+    prefix = List("mise", "exec", "--", "npm", "exec", "--")
   }
   ["trailing-whitespace"] = (Builtins.trailing_whitespace) {
     // Markdown can use trailing spaces for hard line breaks.

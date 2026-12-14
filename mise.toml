@@ -1,3 +1,8 @@
+monorepo_root = true
+
+[monorepo]
+config_roots = ["components/web"]
+
 [settings]
 experimental = true
 lockfile = true
@@ -9,7 +14,6 @@ GOTOOLCHAIN = "local"
 
 [tools]
 go = "1.27.5"
-node = "24.24.0"
 helm = "3.22.2"
 protoc = "37.0"
 hk = "2.16.0"
@@ -89,36 +93,21 @@ run = "OBSERVER_MONGO_TEST=1 go test -count=1 ./..."
 description = "Format Go code with goimports"
 run = "git ls-files -z '*.go' | xargs -0 goimports -w"
 
-[tasks."fmt:web"]
-description = "Format web code with Prettier"
-run = "npm run format"
-dir = "components/web"
-
 [tasks.fmt]
 description = "Format Go and web code"
-depends = ["fmt:go", "fmt:web"]
+depends = ["fmt:go", "//components/web:fmt"]
 
 [tasks."fmt:check:go"]
 description = "Check Go formatting"
 run = "test -z \"$(git ls-files -z '*.go' | xargs -0 goimports -d)\""
 
-[tasks."fmt:check:web"]
-description = "Check web formatting"
-run = "npm run format:check"
-dir = "components/web"
-
 [tasks."fmt:check"]
 description = "Check Go and web formatting"
-depends = ["fmt:check:go", "fmt:check:web"]
+depends = ["fmt:check:go", "//components/web:fmt:check"]
 
 [tasks."lint:go"]
 description = "Lint Go code"
 run = "golangci-lint run ./..."
-
-[tasks."lint:web"]
-description = "Lint and typecheck the web app"
-run = "npm run lint && npm run typecheck"
-dir = "components/web"
 
 [tasks."lint:actions"]
 description = "Lint GitHub Actions workflows"
@@ -134,7 +123,7 @@ run = "find scripts .devcontainer -type f -name '*.sh' -print0 | xargs -0 shellc
 
 [tasks.lint]
 description = "Lint Go, web, workflows, Dockerfiles and shell scripts"
-depends = ["lint:go", "lint:web", "lint:actions", "lint:docker", "lint:shell"]
+depends = ["lint:go", "//components/web:lint", "lint:actions", "lint:docker", "lint:shell"]
 
 [tasks."deps:tidy"]
 description = "Tidy Go modules"
@@ -165,8 +154,8 @@ description = "Generate Go protobuf code when local proto sources exist"
 run = "if [ -d proto ] && find proto -name '*.proto' -print -quit | grep -q .; then protoc --go_out=. --go_opt=paths=source_relative --go-grpc_out=. --go-grpc_opt=paths=source_relative $(find proto -name '*.proto' -print); else echo 'No local proto sources; skipping.'; fi"
 
 [tasks."tools:install"]
-description = "Install the pinned mise toolchain"
-run = "mise install"
+description = "Install the pinned mise toolchain, including component tools"
+run = "mise install --monorepo"
 
 [tasks.clean]
 description = "Remove build and coverage artifacts"
@@ -179,38 +168,6 @@ run = "go clean -cache -testcache"
 [tasks."coverage:report"]
 description = "Open the HTML coverage report"
 run = "if [ -f coverage.out ]; then go tool cover -html=coverage.out; else echo 'coverage.out not found; run mise run test:cover first' >&2; exit 1; fi"
-
-[tasks."web:install"]
-description = "Install locked web dependencies"
-run = "npm ci"
-dir = "components/web"
-
-[tasks."web:dev"]
-description = "Run the web development server"
-run = "npm run dev"
-dir = "components/web"
-
-[tasks."web:build"]
-description = "Build the web app"
-run = "npm run build"
-dir = "components/web"
-sources = ["src/**/*.ts", "src/**/*.tsx", "*.json", "*.config.js", "*.config.ts"]
-outputs = ["dist"]
-
-[tasks."web:test"]
-description = "Run web unit tests"
-run = "npm run test:run"
-dir = "components/web"
-
-[tasks."web:knip"]
-description = "Check for unused web dependencies and exports"
-run = "npx knip --dependencies"
-dir = "components/web"
-
-[tasks."web:clean"]
-description = "Remove web build output and installed dependencies"
-run = "rm -rf dist node_modules"
-dir = "components/web"
 
 [tasks."infra:postgres:up"]
 description = "Start PostgreSQL"
@@ -368,4 +325,50 @@ run = "bash scripts/loadtest/run.sh --down"
 
 [tasks.ci]
 description = "Run the local CI checks"
-depends = ["fmt:check", "lint", "deps:tidy:check", "test:race", "web:test", "web:build", "web:knip", "build:all"]
+depends = ["fmt:check", "lint", "deps:tidy:check", "test:race", "//components/web:test", "//components/web:build", "//components/web:knip", "build:all"]
+
+# Compatibility aliases for the web component tasks in components/web/mise.toml.
+[tasks."web:install"]
+description = "Alias for //components/web:install"
+hide = true
+run = [{ task = "//components/web:install" }]
+
+[tasks."web:dev"]
+description = "Alias for //components/web:dev"
+hide = true
+run = [{ task = "//components/web:dev" }]
+
+[tasks."web:build"]
+description = "Alias for //components/web:build"
+hide = true
+run = [{ task = "//components/web:build" }]
+
+[tasks."web:test"]
+description = "Alias for //components/web:test"
+hide = true
+run = [{ task = "//components/web:test" }]
+
+[tasks."web:knip"]
+description = "Alias for //components/web:knip"
+hide = true
+run = [{ task = "//components/web:knip" }]
+
+[tasks."web:clean"]
+description = "Alias for //components/web:clean"
+hide = true
+run = [{ task = "//components/web:clean" }]
+
+[tasks."fmt:web"]
+description = "Alias for //components/web:fmt"
+hide = true
+run = [{ task = "//components/web:fmt" }]
+
+[tasks."fmt:check:web"]
+description = "Alias for //components/web:fmt:check"
+hide = true
+run = [{ task = "//components/web:fmt:check" }]
+
+[tasks."lint:web"]
+description = "Alias for //components/web:lint"
+hide = true
+run = [{ task = "//components/web:lint" }]

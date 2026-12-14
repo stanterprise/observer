@@ -272,7 +272,7 @@ docker compose up -d db nats
 Clean and rebuild:
 
 ```bash
-mise run web:clean
+mise run //components/web:clean
 mise run docker:buildx:clean
 mise run build:all
 ```
@@ -282,7 +282,7 @@ mise run build:all
 Reinstall tools:
 
 ```bash
-mise install
+mise install --monorepo
 ```
 
 ### Port conflicts
