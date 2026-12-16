@@ -1,0 +1,112 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	m "github.com/stanterprise/observer/internal/models"
+	"github.com/stanterprise/observer/internal/search"
+)
+
+func TestSearchHandlerStructuredAndOQLRequestsShareEngine(t *testing.T) {
+	_, db := setupPostgresHandler(t)
+	startedAt := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	seedRuns(t, db,
+		m.TestRun{ID: "match", Name: "Nightly Listing", StartTime: &startedAt},
+		m.TestRun{ID: "other", Name: "Weekly Listing", StartTime: &startedAt},
+	)
+	if err := db.Create(&m.RunMarker{RunID: "match", Key: "trigger", Value: "nightly"}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	router := chi.NewRouter()
+	NewSearchHandler(search.NewEngine(db), nil).RegisterRoutes(router)
+	structured := `{"query":{"version":1,"scope":"runs","predicate":{"kind":"comparison","field":"marker.trigger","operator":"eq","value":"nightly"}},"page":{"limit":1}}`
+	structuredResponse := serveSearchRequest(router, http.MethodPost, "/api/search", structured)
+	if structuredResponse.Code != http.StatusOK {
+		t.Fatalf("structured status = %d, body=%s", structuredResponse.Code, structuredResponse.Body)
+	}
+	var result search.Response
+	if err := json.Unmarshal(structuredResponse.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Runs) != 1 || result.Runs[0].ID != "match" || len(result.Runs[0].Markers) != 1 {
+		t.Fatalf("structured response = %#v", result)
+	}
+
+	oqlResponse := serveSearchRequest(router, http.MethodPost, "/api/search", `{"scope":"runs","oql":"marker.trigger = \"nightly\"","page":{"limit":1}}`)
+	if oqlResponse.Code != http.StatusOK {
+		t.Fatalf("OQL status = %d, body=%s", oqlResponse.Code, oqlResponse.Body)
+	}
+	var oqlResult search.Response
+	if err := json.Unmarshal(oqlResponse.Body.Bytes(), &oqlResult); err != nil {
+		t.Fatal(err)
+	}
+	if len(oqlResult.Runs) != 1 || oqlResult.Runs[0].ID != result.Runs[0].ID {
+		t.Fatalf("OQL response = %#v, structured response = %#v", oqlResult, result)
+	}
+}
+
+func TestSearchHandlerReturnsStructuredDiagnosticsAndCapability(t *testing.T) {
+	_, db := setupPostgresHandler(t)
+	router := chi.NewRouter()
+	NewSearchHandler(search.NewEngine(db), nil).RegisterRoutes(router)
+
+	invalid := serveSearchRequest(router, http.MethodPost, "/api/search", `{"query":{"version":1,"scope":"runs","predicate":{"kind":"comparison","field":"runs.metadata","operator":"eq","value":"x"}}}`)
+	if invalid.Code != http.StatusBadRequest {
+		t.Fatalf("invalid query status = %d, want 400; body=%s", invalid.Code, invalid.Body)
+	}
+	var body searchErrorResponse
+	if err := json.Unmarshal(invalid.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Diagnostics) != 1 || body.Diagnostics[0].Code != "unknown_field" {
+		t.Fatalf("diagnostics = %#v, want unknown_field", body.Diagnostics)
+	}
+
+	capability := serveSearchRequest(router, http.MethodGet, "/api/search/scopes/runs", "")
+	var description search.ScopeDescription
+	if err := json.Unmarshal(capability.Body.Bytes(), &description); err != nil {
+		t.Fatal(err)
+	}
+	if capability.Code != http.StatusOK || len(description.Fields) != 5 || description.Fields[4].Name != "marker.<key>" {
+		t.Fatalf("capability status/body = %d, %s", capability.Code, capability.Body)
+	}
+	unknownScope := serveSearchRequest(router, http.MethodGet, "/api/search/scopes/steps", "")
+	if unknownScope.Code != http.StatusNotFound {
+		t.Fatalf("unknown scope status = %d, want 404", unknownScope.Code)
+	}
+}
+
+func TestSearchHandlerRejectsAmbiguousAndOversizedRequests(t *testing.T) {
+	_, db := setupPostgresHandler(t)
+	router := chi.NewRouter()
+	NewSearchHandler(search.NewEngine(db), nil).RegisterRoutes(router)
+
+	ambiguous := serveSearchRequest(router, http.MethodPost, "/api/search", `{"query":{"version":1,"scope":"runs"},"scope":"runs","oql":""}`)
+	if ambiguous.Code != http.StatusBadRequest {
+		t.Fatalf("ambiguous request status = %d, want 400", ambiguous.Code)
+	}
+	oversized := serveSearchRequest(router, http.MethodPost, "/api/search", strings.Repeat(" ", maximumSearchRequestBytes+1))
+	if oversized.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized request status = %d, want 413", oversized.Code)
+	}
+
+	trailing := serveSearchRequest(router, http.MethodPost, "/api/search", `{"query":{"version":1,"scope":"runs"}} {}`)
+	if trailing.Code != http.StatusBadRequest {
+		t.Fatalf("trailing JSON status = %d, want 400", trailing.Code)
+	}
+}
+
+func serveSearchRequest(router http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(method, path, bytes.NewBufferString(body))
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	return recorder
+}

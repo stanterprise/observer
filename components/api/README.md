@@ -70,6 +70,8 @@ GraphQL (`/api/graphql`, `/api/playground`) and authentication/OIDC are not curr
 | ---------------------------------- | ------ | ---------------------------------------- |
 | `/api/tests`                       | GET    | List tests with filtering and pagination |
 | `/api/tests/{testId}/trends`       | GET    | Test outcome and duration history        |
+| `/api/search`                      | POST   | Search run summaries with a structured query or OQL |
+| `/api/search/scopes/{scope}`       | GET    | Describe searchable fields and operators |
 | `/api/runs`                        | GET    | List runs                                |
 | `/api/runs/stats`                  | GET    | List run statistics                      |
 | `/api/runs/{runId}`                | GET    | Get run statistics and tests             |

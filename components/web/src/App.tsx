@@ -13,6 +13,7 @@ import {
   RawMessagesPage,
   RawMessagesRunsPage,
   StyleGuidePage,
+  ExplorePage,
 } from "./pages";
 
 function App() {
@@ -21,6 +22,7 @@ function App() {
       <Routes>
         <Route path="/" element={<Layout />}>
           <Route index element={<TestRunsPage />} />
+          <Route path="explore" element={<ExplorePage />} />
           <Route path="runs">
             <Route index element={<TestRunsPage />} />
             <Route path="raw-messages" element={<RawMessagesRunsPage />} />

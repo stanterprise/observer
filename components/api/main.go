@@ -17,6 +17,7 @@ import (
 	"github.com/stanterprise/observer/components/api/internal/websocket"
 	"github.com/stanterprise/observer/internal/database"
 	"github.com/stanterprise/observer/internal/repository/postgres"
+	"github.com/stanterprise/observer/internal/search"
 	"github.com/stanterprise/observer/internal/storage"
 	"github.com/stanterprise/observer/internal/telemetry"
 	"github.com/stanterprise/observer/internal/version"
@@ -79,6 +80,7 @@ func main() {
 
 	postgresHandler := api.NewPostgresHandler(pgRepo, logger)
 	postgresAttachmentHandler := api.NewPostgresAttachmentHandler(pgRepo, storageDriver, logger)
+	searchHandler := api.NewSearchHandler(search.NewEngine(pgDB.DB), logger)
 
 	// Initialize WebSocket hub
 	hub := websocket.NewHub(logger)
@@ -156,6 +158,7 @@ REST API:
 	// REST API endpoints
 	postgresHandler.RegisterRoutes(router)
 	postgresAttachmentHandler.RegisterRoutes(router)
+	searchHandler.RegisterRoutes(router)
 
 	addr := ":" + *port
 

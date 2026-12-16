@@ -27,6 +27,8 @@ The [Observer documentation website](https://observer.stanterprise.com/) is the 
 
 For component internals, see [`docs/architecture/`](docs/architecture/) and the service READMEs in [`components/`](components/). GraphQL, authentication/OIDC, metrics, Kafka, and non-Playwright reporters are not currently supported interfaces; see the [public roadmap](https://observer.stanterprise.com/docs/roadmap/) for planned work.
 
+For the in-product, server-driven run search API and Explore page, see [`docs/search.md`](docs/search.md).
+
 ## Code layout
 
 - `components/` contains every deployable component: the Go services (with component-private code under each service's `internal/` directory) and the React web UI in `components/web/`.

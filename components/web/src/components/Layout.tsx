@@ -11,6 +11,7 @@ import whiteWordmark from "@/assets/observer-wordmark-white.svg";
 
 export function Layout() {
   const location = useLocation();
+  const isExplore = location.pathname === "/explore";
   const { autoRefreshEnabled, toggleAutoRefresh } = useRefresh();
   const { isDark, toggleVariant } = useTheme();
   const serverVersion = useServerVersion();
@@ -76,34 +77,47 @@ export function Layout() {
               >
                 Markers
               </Link>
-              <button
-                type="button"
-                onClick={toggleAutoRefresh}
-                role="switch"
-                aria-checked={autoRefreshEnabled}
-                className="inline-flex items-center gap-2 rounded-full border border-(--stitch-outline) bg-(--stitch-surface-low) px-3 py-1.5 text-xs font-semibold text-(--stitch-on-surface-muted) transition-colors hover:bg-(--stitch-surface-highest) hover:text-(--stitch-on-surface)"
-                aria-label={`Auto refresh ${autoRefreshEnabled ? "enabled" : "disabled"}`}
-                title={`Auto refresh ${autoRefreshEnabled ? "enabled" : "disabled"}`}
+              <Link
+                to="/explore"
+                className={cn(
+                  "px-3 py-2 rounded-md text-sm font-medium transition-colors",
+                  isActive("/explore")
+                    ? "bg-(--stitch-primary-soft) text-(--stitch-primary)"
+                    : "text-(--stitch-on-surface-muted) hover:text-(--stitch-on-surface) hover:bg-(--stitch-surface-low)",
+                )}
               >
-                <RefreshCw
-                  className={cn(
-                    "h-3.5 w-3.5 text-(--stitch-primary)",
-                    autoRefreshEnabled && "animate-spin",
-                  )}
-                  aria-hidden="true"
-                />
-                <span className="hidden lg:inline">Auto refresh</span>
-                <span
-                  className={cn(
-                    "rounded-full px-2 py-0.5 text-[11px] uppercase tracking-[0.14em]",
-                    autoRefreshEnabled
-                      ? "bg-(--status-success-soft) text-(--status-success)"
-                      : "bg-(--status-neutral-soft) text-(--status-neutral)",
-                  )}
+                Explore
+              </Link>
+              {!isExplore && (
+                <button
+                  type="button"
+                  onClick={toggleAutoRefresh}
+                  role="switch"
+                  aria-checked={autoRefreshEnabled}
+                  className="inline-flex items-center gap-2 rounded-full border border-(--stitch-outline) bg-(--stitch-surface-low) px-3 py-1.5 text-xs font-semibold text-(--stitch-on-surface-muted) transition-colors hover:bg-(--stitch-surface-highest) hover:text-(--stitch-on-surface)"
+                  aria-label={`Auto refresh ${autoRefreshEnabled ? "enabled" : "disabled"}`}
+                  title={`Auto refresh ${autoRefreshEnabled ? "enabled" : "disabled"}`}
                 >
-                  {autoRefreshEnabled ? "On" : "Off"}
-                </span>
-              </button>
+                  <RefreshCw
+                    className={cn(
+                      "h-3.5 w-3.5 text-(--stitch-primary)",
+                      autoRefreshEnabled && "animate-spin",
+                    )}
+                    aria-hidden="true"
+                  />
+                  <span className="hidden lg:inline">Auto refresh</span>
+                  <span
+                    className={cn(
+                      "rounded-full px-2 py-0.5 text-[11px] uppercase tracking-[0.14em]",
+                      autoRefreshEnabled
+                        ? "bg-(--status-success-soft) text-(--status-success)"
+                        : "bg-(--status-neutral-soft) text-(--status-neutral)",
+                    )}
+                  >
+                    {autoRefreshEnabled ? "On" : "Off"}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={toggleVariant}

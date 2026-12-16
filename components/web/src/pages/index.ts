@@ -9,6 +9,7 @@ import { TestMapPage } from "./TestMapPage";
 import { RawMessagesPage } from "./RawMessagesPage";
 import { RawMessagesRunsPage } from "./RawMessagesRunsPage";
 import { StyleGuidePage } from "./StyleGuidePage";
+import { ExplorePage } from "./ExplorePage";
 
 export {
   TestDetailPage,
@@ -22,4 +23,5 @@ export {
   RawMessagesPage,
   RawMessagesRunsPage,
   StyleGuidePage,
+  ExplorePage,
 };
