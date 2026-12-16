@@ -229,7 +229,7 @@ func hasStartTimeSort(sort []Sort) bool {
 }
 
 func (e *Engine) fetchPage(ctx context.Context, predicate, trusted *Expression, sort []Sort, after *cursor, limit int) ([]runPageRow, error) {
-	dialect := e.db.Dialector.Name()
+	dialect := e.db.Name()
 	idLength := "octet_length(id)"
 	nameLength := "COALESCE(octet_length(name), 0)"
 	if dialect == "sqlite" {
@@ -239,14 +239,14 @@ func (e *Engine) fetchPage(ctx context.Context, predicate, trusted *Expression, 
 	query := e.db.WithContext(ctx).Table("runs").
 		Select("SUBSTR(id, 1, 1025) AS id, " + idLength + " AS id_bytes, " + nameLength + " AS name_bytes, started_at, created_at, updated_at")
 	if predicate != nil {
-		sql, args, err := compileExpression(predicate, e.db.Dialector.Name())
+		sql, args, err := compileExpression(predicate, dialect)
 		if err != nil {
 			return nil, fmt.Errorf("compile search predicate: %w", err)
 		}
 		query = query.Where(sql, args...)
 	}
 	if trusted != nil {
-		sql, args, err := compileExpression(trusted, e.db.Dialector.Name())
+		sql, args, err := compileExpression(trusted, dialect)
 		if err != nil {
 			return nil, fmt.Errorf("compile trusted search constraint: %w", err)
 		}
@@ -317,7 +317,7 @@ func (e *Engine) fetchRunNames(ctx context.Context, runIDs []string) (map[string
 
 func (e *Engine) fetchMarkers(ctx context.Context, runIDs []string) (map[string][]MarkerSummary, error) {
 	bytesExpression := "SUM(octet_length(key) + octet_length(value))"
-	if e.db.Dialector.Name() == "sqlite" {
+	if e.db.Name() == "sqlite" {
 		bytesExpression = "SUM(length(CAST(key AS BLOB)) + length(CAST(value AS BLOB)))"
 	}
 	var usage []markerUsage
