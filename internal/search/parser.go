@@ -3,7 +3,9 @@ package search
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -15,6 +17,7 @@ const (
 	tokenIdentifier
 	tokenQuotedIdentifier
 	tokenString
+	tokenNumber
 	tokenOperator
 	tokenLeftParen
 	tokenRightParen
@@ -31,9 +34,11 @@ type token struct {
 }
 
 type parser struct {
-	input  string
-	tokens []token
-	index  int
+	input    string
+	tokens   []token
+	index    int
+	now      time.Time
+	relative bool
 }
 
 type oqlField struct {
@@ -45,21 +50,26 @@ type oqlField struct {
 }
 
 func Parse(scope, input string) (*Query, error) {
+	query, _, _, _, err := parseOQL(scope, input, time.Now().UTC())
+	return query, err
+}
+
+func parseOQL(scope, input string, now time.Time) (*Query, []Sort, *int, bool, error) {
 	if len(input) > MaximumOQLSize {
-		return nil, queryError("query_too_large", fmt.Sprintf("OQL input exceeds the %d byte limit", MaximumOQLSize), nil)
+		return nil, nil, nil, false, queryError("query_too_large", fmt.Sprintf("OQL input exceeds the %d byte limit", MaximumOQLSize), nil)
 	}
 	tokens, err := lex(input)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, false, err
 	}
-	p := parser{input: input, tokens: tokens}
+	p := parser{input: input, tokens: tokens, now: now.UTC()}
 	if p.isKeyword(p.peek(), "SELECT") {
 		selected, err := p.parseSelect()
 		if err != nil {
-			return nil, err
+			return nil, nil, nil, false, err
 		}
 		if scope != "" && scope != selected.text {
-			return nil, &QueryError{Diagnostics: []Diagnostic{{
+			return nil, nil, nil, false, &QueryError{Diagnostics: []Diagnostic{{
 				Code:    "ambiguous_input",
 				Message: fmt.Sprintf("request scope %q does not match SELECT %s", scope, selected.text),
 				Start:   intPointer(selected.start),
@@ -68,31 +78,90 @@ func Parse(scope, input string) (*Query, error) {
 		}
 		scope = selected.text
 		next := p.peek()
-		if next.kind != tokenEOF && !p.isKeyword(next, "WHERE") {
-			return nil, p.syntaxError(next, fmt.Sprintf("expected WHERE after SELECT %s", scope))
+		if next.kind != tokenEOF && !p.isKeyword(next, "WHERE") && !p.isKeyword(next, "ORDER") && !p.isKeyword(next, "LIMIT") {
+			return nil, nil, nil, false, p.syntaxError(next, fmt.Sprintf("expected WHERE, ORDER BY, or LIMIT after SELECT %s", scope))
 		}
 	} else if scope == "" {
-		return nil, queryError("missing_scope", "start OQL with SELECT runs or provide a request scope", nil)
+		return nil, nil, nil, false, queryError("missing_scope", "start OQL with SELECT runs or provide a request scope", nil)
 	} else if scope != ScopeRuns {
-		return nil, queryError("unknown_scope", fmt.Sprintf("unsupported search scope %q", scope), nil)
-	}
-	if p.isKeyword(p.peek(), "WHERE") {
-		where := p.take()
-		if p.peek().kind == tokenEOF {
-			return nil, p.syntaxError(where, "WHERE requires a condition")
-		}
+		return nil, nil, nil, false, queryError("unknown_scope", fmt.Sprintf("unsupported search scope %q", scope), nil)
 	}
 	var expression *Expression
-	if p.peek().kind != tokenEOF {
+	if p.isKeyword(p.peek(), "WHERE") {
+		where := p.take()
+		if p.peek().kind == tokenEOF || p.isKeyword(p.peek(), "ORDER") || p.isKeyword(p.peek(), "LIMIT") {
+			return nil, nil, nil, false, p.syntaxError(where, "WHERE requires a condition")
+		}
 		expression, err = p.parseOr()
 		if err != nil {
-			return nil, err
+			return nil, nil, nil, false, err
+		}
+	} else if p.peek().kind != tokenEOF && !p.isKeyword(p.peek(), "ORDER") && !p.isKeyword(p.peek(), "LIMIT") {
+		expression, err = p.parseOr()
+		if err != nil {
+			return nil, nil, nil, false, err
 		}
 	}
-	if p.peek().kind != tokenEOF {
-		return nil, p.syntaxError(p.peek(), "unexpected input after condition")
+
+	var sort []Sort
+	if p.isKeyword(p.peek(), "ORDER") {
+		p.take()
+		if !p.isKeyword(p.peek(), "BY") {
+			return nil, nil, nil, false, p.syntaxError(p.peek(), "expected BY after ORDER")
+		}
+		p.take()
+		field := p.peek()
+		if field.kind != tokenIdentifier {
+			return nil, nil, nil, false, p.syntaxError(field, "ORDER BY supports started_at or id")
+		}
+		p.take()
+		sortField := ""
+		switch strings.ToLower(field.text) {
+		case "started_at":
+			sortField = "startedAt"
+		case "id":
+			sortField = "id"
+		default:
+			return nil, nil, nil, false, &QueryError{Diagnostics: []Diagnostic{{
+				Code: "invalid_sort", Message: "ORDER BY supports started_at or id",
+				Start: intPointer(field.start), End: intPointer(field.end),
+			}}}
+		}
+		direction := "asc"
+		if p.isKeyword(p.peek(), "ASC") || p.isKeyword(p.peek(), "DESC") {
+			direction = strings.ToLower(p.take().text)
+		}
+		sort = []Sort{{Field: sortField, Direction: direction}}
+		if sortField == "startedAt" {
+			sort = append(sort, Sort{Field: "id", Direction: "asc"})
+		}
 	}
-	return Validate(&Query{Version: QueryVersion, Scope: scope, Predicate: expression})
+
+	var limit *int
+	if p.isKeyword(p.peek(), "LIMIT") {
+		limitToken := p.take()
+		value := p.peek()
+		if value.kind != tokenNumber {
+			return nil, nil, nil, false, p.syntaxError(value, "LIMIT requires a positive integer")
+		}
+		p.take()
+		n, parseErr := strconv.Atoi(value.text)
+		if parseErr != nil || n < 1 || n > MaximumLimit {
+			return nil, nil, nil, false, &QueryError{Diagnostics: []Diagnostic{{
+				Code: "invalid_limit", Message: fmt.Sprintf("OQL LIMIT must be between 1 and %d", MaximumLimit),
+				Start: intPointer(limitToken.start), End: intPointer(value.end),
+			}}}
+		}
+		limit = &n
+	}
+	if p.peek().kind != tokenEOF {
+		return nil, nil, nil, false, p.syntaxError(p.peek(), "unexpected input after query")
+	}
+	query, err := Validate(&Query{Version: QueryVersion, Scope: scope, Predicate: expression})
+	if err != nil {
+		return nil, nil, nil, false, err
+	}
+	return query, sort, limit, p.relative, nil
 }
 
 func (p *parser) parseSelect() (token, error) {
@@ -136,6 +205,12 @@ func lexTokens(input string, partial bool) ([]token, error) {
 				position++
 			}
 			tokens = append(tokens, token{kind: tokenIdentifier, text: input[start:position], start: start, end: position})
+		case input[position] >= '0' && input[position] <= '9':
+			position++
+			for position < len(input) && input[position] >= '0' && input[position] <= '9' {
+				position++
+			}
+			tokens = append(tokens, token{kind: tokenNumber, text: input[start:position], start: start, end: position})
 		case input[position] == '\'' || input[position] == '"':
 			quote := input[position]
 			value, next, terminated := lexQuoted(input, position, quote)
@@ -173,7 +248,7 @@ func lexTokens(input string, partial bool) ([]token, error) {
 		case input[position] == '.':
 			position++
 			tokens = append(tokens, token{kind: tokenDot, text: ".", start: start, end: position})
-		case input[position] == '=' || input[position] == '<' || input[position] == '>' || input[position] == '!':
+		case input[position] == '=' || input[position] == '<' || input[position] == '>' || input[position] == '!' || input[position] == '-':
 			position++
 			if position < len(input) && (input[position] == '=' || (input[start] == '<' && input[position] == '>')) {
 				position++
@@ -376,7 +451,12 @@ func (p *parser) parsePredicate() (*Expression, error) {
 		expression.Value, _ = json.Marshal(values)
 		expression.End = intPointer(end)
 	} else {
-		value, err := p.parseValue()
+		var value token
+		if field.name == "started_at" {
+			value, err = p.parseTimestampValue()
+		} else {
+			value, err = p.parseValue()
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -387,6 +467,73 @@ func (p *parser) parsePredicate() (*Expression, error) {
 		return &Expression{Kind: "not", Child: expression, Start: expression.Start, End: expression.End}, nil
 	}
 	return expression, nil
+}
+
+func (p *parser) parseTimestampValue() (token, error) {
+	if !p.isKeyword(p.peek(), "NOW") {
+		return p.parseValue()
+	}
+	start := p.take().start
+	if p.peek().kind != tokenLeftParen {
+		return token{}, p.syntaxError(p.peek(), "NOW must be followed by ()")
+	}
+	p.take()
+	if p.peek().kind != tokenRightParen {
+		return token{}, p.syntaxError(p.peek(), "NOW takes no arguments")
+	}
+	end := p.take().end
+	value := p.now
+	p.relative = true
+	if p.peek().kind == tokenOperator && p.peek().text == "-" {
+		p.take()
+		if !p.isKeyword(p.peek(), "INTERVAL") {
+			return token{}, p.syntaxError(p.peek(), "expected INTERVAL after NOW() -")
+		}
+		p.take()
+		interval := p.peek()
+		if interval.kind != tokenString {
+			return token{}, p.syntaxError(interval, "INTERVAL must be a single-quoted duration such as '7 days'")
+		}
+		p.take()
+		duration, err := parseRelativeInterval(interval.text)
+		if err != nil {
+			return token{}, &QueryError{Diagnostics: []Diagnostic{{
+				Code: "invalid_interval", Message: err.Error(),
+				Start: intPointer(interval.start), End: intPointer(interval.end),
+			}}}
+		}
+		value = value.Add(-duration)
+		end = interval.end
+	}
+	return token{kind: tokenString, text: value.UTC().Format(time.RFC3339Nano), start: start, end: end}, nil
+}
+
+func parseRelativeInterval(value string) (time.Duration, error) {
+	parts := strings.Fields(strings.ToLower(value))
+	if len(parts) != 2 {
+		return 0, fmt.Errorf("INTERVAL must contain an integer and a unit (minutes, hours, days, or weeks)")
+	}
+	amount, err := strconv.Atoi(parts[0])
+	if err != nil || amount < 1 {
+		return 0, fmt.Errorf("INTERVAL amount must be a positive integer")
+	}
+	var unit time.Duration
+	switch parts[1] {
+	case "minute", "minutes":
+		unit = time.Minute
+	case "hour", "hours":
+		unit = time.Hour
+	case "day", "days":
+		unit = 24 * time.Hour
+	case "week", "weeks":
+		unit = 7 * 24 * time.Hour
+	default:
+		return 0, fmt.Errorf("INTERVAL unit must be minutes, hours, days, or weeks")
+	}
+	if amount > int((3650*24*time.Hour)/unit) {
+		return 0, fmt.Errorf("INTERVAL cannot exceed 10 years")
+	}
+	return time.Duration(amount) * unit, nil
 }
 
 func (p *parser) parseNullCheck(field oqlField, operator token) (*Expression, error) {
@@ -486,7 +633,7 @@ func (p *parser) parseValue() (token, error) {
 
 func isReservedWord(value string) bool {
 	switch strings.ToUpper(value) {
-	case "AND", "OR", "NOT", "IN", "LIKE", "ILIKE", "IS", "NULL", "WHERE", "SELECT":
+	case "AND", "OR", "NOT", "IN", "LIKE", "ILIKE", "IS", "NULL", "WHERE", "SELECT", "ORDER", "BY", "LIMIT", "ASC", "DESC", "NOW", "INTERVAL":
 		return true
 	default:
 		return false

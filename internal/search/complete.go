@@ -28,6 +28,19 @@ type CompletionRequest struct {
 	Cursor *int   `json:"cursor,omitempty"`
 }
 
+func afterPredicateItems(depth int) []CompletionItem {
+	items := []CompletionItem{
+		keywordItem("AND", "Both conditions must match", "AND "),
+		keywordItem("OR", "Either condition may match", "OR "),
+		keywordItem("ORDER BY", "Sort the results", "ORDER BY "),
+		keywordItem("LIMIT", "Cap the total results", "LIMIT "),
+	}
+	if depth > 0 {
+		items = append(items, CompletionItem{Label: ")", Kind: "punctuation", Detail: "Close the group", Apply: ") "})
+	}
+	return items
+}
+
 type CompletionItem struct {
 	Label  string `json:"label"`
 	Kind   string `json:"kind"`
@@ -64,6 +77,17 @@ const (
 	stateInValue
 	stateInNext
 	stateAfterPredicate
+	stateOrder
+	stateOrderField
+	stateOrderDirection
+	stateAfterOrder
+	stateLimitValue
+	stateAfterLimit
+	stateNowParen
+	stateNowClose
+	stateNowOptionalInterval
+	stateIntervalKeyword
+	stateIntervalValue
 )
 
 type completionContext struct {
@@ -197,8 +221,13 @@ func advanceCompletion(completion completionContext, current token) completionCo
 			return next(stateAfterScope)
 		}
 	case stateAfterScope:
-		if keyword == "WHERE" {
+		switch keyword {
+		case "WHERE":
 			return next(stateCondition)
+		case "ORDER":
+			return next(stateOrder)
+		case "LIMIT":
+			return next(stateLimitValue)
 		}
 	case stateCondition:
 		switch {
@@ -257,6 +286,9 @@ func advanceCompletion(completion completionContext, current token) completionCo
 		if current.kind == tokenString {
 			return next(stateAfterPredicate)
 		}
+		if completion.field.name == "started_at" && keyword == "NOW" {
+			return next(stateNowParen)
+		}
 	case stateInOpen:
 		if current.kind == tokenLeftParen {
 			return next(stateInValue)
@@ -276,8 +308,63 @@ func advanceCompletion(completion completionContext, current token) completionCo
 		switch {
 		case keyword == "AND" || keyword == "OR":
 			return next(stateCondition)
+		case keyword == "ORDER":
+			return next(stateOrder)
+		case keyword == "LIMIT":
+			return next(stateLimitValue)
 		case current.kind == tokenRightParen && completion.depth > 0:
 			completion.depth--
+			return next(stateAfterPredicate)
+		}
+	case stateOrder:
+		if keyword == "BY" {
+			return next(stateOrderField)
+		}
+	case stateOrderField:
+		if current.kind == tokenIdentifier && (strings.EqualFold(current.text, "started_at") || strings.EqualFold(current.text, "id")) {
+			return next(stateOrderDirection)
+		}
+	case stateOrderDirection:
+		if keyword == "ASC" || keyword == "DESC" {
+			return next(stateAfterOrder)
+		}
+	case stateAfterOrder:
+		if keyword == "LIMIT" {
+			return next(stateLimitValue)
+		}
+	case stateLimitValue:
+		if current.kind == tokenNumber {
+			return next(stateAfterLimit)
+		}
+	case stateNowParen:
+		if current.kind == tokenLeftParen {
+			return next(stateNowClose)
+		}
+	case stateNowClose:
+		if current.kind == tokenRightParen {
+			return next(stateNowOptionalInterval)
+		}
+	case stateNowOptionalInterval:
+		if current.kind == tokenOperator && current.text == "-" {
+			return next(stateIntervalKeyword)
+		}
+		switch {
+		case keyword == "AND" || keyword == "OR":
+			return next(stateCondition)
+		case keyword == "ORDER":
+			return next(stateOrder)
+		case keyword == "LIMIT":
+			return next(stateLimitValue)
+		case current.kind == tokenRightParen && completion.depth > 0:
+			completion.depth--
+			return next(stateAfterPredicate)
+		}
+	case stateIntervalKeyword:
+		if keyword == "INTERVAL" {
+			return next(stateIntervalValue)
+		}
+	case stateIntervalValue:
+		if current.kind == tokenString {
 			return next(stateAfterPredicate)
 		}
 	}
@@ -300,7 +387,11 @@ func grammarCompletions(completion completionContext) ([]CompletionItem, bool) {
 	case stateScope:
 		return []CompletionItem{{Label: ScopeRuns, Kind: "scope", Detail: "Logical test runs", Apply: ScopeRuns + " "}}, true
 	case stateAfterScope:
-		return []CompletionItem{keywordItem("WHERE", "Start a condition", "WHERE ")}, true
+		return []CompletionItem{
+			keywordItem("WHERE", "Start a condition", "WHERE "),
+			keywordItem("ORDER BY", "Sort the results", "ORDER BY "),
+			keywordItem("LIMIT", "Cap the total results", "LIMIT "),
+		}, true
 	case stateCondition:
 		return conditionStartItems(), true
 	case stateField:
@@ -332,17 +423,48 @@ func grammarCompletions(completion completionContext) ([]CompletionItem, bool) {
 			{Label: ")", Kind: "punctuation", Detail: "Close the value list", Apply: ") "},
 		}, true
 	case stateAfterPredicate:
-		items := []CompletionItem{
-			keywordItem("AND", "Both conditions must match", "AND "),
-			keywordItem("OR", "Either condition may match", "OR "),
-		}
-		if completion.depth > 0 {
-			items = append(items, CompletionItem{Label: ")", Kind: "punctuation", Detail: "Close the group", Apply: ") "})
-		}
-		return items, true
+		return afterPredicateItems(completion.depth), true
+	case stateOrder:
+		return []CompletionItem{keywordItem("BY", "Choose a sort field", "BY ")}, true
+	case stateOrderField:
+		return []CompletionItem{
+			{Label: "started_at", Kind: "field", Detail: "Run start time", Apply: "started_at "},
+			{Label: "id", Kind: "field", Detail: "Run identifier", Apply: "id "},
+		}, true
+	case stateOrderDirection:
+		return []CompletionItem{
+			{Label: "ASC", Kind: "keyword", Detail: "Oldest or lowest first", Apply: "ASC "},
+			{Label: "DESC", Kind: "keyword", Detail: "Newest or highest first", Apply: "DESC "},
+		}, true
+	case stateAfterOrder:
+		return []CompletionItem{keywordItem("LIMIT", "Cap the total results", "LIMIT ")}, true
+	case stateLimitValue:
+		return []CompletionItem{
+			{Label: "50", Kind: "value", Detail: "Cap at 50 total results", Apply: "50 "},
+			{Label: "100", Kind: "value", Detail: "Up to 100 total results", Apply: "100 "},
+			{Label: "200", Kind: "value", Detail: "Maximum total results", Apply: "200 "},
+		}, true
+	case stateNowOptionalInterval:
+		return append(afterPredicateItems(completion.depth), CompletionItem{
+			Label: "INTERVAL", Kind: "keyword", Detail: "Use a relative duration", Apply: "- INTERVAL '7 days' ",
+		}), true
+	case stateIntervalKeyword:
+		return []CompletionItem{keywordItem("INTERVAL", "Specify the relative duration", "INTERVAL ")}, true
+	case stateIntervalValue:
+		return []CompletionItem{
+			{Label: "'7 days'", Kind: "value", Detail: "Seven days before now", Apply: "'7 days' "},
+			{Label: "'24 hours'", Kind: "value", Detail: "Twenty-four hours before now", Apply: "'24 hours' "},
+		}, true
 	case stateValue, stateInValue:
 		if completion.field.name == "started_at" {
-			return timestampItems(time.Now().UTC()), false
+			items := timestampItems(time.Now().UTC())
+			if completion.state == stateValue {
+				items = append(items,
+					CompletionItem{Label: "NOW()", Kind: "value", Detail: "Current time (UTC)", Apply: "NOW() "},
+					CompletionItem{Label: "7 days ago", Kind: "value", Detail: "Relative time", Apply: "NOW() - INTERVAL '7 days' "},
+				)
+			}
+			return items, false
 		}
 	}
 	return []CompletionItem{}, false

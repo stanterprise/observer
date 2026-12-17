@@ -113,6 +113,31 @@ func TestSearchPostgresIntegration(t *testing.T) {
 		t.Fatalf("structured/OQL results differ: structured=%#v OQL=%#v", first.Runs, oqlResult.Runs)
 	}
 
+	relativeOQL := `SELECT runs WHERE started_at >= NOW() - INTERVAL '7 days' ORDER BY started_at ASC LIMIT 2`
+	relativeRequest := Request{
+		OQL:  &relativeOQL,
+		AsOf: "2026-12-02T00:00:00Z",
+		Page: &Page{Limit: intPointer(1)},
+	}
+	relativeFirst, err := engine.Search(ctx, relativeRequest, Constraints{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(relativeFirst.Runs) != 1 || relativeFirst.Runs[0].ID != "search-a" ||
+		!relativeFirst.Pagination.HasMore || relativeFirst.AsOf != relativeRequest.AsOf {
+		t.Fatalf("relative OQL first page = %#v", relativeFirst)
+	}
+	relativeRequest.Page = &Page{Limit: intPointer(1), Cursor: relativeFirst.Pagination.NextCursor}
+	relativeRequest.AsOf = relativeFirst.AsOf
+	relativeSecond, err := engine.Search(ctx, relativeRequest, Constraints{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(relativeSecond.Runs) != 1 || relativeSecond.Runs[0].ID != "search-b" ||
+		relativeSecond.Pagination.HasMore {
+		t.Fatalf("relative OQL second page = %#v", relativeSecond)
+	}
+
 	for pattern, want := range map[string]int{`name LIKE 'nightly%'`: 0, `name ILIKE 'nightly%'`: 2} {
 		likeRequest := structuredRequest(nil, 10)
 		likeRequest.Query = nil

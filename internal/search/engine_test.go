@@ -332,6 +332,80 @@ func TestParseOQLSelectsScope(t *testing.T) {
 	}
 }
 
+func TestParseOQLOptionsAndRelativeTimestamps(t *testing.T) {
+	now := time.Date(2026, 12, 16, 22, 0, 0, 0, time.UTC)
+	query, sort, limit, relative, err := parseOQL(
+		"",
+		`SELECT runs WHERE started_at >= NOW() - INTERVAL '7 days' ORDER BY started_at ASC LIMIT 2`,
+		now,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !relative || len(sort) != 2 || sort[0] != (Sort{Field: "startedAt", Direction: "asc"}) ||
+		sort[1] != (Sort{Field: "id", Direction: "asc"}) || limit == nil || *limit != 2 {
+		t.Fatalf("options = sort:%#v limit:%v relative:%t", sort, limit, relative)
+	}
+	if got, want := string(query.Predicate.Value), `"2026-12-09T22:00:00Z"`; got != want {
+		t.Fatalf("relative timestamp = %s, want %s", got, want)
+	}
+
+	for _, input := range []string{
+		`SELECT runs ORDER BY name`,
+		`SELECT runs ORDER BY started_at sideways`,
+		`SELECT runs LIMIT 0`,
+		`SELECT runs LIMIT 201`,
+		`SELECT runs LIMIT 2.5`,
+		`SELECT runs WHERE started_at >= NOW() - INTERVAL '0 days'`,
+		`SELECT runs WHERE started_at >= NOW() - INTERVAL '3 months'`,
+	} {
+		if _, err := Parse("", input); !IsQueryError(err) {
+			t.Errorf("%s error = %v, want QueryError", input, err)
+		}
+	}
+}
+
+func TestSearchOQLLimitAndRelativeCursorAnchor(t *testing.T) {
+	startedA := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+	startedB := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
+	startedC := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)
+	engine, _ := newTestEngine(t,
+		searchTestRun{ID: "a", StartedAt: &startedA},
+		searchTestRun{ID: "b", StartedAt: &startedB},
+		searchTestRun{ID: "c", StartedAt: &startedC},
+	)
+	oql := `SELECT runs WHERE started_at >= NOW() - INTERVAL '7 days' ORDER BY started_at ASC LIMIT 2`
+	pageSize := 1
+	request := Request{
+		OQL: &oql, AsOf: "2026-12-16T00:00:00Z",
+		Page: &Page{Limit: &pageSize},
+	}
+	first, err := engine.Search(context.Background(), request, Constraints{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Runs) != 1 || first.Runs[0].ID != "a" || !first.Pagination.HasMore || first.AsOf == "" {
+		t.Fatalf("first page = %#v", first)
+	}
+
+	withoutAnchor := request
+	withoutAnchor.AsOf = ""
+	withoutAnchor.Page = &Page{Limit: &pageSize, Cursor: first.Pagination.NextCursor}
+	if _, err := engine.Search(context.Background(), withoutAnchor, Constraints{}); !errors.Is(err, ErrInvalidCursor) {
+		t.Fatalf("cursor without asOf error = %v, want ErrInvalidCursor", err)
+	}
+
+	request.AsOf = first.AsOf
+	request.Page = &Page{Limit: &pageSize, Cursor: first.Pagination.NextCursor}
+	second, err := engine.Search(context.Background(), request, Constraints{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second.Runs) != 1 || second.Runs[0].ID != "b" || second.Pagination.HasMore || second.AsOf != first.AsOf {
+		t.Fatalf("second page = %#v", second)
+	}
+}
+
 func TestParseOQLDiagnostics(t *testing.T) {
 	cases := map[string]string{
 		`started_at >= '2026-12-01T00:00:00'`: "invalid_timestamp",

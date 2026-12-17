@@ -51,13 +51,24 @@ func (e *Engine) Search(ctx context.Context, request Request, constraints Constr
 	if e == nil || e.db == nil {
 		return Response{}, ErrDatabaseRequired
 	}
-	query, err := requestQuery(request)
+	asOf := time.Now().UTC()
+	if request.AsOf != "" {
+		parsed, parseErr := time.Parse(time.RFC3339Nano, request.AsOf)
+		if parseErr != nil {
+			return Response{}, queryError("invalid_as_of", "asOf must be an RFC3339 timestamp with an explicit UTC offset", nil)
+		}
+		asOf = parsed.UTC()
+	}
+	query, oqlSort, oqlLimit, relative, err := requestQuery(request, asOf)
 	if err != nil {
 		return Response{}, err
 	}
 	query, err = Validate(query)
 	if err != nil {
 		return Response{}, err
+	}
+	if oqlSort != nil && len(request.Sort) > 0 {
+		return Response{}, queryError("ambiguous_input", "provide ORDER BY in OQL or sort in the request, not both", nil)
 	}
 	if constraints.Predicate != nil {
 		normalized, validateErr := Validate(&Query{Version: QueryVersion, Scope: query.Scope, Predicate: constraints.Predicate})
@@ -66,7 +77,11 @@ func (e *Engine) Search(ctx context.Context, request Request, constraints Constr
 		}
 		constraints.Predicate = normalized.Predicate
 	}
-	sort, err := normalizeSort(request.Sort)
+	requestSort := request.Sort
+	if oqlSort != nil {
+		requestSort = oqlSort
+	}
+	sort, err := normalizeSort(requestSort)
 	if err != nil {
 		return Response{}, err
 	}
@@ -74,7 +89,7 @@ func (e *Engine) Search(ctx context.Context, request Request, constraints Constr
 	if err != nil {
 		return Response{}, err
 	}
-	fingerprint, err := fingerprint(query, sort, constraints)
+	fingerprint, err := fingerprint(query, sort, oqlLimit, constraints)
 	if err != nil {
 		return Response{}, err
 	}
@@ -85,10 +100,21 @@ func (e *Engine) Search(ctx context.Context, request Request, constraints Constr
 			return Response{}, err
 		}
 	}
+	seen := 0
+	if after != nil {
+		seen = after.Seen
+	}
+	if oqlLimit != nil && seen >= *oqlLimit {
+		return Response{Runs: []RunSummary{}, Pagination: PageInfo{Limit: limit}, AsOf: asOfResponse(relative, asOf)}, nil
+	}
+	fetchLimit := limit
+	if oqlLimit != nil && fetchLimit > *oqlLimit-seen {
+		fetchLimit = *oqlLimit - seen
+	}
 
 	searchCtx, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
-	pageRows, err := e.fetchPage(searchCtx, query.Predicate, constraints.Predicate, sort, after, limit)
+	pageRows, err := e.fetchPage(searchCtx, query.Predicate, constraints.Predicate, sort, after, fetchLimit)
 	if err != nil {
 		if searchCtx.Err() != nil {
 			return Response{}, searchCtx.Err()
@@ -96,12 +122,12 @@ func (e *Engine) Search(ctx context.Context, request Request, constraints Constr
 		return Response{}, err
 	}
 
-	hasMore := len(pageRows) > limit
-	if hasMore {
-		pageRows = pageRows[:limit]
+	hasMore := len(pageRows) > fetchLimit && (oqlLimit == nil || seen+fetchLimit < *oqlLimit)
+	if len(pageRows) > fetchLimit {
+		pageRows = pageRows[:fetchLimit]
 	}
 	if len(pageRows) == 0 {
-		return Response{Runs: []RunSummary{}, Pagination: PageInfo{Limit: limit}}, nil
+		return Response{Runs: []RunSummary{}, Pagination: PageInfo{Limit: fetchLimit}, AsOf: asOfResponse(relative, asOf)}, nil
 	}
 
 	runIDs := make([]string, len(pageRows))
@@ -148,15 +174,15 @@ func (e *Engine) Search(ctx context.Context, request Request, constraints Constr
 		resultRuns = append(resultRuns, run)
 	}
 
-	pageInfo := PageInfo{Limit: limit, HasMore: hasMore}
+	pageInfo := PageInfo{Limit: fetchLimit, HasMore: hasMore}
 	if hasMore {
 		last := pageRows[len(pageRows)-1]
-		pageInfo.NextCursor, err = encodeCursor(fingerprint, last.StartTime, last.ID)
+		pageInfo.NextCursor, err = encodeCursor(fingerprint, last.StartTime, last.ID, seen+len(pageRows))
 		if err != nil {
 			return Response{}, err
 		}
 	}
-	response := Response{Runs: resultRuns, Pagination: pageInfo}
+	response := Response{Runs: resultRuns, Pagination: pageInfo, AsOf: asOfResponse(relative, asOf)}
 	encoded, err := json.Marshal(response)
 	if err != nil {
 		return Response{}, fmt.Errorf("encode search response size: %w", err)
@@ -167,20 +193,27 @@ func (e *Engine) Search(ctx context.Context, request Request, constraints Constr
 	return response, nil
 }
 
-func requestQuery(request Request) (*Query, error) {
+func asOfResponse(relative bool, asOf time.Time) string {
+	if !relative {
+		return ""
+	}
+	return asOf.UTC().Format(time.RFC3339Nano)
+}
+
+func requestQuery(request Request, asOf time.Time) (*Query, []Sort, *int, bool, error) {
 	if request.Query != nil && request.OQL != nil {
-		return nil, queryError("ambiguous_input", "provide either a structured query or OQL, not both", nil)
+		return nil, nil, nil, false, queryError("ambiguous_input", "provide either a structured query or OQL, not both", nil)
 	}
 	if request.Query != nil {
 		if request.Scope != "" && request.Scope != request.Query.Scope {
-			return nil, queryError("ambiguous_input", "scope must match the structured query scope", nil)
+			return nil, nil, nil, false, queryError("ambiguous_input", "scope must match the structured query scope", nil)
 		}
-		return request.Query, nil
+		return request.Query, nil, nil, false, nil
 	}
 	if request.OQL == nil {
-		return nil, queryError("missing_query", "provide a structured query or OQL expression", nil)
+		return nil, nil, nil, false, queryError("missing_query", "provide a structured query or OQL expression", nil)
 	}
-	return Parse(request.Scope, *request.OQL)
+	return parseOQL(request.Scope, *request.OQL, asOf)
 }
 
 func pageLimit(page *Page) (int, error) {

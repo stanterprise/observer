@@ -16,15 +16,17 @@ type cursor struct {
 	Fingerprint string  `json:"f"`
 	StartedAt   *string `json:"t"`
 	ID          string  `json:"i"`
+	Seen        int     `json:"n"`
 }
 
-func fingerprint(query *Query, sort []Sort, constraints Constraints) (string, error) {
+func fingerprint(query *Query, sort []Sort, maxResults *int, constraints Constraints) (string, error) {
 	payload := struct {
-		Query     *Query      `json:"query"`
-		Sort      []Sort      `json:"sort"`
-		Predicate *Expression `json:"constraint,omitempty"`
-		Context   string      `json:"context,omitempty"`
-	}{Query: query, Sort: sort, Predicate: constraints.Predicate, Context: constraints.Fingerprint}
+		Query      *Query      `json:"query"`
+		Sort       []Sort      `json:"sort"`
+		MaxResults *int        `json:"maxResults,omitempty"`
+		Predicate  *Expression `json:"constraint,omitempty"`
+		Context    string      `json:"context,omitempty"`
+	}{Query: query, Sort: sort, MaxResults: maxResults, Predicate: constraints.Predicate, Context: constraints.Fingerprint}
 	encoded, err := json.Marshal(payload)
 	if err != nil {
 		return "", fmt.Errorf("serialize search cursor context: %w", err)
@@ -33,8 +35,8 @@ func fingerprint(query *Query, sort []Sort, constraints Constraints) (string, er
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func encodeCursor(fingerprint string, startedAt *time.Time, id string) (string, error) {
-	value := cursor{Version: 1, Fingerprint: fingerprint, ID: id}
+func encodeCursor(fingerprint string, startedAt *time.Time, id string, seen int) (string, error) {
+	value := cursor{Version: 2, Fingerprint: fingerprint, ID: id, Seen: seen}
 	if startedAt != nil {
 		formatted := startedAt.UTC().Format(time.RFC3339Nano)
 		value.StartedAt = &formatted
@@ -58,7 +60,7 @@ func decodeCursor(token, fingerprint string, sortedByStartTime bool) (*cursor, e
 	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&value); err != nil ||
-		value.Version != 1 || value.ID == "" || value.Fingerprint != fingerprint {
+		value.Version != 2 || value.ID == "" || value.Fingerprint != fingerprint || value.Seen < 1 {
 		return nil, ErrInvalidCursor
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {

@@ -6,10 +6,9 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
-  ArrowUpDown,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -26,17 +25,16 @@ import Dialog from "@/components/Dialog";
 import { PageTitle } from "@/components/PageTitle";
 import type { TestRun } from "@/types/testRun";
 
-type SearchSort = { field: "startedAt"; direction: "asc" | "desc" };
 type SearchRequest = {
   scope: "runs";
   oql: string;
-  sort: SearchSort[];
 };
 
 type ExploreRun = TestRun & { startTime?: string };
 type SearchResult = {
   runs: ExploreRun[];
   pagination: { limit: number; hasMore: boolean; nextCursor?: string };
+  asOf?: string;
 };
 type SearchFailure = {
   error?: string;
@@ -48,26 +46,27 @@ type SearchFailure = {
   }[];
 };
 
-const PAGE_SIZE = 50;
 const OqlEditor = lazy(() => import("@/components/OqlEditor/OqlEditor"));
 
 const OQL_PLACEHOLDER =
-  "SELECT runs\nWHERE marker = 'nightly'\n  AND marker.env IN ('prod', 'stage')\n  AND name ILIKE 'checkout%'\n  AND started_at >= '2026-12-01T00:00:00Z'";
+  "SELECT runs\nWHERE marker = 'nightly'\n  AND marker.env IN ('prod', 'stage')\n  AND name ILIKE 'checkout%'\n  AND started_at >= NOW() - INTERVAL '7 days'\nORDER BY started_at DESC\nLIMIT 50";
 
 const OQL_EXAMPLES = [
-  "SELECT runs WHERE marker = 'nightly'",
-  "SELECT runs WHERE marker.env = 'prod' AND started_at >= '2026-12-01T00:00:00Z'",
-  "SELECT runs WHERE name ILIKE 'checkout%' AND NOT marker IN ('flaky', 'quarantine')",
+  "SELECT runs WHERE marker = 'nightly' ORDER BY started_at DESC LIMIT 50",
+  "SELECT runs WHERE marker.env = 'prod' AND started_at >= NOW() - INTERVAL '7 days' ORDER BY started_at DESC LIMIT 50",
+  "SELECT runs WHERE name ILIKE 'checkout%' AND NOT marker IN ('flaky', 'quarantine') ORDER BY started_at DESC LIMIT 50",
 ];
 
 export default function ExplorePage() {
-  const [direction, setDirection] = useState<"asc" | "desc">("desc");
-  const [oql, setOql] = useState("");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialOql = searchParams.get("q") ?? "";
+  const [oql, setOql] = useState(initialOql);
+  const lastUrlQuery = useRef(initialOql);
+  const pageAsOf = useRef<string | undefined>(undefined);
   const formRef = useRef<HTMLFormElement>(null);
   const [searchRequest, setSearchRequest] = useState<SearchRequest>({
     scope: "runs",
-    oql: "",
-    sort: [{ field: "startedAt", direction: "desc" }],
+    oql: initialOql,
   });
   const [pageCursors, setPageCursors] = useState<(string | undefined)[]>([
     undefined,
@@ -81,6 +80,18 @@ export default function ExplorePage() {
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
+    const urlQuery = searchParams.get("q") ?? "";
+    if (urlQuery === lastUrlQuery.current) return;
+    lastUrlQuery.current = urlQuery;
+    setOql(urlQuery);
+    pageAsOf.current = undefined;
+    setSelectedRuns(new Set());
+    setPageCursors([undefined]);
+    setPageIndex(0);
+    setSearchRequest({ scope: "runs", oql: urlQuery });
+  }, [searchParams]);
+
+  useEffect(() => {
     const controller = new AbortController();
     const cursor = pageCursors[pageIndex];
     setLoading(true);
@@ -88,7 +99,8 @@ export default function ExplorePage() {
     setResult(null);
     const body = {
       ...searchRequest,
-      page: { limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) },
+      page: { ...(cursor ? { cursor } : {}) },
+      ...(pageAsOf.current ? { asOf: pageAsOf.current } : {}),
     };
 
     void fetch(apiUrl("/search"), {
@@ -107,6 +119,7 @@ export default function ExplorePage() {
         return (await response.json()) as SearchResult;
       })
       .then((data) => {
+        pageAsOf.current = data.asOf;
         setResult({
           ...data,
           runs: data.runs.map((run) => ({
@@ -136,13 +149,13 @@ export default function ExplorePage() {
   const handleSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     clearSelection();
+    pageAsOf.current = undefined;
     setPageCursors([undefined]);
     setPageIndex(0);
-    setSearchRequest({
-      scope: "runs",
-      oql,
-      sort: [{ field: "startedAt", direction }],
-    });
+    const query = oql.trim() === "" ? "" : oql;
+    lastUrlQuery.current = query;
+    setSearchParams(query ? { q: query } : {});
+    setSearchRequest({ scope: "runs", oql: query });
   };
 
   const toggleRun = (runId: string) => {
@@ -317,8 +330,12 @@ export default function ExplorePage() {
               >
                 <code className="font-mono">SELECT runs WHERE …</code> — the{" "}
                 <code className="font-mono">SELECT runs</code> prefix is
-                optional and a blank query lists every run. Fields:{" "}
-                <code className="font-mono">id</code>,{" "}
+                optional. Add{" "}
+                <code className="font-mono">ORDER BY started_at DESC</code> and{" "}
+                <code className="font-mono">LIMIT 50</code> to the query; a
+                blank query lists every run, newest first. Relative times use{" "}
+                <code className="font-mono">NOW() - INTERVAL '7 days'</code>.
+                Fields: <code className="font-mono">id</code>,{" "}
                 <code className="font-mono">name</code>,{" "}
                 <code className="font-mono">started_at</code>,{" "}
                 <code className="font-mono">marker</code> (basic markers) and{" "}
@@ -328,8 +345,8 @@ export default function ExplorePage() {
               </p>
             </div>
 
-            <div className="flex flex-col gap-4 bg-(--stitch-surface-low) px-6 py-4 lg:flex-row lg:items-center lg:justify-between">
-              <div className="min-w-0 space-y-2">
+            <div className="flex flex-col gap-4 bg-(--stitch-surface-low) px-6 py-4 sm:flex-row sm:items-end sm:justify-between">
+              <div className="min-w-0 flex-1 space-y-2">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-(--stitch-on-surface-subtle)">
                   Examples
                 </p>
@@ -346,22 +363,7 @@ export default function ExplorePage() {
                   ))}
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-3">
-                <label className="flex items-center gap-2 text-sm text-(--stitch-on-surface-muted)">
-                  <ArrowUpDown className="h-4 w-4" aria-hidden="true" />
-                  <span className="sr-only">Sort by start time</span>
-                  <select
-                    value={direction}
-                    onChange={(event) =>
-                      setDirection(event.target.value as typeof direction)
-                    }
-                    aria-label="Sort by start time"
-                    className="rounded-md bg-(--stitch-surface-card) px-3 py-2 text-sm text-(--stitch-on-surface) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--stitch-primary)"
-                  >
-                    <option value="desc">Newest first</option>
-                    <option value="asc">Oldest first</option>
-                  </select>
-                </label>
+              <div className="flex shrink-0">
                 <button
                   type="submit"
                   className="inline-flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium text-(--stitch-on-primary) shadow-sm transition-all hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--stitch-primary) focus-visible:ring-offset-2"
@@ -563,7 +565,7 @@ export default function ExplorePage() {
               <ChevronLeft className="h-4 w-4" /> Previous
             </button>
             <span className="text-xs text-(--stitch-on-surface-subtle)">
-              Page {pageIndex + 1} · up to {PAGE_SIZE} runs per page
+              Page {pageIndex + 1} · up to {result?.pagination.limit ?? 50} runs
             </span>
             <button
               type="button"

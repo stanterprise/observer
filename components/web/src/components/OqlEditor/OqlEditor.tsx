@@ -47,6 +47,13 @@ const KEYWORDS = new Set([
   "ilike",
   "is",
   "null",
+  "order",
+  "by",
+  "asc",
+  "desc",
+  "limit",
+  "now",
+  "interval",
 ]);
 
 interface OqlTokenState {
@@ -85,7 +92,7 @@ const oqlLanguage = StreamLanguage.define<OqlTokenState>({
         ? "keyword"
         : "propertyName";
     }
-    if (stream.match(/^(<=|>=|[=<>!])/)) return "operator";
+    if (stream.match(/^(<=|>=|[=<>!-])/)) return "operator";
     if (stream.match(/^[(),.]/)) return "punctuation";
     stream.next();
     return null;

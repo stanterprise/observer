@@ -1,11 +1,13 @@
 # Run Search
 
-Observer's Explore page is available at `/explore`. It is a new, server-driven
-run search experience; it does not replace the existing Test Runs page at `/`
-or `/runs`. Explore takes OQL as its only input (a blank query lists every
-run, newest first) and does not auto-refresh. Marker editing and run deletion are
-available for selected results on the current page only. Selection is cleared
-when the query or page changes.
+Observer's Explore page is available at `/explore`. It is a server-driven run
+search experience; it does not replace the existing Test Runs page at `/` or
+`/runs`. Explore takes OQL as its only input and stores the submitted query in
+the `q` URL parameter, so links can be bookmarked or shared and browser
+back/forward restores the query. A blank query lists every run, newest first.
+Explore does not auto-refresh. Marker editing and run deletion are available
+for selected results on the current page only. Selection is cleared when the
+query or page changes.
 
 The API is part of the existing API service. It adds no service, authentication,
 or authorization layer; it follows the same deployment exposure as the other
@@ -52,13 +54,13 @@ types are rejected. Omit `predicate` for a bounded browse.
 
 The initial `runs` scope supports:
 
-| Field | Operators | Meaning |
-|---|---|---|
-| `id` | `eq`, `in` | Exact, case-sensitive run ID |
-| `name` | `eq`, `contains`, `like`, `ilike` | Exact name, case-insensitive literal substring, or SQL `LIKE`/`ILIKE` pattern |
-| `startedAt` | `eq`, `gt`, `gte`, `lt`, `lte` | RFC3339 timestamp with explicit offset, normalized to UTC |
-| `markers` | `has`, `in` | Basic marker (a marker key with no value) |
-| `marker.<key>` | `eq`, `in`, `exists` | String value membership for a case-sensitive marker key |
+| Field          | Operators                         | Meaning                                                                       |
+| -------------- | --------------------------------- | ----------------------------------------------------------------------------- |
+| `id`           | `eq`, `in`                        | Exact, case-sensitive run ID                                                  |
+| `name`         | `eq`, `contains`, `like`, `ilike` | Exact name, case-insensitive literal substring, or SQL `LIKE`/`ILIKE` pattern |
+| `startedAt`    | `eq`, `gt`, `gte`, `lt`, `lte`    | RFC3339 timestamp with explicit offset, normalized to UTC                     |
+| `markers`      | `has`, `in`                       | Basic marker (a marker key with no value)                                     |
+| `marker.<key>` | `eq`, `in`, `exists`              | String value membership for a case-sensitive marker key                       |
 
 `marker.<key> exists` matches any association for the key, including a
 basic marker. Marker equality and membership match if any associated value
@@ -75,24 +77,27 @@ tie-breaker makes ordering deterministic.
 ## OQL
 
 OQL is the Explore input. It is a SQL-like `SELECT <scope> WHERE
-<condition>` query that the API parses into the structured query above; it never
-runs as raw SQL. `SELECT` names the result scope so later scopes (tests, steps,
-suites, attempts) can share the grammar; `runs` is currently the only scope.
+<condition> ORDER BY ... LIMIT ...` query that the API parses into the
+structured query above; it never runs as raw SQL. `SELECT` names the result
+scope so later scopes (tests, steps, suites, attempts) can share the grammar;
+`runs` is currently the only scope.
 
 ```json
 {
-  "oql": "SELECT runs WHERE marker.env = 'prod' AND started_at >= '2026-12-01T00:00:00Z'",
-  "sort": [{ "field": "startedAt", "direction": "desc" }],
-  "page": { "limit": 50 }
+  "oql": "SELECT runs WHERE marker.env = 'prod' AND started_at >= NOW() - INTERVAL '7 days' ORDER BY started_at DESC LIMIT 50"
 }
 ```
 
 Provide exactly one of `query` or `oql`. The `SELECT` clause is optional when the
-request body sets `scope`; if both are present they must match. Sorting and
-paging stay in the request body, not in OQL.
+request body sets `scope`; if both are present they must match. Explore puts the
+OQL in `?q=...` and applies its clauses directly. API callers can continue to
+use structured `sort` and `page` options; request-level `sort` can also be used
+with OQL that omits `ORDER BY`, but supplying both is rejected. `LIMIT` caps
+total results, while `page.limit` controls page size (default 50, maximum 200).
 
 ```text
-query      := ["SELECT" scope] ["WHERE" condition | condition]
+query      := ["SELECT" scope] [where-clause] [order-clause] [limit-clause]
+where-clause := "WHERE" condition | condition
 scope      := "runs"
 condition  := or-expr
 or-expr    := and-expr ("OR" and-expr)*
@@ -103,15 +108,18 @@ predicate  := field ("=" | ">" | ">=" | "<" | "<=") string
             | field ["NOT"] "IN" "(" string ("," string)* ")"
             | field "IS" ["NOT"] "NULL"
 field      := "id" | "name" | "started_at" | "marker" | "marker." key
+order-clause := "ORDER" "BY" ("started_at" | "id") ["ASC" | "DESC"]
+limit-clause := "LIMIT" positive-integer
+timestamp  := string | "NOW()" ["-" "INTERVAL" string]
 ```
 
-| OQL field | Operators | Example |
-|---|---|---|
-| `id` | `=`, `[NOT] IN` | `id IN ('run-1', 'run-2')` |
-| `name` | `=`, `[NOT] LIKE`, `[NOT] ILIKE` | `name ILIKE 'checkout%'` |
-| `started_at` | `=`, `>`, `>=`, `<`, `<=` | `started_at < '2026-12-01T00:00:00Z'` |
-| `marker` | `=`, `[NOT] IN` | `marker = 'nightly'` |
-| `marker.<key>` | `=`, `[NOT] IN`, `IS [NOT] NULL` | `marker.env IN ('prod', 'stage')` |
+| OQL field      | Operators                        | Example                               |
+| -------------- | -------------------------------- | ------------------------------------- |
+| `id`           | `=`, `[NOT] IN`                  | `id IN ('run-1', 'run-2')`            |
+| `name`         | `=`, `[NOT] LIKE`, `[NOT] ILIKE` | `name ILIKE 'checkout%'`              |
+| `started_at`   | `=`, `>`, `>=`, `<`, `<=`        | `started_at < '2026-12-01T00:00:00Z'` |
+| `marker`       | `=`, `[NOT] IN`                  | `marker = 'nightly'`                  |
+| `marker.<key>` | `=`, `[NOT] IN`, `IS [NOT] NULL` | `marker.env IN ('prod', 'stage')`     |
 
 Marker semantics:
 
@@ -126,9 +134,30 @@ Keywords, scope names, and field names are case-insensitive; marker keys and val
 case-sensitive. Strings use single quotes, with `''` for a literal quote.
 Double quotes delimit identifiers, so marker keys outside
 `[A-Za-z_][A-Za-z0-9_]*` are written as `marker."build-id"` (with `""` for a
-literal double quote). `!=` and `<>` are not supported; use `NOT (...)`.
-Timestamps must be RFC3339 with an explicit offset. A blank condition is a
-browse request.
+literal double quote). `!=` and `<>` are not supported; use `NOT (...)`. Timestamps must be RFC3339
+with an explicit offset. Relative timestamps are also supported for
+`started_at`: use `NOW()` for the request time, or
+`NOW() - INTERVAL '7 days'` (minutes, hours, days, or weeks; maximum 10 years).
+The server evaluates relative times once, returns that evaluation as `asOf`,
+and clients must send that value unchanged alongside the cursor to keep later
+pages anchored to the same instant. A blank condition is a browse request.
+
+`ORDER BY` accepts `started_at` or `id`; omitted direction defaults to `ASC`.
+Ordering by `started_at` adds `id ASC` as a stable tie-breaker. Without an
+`ORDER BY`, runs default to `started_at DESC, id ASC`. `LIMIT` is a
+total-result cap from 1 to 200, independent of page size. Without `LIMIT`, the
+query is bounded only by pagination.
+
+Explore links encode the complete submitted query, including its filter,
+ordering, limit and relative-time expression:
+
+```text
+/explore?q=SELECT%20runs%20WHERE%20started_at%20%3E%3D%20NOW()%20-%20INTERVAL%20'7%20days'%20ORDER%20BY%20started_at%20DESC%20LIMIT%2050
+```
+
+Opening a shared link evaluates relative times at that visit. Pagination keeps
+the current evaluation through the API's `asOf` field; refreshing or reopening
+the link starts a fresh evaluation.
 
 Capabilities are discoverable at `GET /api/search/scopes/runs`. Query errors
 return HTTP 400 with diagnostics containing a code, message, and OQL source
@@ -150,8 +179,22 @@ POST /api/search/complete
   "from": 33,
   "to": 36,
   "clientFilter": false,
-  "items": [{"label": "prod", "kind": "value", "detail": "Value of env", "apply": "'prod' "}],
-  "diagnostics": [{"code": "syntax_error", "message": "unterminated string literal", "start": 33, "end": 36}]
+  "items": [
+    {
+      "label": "prod",
+      "kind": "value",
+      "detail": "Value of env",
+      "apply": "'prod' "
+    }
+  ],
+  "diagnostics": [
+    {
+      "code": "syntax_error",
+      "message": "unterminated string literal",
+      "start": 33,
+      "end": 36
+    }
+  ]
 }
 ```
 
@@ -199,11 +242,11 @@ and `EXPLAIN (ANALYZE, BUFFERS)` for a combined name/date/marker query. One
 local run against PostgreSQL 16 in an OrbStack container on a 16 GB macOS host
 reported:
 
-| Path | Time | Queries | Response bytes |
-|---|---:|---:|---:|
-| Search, first request after loading the dataset | 8.3 ms | 4 | 13,238 |
-| Search, average of three subsequent requests | 6.8 ms | 4 | 13,238 |
-| Existing marker-filtered run-list repository path | 5.7 ms | 4 | 29,661 |
+| Path                                              |   Time | Queries | Response bytes |
+| ------------------------------------------------- | -----: | ------: | -------------: |
+| Search, first request after loading the dataset   | 8.3 ms |       4 |         13,238 |
+| Search, average of three subsequent requests      | 6.8 ms |       4 |         13,238 |
+| Existing marker-filtered run-list repository path | 5.7 ms |       4 |         29,661 |
 
 The search plan used `idx_run_markers_pair_digest`, followed by primary-key
 lookups into `runs`; its measured database execution time was 3.9 ms with

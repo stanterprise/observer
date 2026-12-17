@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { apiUrl } from "@/lib/config";
 import ExplorePage from "./ExplorePage";
@@ -24,6 +24,11 @@ vi.mock("@/components/OqlEditor/OqlEditor", () => ({
 }));
 
 afterEach(() => vi.unstubAllGlobals());
+
+function CurrentUrl() {
+  const location = useLocation();
+  return <output data-testid="current-url">{location.search}</output>;
+}
 
 it("keeps selection page-scoped and reports OQL diagnostics", async () => {
   const firstPage = {
@@ -78,6 +83,7 @@ it("keeps selection page-scoped and reports OQL diagnostics", async () => {
   render(
     <MemoryRouter>
       <ExplorePage />
+      <CurrentUrl />
     </MemoryRouter>,
   );
 
@@ -104,10 +110,15 @@ it("keeps selection page-scoped and reports OQL diagnostics", async () => {
   expect(oqlRequest.oql).toBe('name = "broken"');
   expect(oqlRequest.scope).toBe("runs");
   expect(oqlRequest.query).toBeUndefined();
+  expect(
+    new URLSearchParams(
+      screen.getByTestId("current-url").textContent ?? "",
+    ).get("q"),
+  ).toBe('name = "broken"');
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
 });
 
-it("browses all runs with a blank query and applies the sort on search", async () => {
+it("loads and shares OQL from the URL", async () => {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     expect(url).toBe(apiUrl("/search"));
     expect(init?.method).toBe("POST");
@@ -117,28 +128,34 @@ it("browses all runs with a blank query and applies the sort on search", async (
     });
   });
   vi.stubGlobal("fetch", fetchMock);
+  const query = "SELECT runs ORDER BY started_at ASC LIMIT 5";
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[`/explore?q=${encodeURIComponent(query)}`]}>
       <ExplorePage />
+      <CurrentUrl />
     </MemoryRouter>,
   );
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
   const initial = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
-  expect(initial).toEqual({
-    scope: "runs",
-    oql: "",
-    sort: [{ field: "startedAt", direction: "desc" }],
-    page: { limit: 50 },
-  });
-  expect(await screen.findByText("No matching runs")).toBeVisible();
+  expect(initial.oql).toBe(query);
+  expect(initial.scope).toBe("runs");
+  expect(initial.page).toEqual({});
+  expect(await screen.findByRole("textbox", { name: "OQL query" })).toHaveValue(
+    query,
+  );
+  expect(screen.getByTestId("current-url").textContent).toContain("q=");
 
-  fireEvent.change(screen.getByLabelText("Sort by start time"), {
-    target: { value: "asc" },
+  fireEvent.change(screen.getByRole("textbox", { name: "OQL query" }), {
+    target: { value: "SELECT runs LIMIT 2" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Search runs" }));
 
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   const request = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
-  expect(request.sort).toEqual([{ field: "startedAt", direction: "asc" }]);
-  expect(request.query).toBeUndefined();
+  expect(request.oql).toBe("SELECT runs LIMIT 2");
+  expect(
+    new URLSearchParams(
+      screen.getByTestId("current-url").textContent ?? "",
+    ).get("q"),
+  ).toBe("SELECT runs LIMIT 2");
 });

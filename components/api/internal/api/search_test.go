@@ -52,6 +52,18 @@ func TestSearchHandlerStructuredAndOQLRequestsShareEngine(t *testing.T) {
 		t.Fatalf("OQL response = %#v, structured response = %#v", oqlResult, result)
 	}
 
+	relativeResponse := serveSearchRequest(router, http.MethodPost, "/api/search", `{"oql":"SELECT runs WHERE started_at >= NOW() ORDER BY started_at ASC LIMIT 1"}`)
+	if relativeResponse.Code != http.StatusOK {
+		t.Fatalf("relative OQL status = %d, body=%s", relativeResponse.Code, relativeResponse.Body)
+	}
+	var relativeResult search.Response
+	if err := json.Unmarshal(relativeResponse.Body.Bytes(), &relativeResult); err != nil {
+		t.Fatal(err)
+	}
+	if relativeResult.AsOf == "" || relativeResult.Pagination.HasMore {
+		t.Fatalf("relative OQL response = %#v", relativeResult)
+	}
+
 	completionResponse := serveSearchRequest(router, http.MethodPost, "/api/search/complete", `{"scope":"runs","oql":"SELECT runs WHERE marker.trigger = 'n","cursor":37}`)
 	if completionResponse.Code != http.StatusOK {
 		t.Fatalf("completion status = %d, body=%s", completionResponse.Code, completionResponse.Body)
@@ -108,6 +120,14 @@ func TestSearchHandlerRejectsAmbiguousAndOversizedRequests(t *testing.T) {
 	ambiguous := serveSearchRequest(router, http.MethodPost, "/api/search", `{"query":{"version":1,"scope":"runs"},"scope":"runs","oql":""}`)
 	if ambiguous.Code != http.StatusBadRequest {
 		t.Fatalf("ambiguous request status = %d, want 400", ambiguous.Code)
+	}
+	conflictingSort := serveSearchRequest(router, http.MethodPost, "/api/search", `{"oql":"SELECT runs ORDER BY id","sort":[{"field":"startedAt","direction":"desc"}]}`)
+	if conflictingSort.Code != http.StatusBadRequest {
+		t.Fatalf("conflicting sort status = %d, want 400", conflictingSort.Code)
+	}
+	invalidAnchor := serveSearchRequest(router, http.MethodPost, "/api/search", `{"oql":"SELECT runs WHERE started_at >= NOW()","asOf":"yesterday"}`)
+	if invalidAnchor.Code != http.StatusBadRequest {
+		t.Fatalf("invalid asOf status = %d, want 400", invalidAnchor.Code)
 	}
 	oversized := serveSearchRequest(router, http.MethodPost, "/api/search", strings.Repeat(" ", maximumSearchRequestBytes+1))
 	if oversized.Code != http.StatusRequestEntityTooLarge {
