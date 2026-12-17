@@ -257,23 +257,134 @@ func TestSearchResponseAndQueryBounds(t *testing.T) {
 	}
 }
 
-func TestParseOQLPrecedenceAndDiagnostics(t *testing.T) {
-	query, err := Parse(ScopeRuns, `id = "a" OR id = "b" AND marker.nightly EXISTS`)
+func TestParseOQLUsesSQLLikeSyntax(t *testing.T) {
+	query, err := Parse(ScopeRuns, `where id = 'a' OR id = 'b' and marker."build-id" IS NOT NULL`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if query.Predicate.Kind != "or" || query.Predicate.Children[1].Kind != "and" {
 		t.Fatalf("parsed expression = %#v; want AND to bind tighter than OR", query.Predicate)
 	}
-
-	_, err = Parse(ScopeRuns, `startedAt >= "2026-12-01T00:00:00"`)
-	var queryErr *QueryError
-	if !errors.As(err, &queryErr) || queryErr.Diagnostics[0].Code != "invalid_timestamp" || queryErr.Diagnostics[0].Start == nil {
-		t.Fatalf("invalid timestamp diagnostic = %#v, want positioned invalid_timestamp", err)
+	if got := query.Predicate.Children[1].Children[1]; got.Field != "marker.build-id" || got.Operator != "exists" {
+		t.Fatalf("quoted marker key = %#v", got)
 	}
-	_, err = Parse(ScopeRuns, `name LIKE "x"`)
-	if !errors.As(err, &queryErr) || queryErr.Diagnostics[0].Code != "unsupported_operator" {
-		t.Fatalf("unknown operator diagnostic = %#v, want unsupported_operator", err)
+
+	cases := map[string]Expression{
+		`marker = 'it''s'`:                     {Kind: "comparison", Field: "markers", Operator: "has", Value: stringOperand("it's")},
+		`marker IN ('nightly', 'smoke')`:       {Kind: "comparison", Field: "markers", Operator: "in", Value: inOperand("nightly", "smoke")},
+		`marker.env = 'prod'`:                  {Kind: "comparison", Field: "marker.env", Operator: "eq", Value: stringOperand("prod")},
+		`started_at >= '2026-12-01T00:00:00Z'`: {Kind: "comparison", Field: "startedAt", Operator: "gte", Value: stringOperand("2026-12-01T00:00:00Z")},
+		`name ILIKE 'checkout%'`:               {Kind: "comparison", Field: "name", Operator: "ilike", Value: stringOperand("checkout%")},
+	}
+	for input, want := range cases {
+		query, err := Parse(ScopeRuns, input)
+		if err != nil {
+			t.Fatalf("%s: %v", input, err)
+		}
+		got := query.Predicate
+		if got.Kind != want.Kind || got.Field != want.Field || got.Operator != want.Operator || string(got.Value) != string(want.Value) {
+			t.Fatalf("%s parsed as %#v, want %#v", input, got, want)
+		}
+	}
+	for _, input := range []string{`id NOT IN ('a')`, `name NOT LIKE 'a%'`, `marker.env IS NULL`} {
+		query, err := Parse(ScopeRuns, input)
+		if err != nil {
+			t.Fatalf("%s: %v", input, err)
+		}
+		if query.Predicate.Kind != "not" {
+			t.Fatalf("%s parsed as %#v, want NOT wrapper", input, query.Predicate)
+		}
+	}
+}
+
+func TestParseOQLSelectsScope(t *testing.T) {
+	for _, input := range []string{"SELECT runs\nWHERE marker = 'nightly'", `select RUNS where marker = 'nightly'`} {
+		query, err := Parse("", input)
+		if err != nil {
+			t.Fatalf("%s: %v", input, err)
+		}
+		if query.Scope != ScopeRuns || query.Predicate.Field != "markers" {
+			t.Fatalf("%s parsed as %#v", input, query)
+		}
+	}
+	query, err := Parse("", `SELECT runs`)
+	if err != nil || query.Predicate != nil {
+		t.Fatalf("bare SELECT = %#v, %v; want browse query", query, err)
+	}
+
+	cases := map[string]struct{ scope, code string }{
+		`SELECT tests WHERE name = 'x'`: {"", "unknown_scope"},
+		`SELECT runs name = 'x'`:        {"", "syntax_error"},
+		`SELECT WHERE name = 'x'`:       {"", "syntax_error"},
+		`SELECT runs WHERE id = 'x'`:    {"tests", "ambiguous_input"},
+	}
+	for input, want := range cases {
+		_, err := Parse(want.scope, input)
+		var queryErr *QueryError
+		if !errors.As(err, &queryErr) || queryErr.Diagnostics[0].Code != want.code || queryErr.Diagnostics[0].Start == nil {
+			t.Fatalf("%s diagnostic = %#v, want positioned %s", input, err, want.code)
+		}
+	}
+	_, err = Parse("", `WHERE id = 'x'`)
+	var queryErr *QueryError
+	if !errors.As(err, &queryErr) || queryErr.Diagnostics[0].Code != "missing_scope" {
+		t.Fatalf("scope-less OQL error = %#v, want missing_scope", err)
+	}
+}
+
+func TestParseOQLDiagnostics(t *testing.T) {
+	cases := map[string]string{
+		`started_at >= '2026-12-01T00:00:00'`: "invalid_timestamp",
+		`marker.env = "prod"`:                 "syntax_error",
+		`marker.env = prod`:                   "syntax_error",
+		`name != 'x'`:                         "syntax_error",
+		`marker LIKE 'x%'`:                    "unsupported_operator",
+		`name LIKE 'x\'`:                      "invalid_pattern",
+		`startedAt = '2026-12-01T00:00:00Z'`:  "unknown_field",
+		`WHERE`:                               "syntax_error",
+	}
+	for input, code := range cases {
+		_, err := Parse(ScopeRuns, input)
+		var queryErr *QueryError
+		if !errors.As(err, &queryErr) || queryErr.Diagnostics[0].Code != code || queryErr.Diagnostics[0].Start == nil {
+			t.Fatalf("%s diagnostic = %#v, want positioned %s", input, err, code)
+		}
+	}
+}
+
+func TestSearchDistinguishesBasicAndKeyValueMarkers(t *testing.T) {
+	engine, db := newTestEngine(t,
+		searchTestRun{ID: "basic", Name: "Checkout"},
+		searchTestRun{ID: "keyed", Name: "checkout"},
+		searchTestRun{ID: "smoke", Name: "Search"},
+	)
+	if err := db.Create([]searchTestMarker{
+		{RunID: "basic", Key: "nightly", Value: ""},
+		{RunID: "keyed", Key: "nightly", Value: "true"},
+		{RunID: "smoke", Key: "smoke", Value: ""},
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for oql, want := range map[string]string{
+		`marker = 'nightly'`:             "basic",
+		`marker.nightly = 'true'`:        "keyed",
+		`marker.nightly IS NOT NULL`:     "basic,keyed",
+		`marker IN ('nightly', 'smoke')`: "basic,smoke",
+		`name ILIKE 'CHECK%'`:            "basic,keyed",
+	} {
+		limit := 10
+		request := Request{Scope: ScopeRuns, OQL: &oql, Page: &Page{Limit: &limit}}
+		result, err := engine.Search(context.Background(), request, Constraints{})
+		if err != nil {
+			t.Fatalf("%s: %v", oql, err)
+		}
+		ids := make([]string, 0, len(result.Runs))
+		for _, run := range result.Runs {
+			ids = append(ids, run.ID)
+		}
+		if strings.Join(ids, ",") != want {
+			t.Fatalf("%s matched %v, want %s", oql, ids, want)
+		}
 	}
 }
 

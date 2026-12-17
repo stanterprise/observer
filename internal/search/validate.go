@@ -151,6 +151,11 @@ func normalizeComparison(expression, normalized *Expression) (*Expression, error
 	if strings.ContainsRune(value, '\x00') {
 		return nil, queryError("invalid_operand", "string values cannot contain null characters", expression)
 	}
+	if operator == "like" || operator == "ilike" {
+		if err := validateLikePattern(value); err != nil {
+			return nil, queryError("invalid_pattern", err.Error(), expression)
+		}
+	}
 	if field == "startedAt" {
 		parsed, err := time.Parse(time.RFC3339Nano, value)
 		if err != nil {
@@ -169,4 +174,17 @@ func fieldSupportsOperator(field FieldDescription, operator string) bool {
 		}
 	}
 	return false
+}
+
+func validateLikePattern(pattern string) error {
+	for index := 0; index < len(pattern); index++ {
+		if pattern[index] != '\\' {
+			continue
+		}
+		if index+1 == len(pattern) {
+			return fmt.Errorf("LIKE patterns cannot end with an unescaped backslash")
+		}
+		index++
+	}
+	return nil
 }

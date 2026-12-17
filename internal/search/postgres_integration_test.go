@@ -101,10 +101,9 @@ func TestSearchPostgresIntegration(t *testing.T) {
 	if len(first.Runs) != 1 || first.Runs[0].ID != "search-a" || len(first.Runs[0].Markers) != 3 {
 		t.Fatalf("PostgreSQL result = %#v", first)
 	}
-	oql := `name CONTAINS "100%_" AND marker.product IN ("listings", "search")`
+	oql := `SELECT runs WHERE name ILIKE '%100\%\_%' AND marker.product IN ('listings', 'search')`
 	oqlRequest := firstRequest
 	oqlRequest.Query = nil
-	oqlRequest.Scope = ScopeRuns
 	oqlRequest.OQL = &oql
 	oqlResult, err := engine.Search(ctx, oqlRequest, Constraints{})
 	if err != nil {
@@ -114,12 +113,59 @@ func TestSearchPostgresIntegration(t *testing.T) {
 		t.Fatalf("structured/OQL results differ: structured=%#v OQL=%#v", first.Runs, oqlResult.Runs)
 	}
 
+	for pattern, want := range map[string]int{`name LIKE 'nightly%'`: 0, `name ILIKE 'nightly%'`: 2} {
+		likeRequest := structuredRequest(nil, 10)
+		likeRequest.Query = nil
+		likeRequest.Scope = ScopeRuns
+		likeRequest.OQL = &pattern
+		likeResult, err := engine.Search(ctx, likeRequest, Constraints{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(likeResult.Runs) != want {
+			t.Fatalf("%s matched %d runs, want %d", pattern, len(likeResult.Runs), want)
+		}
+	}
+
 	standalone, err := engine.Search(ctx, structuredRequest(comparison("markers", "has", stringOperand("nightly")), 10), Constraints{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(standalone.Runs) != 1 || standalone.Runs[0].ID != "search-b" {
 		t.Fatalf("standalone marker result = %#v", standalone.Runs)
+	}
+
+	for input, want := range map[string]string{
+		"marker.":                         "nightly,product,trigger",
+		"marker = ":                       "nightly",
+		"marker.product IN ('listings', ": "listings,search",
+	} {
+		completion, err := engine.Complete(ctx, CompletionRequest{Scope: ScopeRuns, OQL: input})
+		if err != nil {
+			t.Fatalf("%q: %v", input, err)
+		}
+		if got := strings.Join(completionLabels(completion), ","); got != want {
+			t.Fatalf("PostgreSQL completion %q = %q, want %q", input, got, want)
+		}
+	}
+	for index, query := range []string{
+		"SELECT substr(key, 1, 256) FROM run_markers WHERE substr(key, 1, 256) >= 'p' ORDER BY substr(key, 1, 256) LIMIT 1",
+		"SELECT substr(key, 1, 256) FROM run_markers WHERE value = '' AND substr(key, 1, 256) >= 'n' ORDER BY substr(key, 1, 256) LIMIT 1",
+	} {
+		var plan []string
+		err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if err := tx.Exec("SET LOCAL enable_seqscan = off").Error; err != nil {
+				return err
+			}
+			return tx.Raw("EXPLAIN " + query).Scan(&plan).Error
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantIndex := []string{"idx_run_markers_key_value_prefix", "idx_run_markers_basic_key_prefix"}[index]
+		if !strings.Contains(strings.Join(plan, "\n"), wantIndex) {
+			t.Fatalf("completion lookup plan does not use %s:\n%s", wantIndex, strings.Join(plan, "\n"))
+		}
 	}
 
 	pageRequest := structuredRequest(nil, 2)

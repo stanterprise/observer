@@ -40,7 +40,7 @@ func TestSearchHandlerStructuredAndOQLRequestsShareEngine(t *testing.T) {
 		t.Fatalf("structured response = %#v", result)
 	}
 
-	oqlResponse := serveSearchRequest(router, http.MethodPost, "/api/search", `{"scope":"runs","oql":"marker.trigger = \"nightly\"","page":{"limit":1}}`)
+	oqlResponse := serveSearchRequest(router, http.MethodPost, "/api/search", `{"oql":"SELECT runs WHERE marker.trigger = 'nightly'","page":{"limit":1}}`)
 	if oqlResponse.Code != http.StatusOK {
 		t.Fatalf("OQL status = %d, body=%s", oqlResponse.Code, oqlResponse.Body)
 	}
@@ -50,6 +50,22 @@ func TestSearchHandlerStructuredAndOQLRequestsShareEngine(t *testing.T) {
 	}
 	if len(oqlResult.Runs) != 1 || oqlResult.Runs[0].ID != result.Runs[0].ID {
 		t.Fatalf("OQL response = %#v, structured response = %#v", oqlResult, result)
+	}
+
+	completionResponse := serveSearchRequest(router, http.MethodPost, "/api/search/complete", `{"scope":"runs","oql":"SELECT runs WHERE marker.trigger = 'n","cursor":37}`)
+	if completionResponse.Code != http.StatusOK {
+		t.Fatalf("completion status = %d, body=%s", completionResponse.Code, completionResponse.Body)
+	}
+	var completion search.CompletionResponse
+	if err := json.Unmarshal(completionResponse.Body.Bytes(), &completion); err != nil {
+		t.Fatal(err)
+	}
+	if completion.From != 35 || len(completion.Items) != 1 || completion.Items[0].Apply != "'nightly' " || len(completion.Diagnostics) != 1 {
+		t.Fatalf("completion response = %#v", completion)
+	}
+	invalidCursor := serveSearchRequest(router, http.MethodPost, "/api/search/complete", `{"oql":"id","cursor":3}`)
+	if invalidCursor.Code != http.StatusBadRequest {
+		t.Fatalf("invalid cursor status = %d, body=%s", invalidCursor.Code, invalidCursor.Body)
 	}
 }
 

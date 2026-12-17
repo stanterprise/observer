@@ -4,6 +4,25 @@ import { afterEach, expect, it, vi } from "vitest";
 import { apiUrl } from "@/lib/config";
 import ExplorePage from "./ExplorePage";
 
+vi.mock("@/components/OqlEditor/OqlEditor", () => ({
+  default: (props: {
+    value: string;
+    onChange: (value: string) => void;
+    onSubmit: () => void;
+    labelledBy: string;
+  }) => (
+    <textarea
+      data-testid="oql-editor"
+      aria-labelledby={props.labelledBy}
+      value={props.value}
+      onChange={(event) => props.onChange(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.ctrlKey && event.key === "Enter") props.onSubmit();
+      }}
+    />
+  ),
+}));
+
 afterEach(() => vi.unstubAllGlobals());
 
 it("keeps selection page-scoped and sends OQL as the alternative input", async () => {
@@ -74,11 +93,14 @@ it("keeps selection page-scoped and sends OQL as the alternative input", async (
   const secondRequest = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
   expect(secondRequest.page.cursor).toBe("next-page");
 
-  fireEvent.click(screen.getByRole("button", { name: "OQL" }));
-  fireEvent.change(screen.getByLabelText("OQL expression"), {
-    target: { value: 'name = "broken"' },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Search runs" }));
+  expect(screen.getByRole("button", { name: "OQL" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const editor = await screen.findByTestId("oql-editor");
+  expect(editor).toHaveAccessibleName("OQL query");
+  fireEvent.change(editor, { target: { value: 'name = "broken"' } });
+  fireEvent.keyDown(editor, { key: "Enter", ctrlKey: true });
   await screen.findByText(/syntax_error: expected a comparison operator/);
 
   const oqlRequest = JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body));
@@ -88,7 +110,7 @@ it("keeps selection page-scoped and sends OQL as the alternative input", async (
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
 });
 
-it("builds server-side name, standalone-marker, and UTC date predicates", async () => {
+it("builds server-side name, basic-marker, and UTC date predicates", async () => {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     expect(url).toBe(apiUrl("/search"));
     expect(init?.method).toBe("POST");
@@ -105,14 +127,12 @@ it("builds server-side name, standalone-marker, and UTC date predicates", async 
   );
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
   fireEvent.change(screen.getByLabelText("Run name contains"), {
     target: { value: "Listing" },
   });
-  fireEvent.change(screen.getByLabelText("Marker key"), {
+  fireEvent.change(screen.getByLabelText("Marker"), {
     target: { value: "suite" },
-  });
-  fireEvent.change(screen.getByLabelText("Marker match"), {
-    target: { value: "standalone" },
   });
   fireEvent.change(screen.getByLabelText("Started on or after (UTC)"), {
     target: { value: "2026-12-01" },
@@ -134,9 +154,9 @@ it("builds server-side name, standalone-marker, and UTC date predicates", async 
     },
     {
       kind: "comparison",
-      field: "marker.suite",
-      operator: "eq",
-      value: "",
+      field: "markers",
+      operator: "has",
+      value: "suite",
     },
     {
       kind: "comparison",

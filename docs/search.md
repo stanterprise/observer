@@ -53,17 +53,18 @@ The initial `runs` scope supports:
 | Field | Operators | Meaning |
 |---|---|---|
 | `id` | `eq`, `in` | Exact, case-sensitive run ID |
-| `name` | `eq`, `contains` | Exact name or case-insensitive literal substring |
+| `name` | `eq`, `contains`, `like`, `ilike` | Exact name, case-insensitive literal substring, or SQL `LIKE`/`ILIKE` pattern |
 | `startedAt` | `eq`, `gt`, `gte`, `lt`, `lte` | RFC3339 timestamp with explicit offset, normalized to UTC |
-| `markers` | `has` | Standalone marker key |
+| `markers` | `has`, `in` | Basic marker (a marker key with no value) |
 | `marker.<key>` | `eq`, `in`, `exists` | String value membership for a case-sensitive marker key |
 
 `marker.<key> exists` matches any association for the key, including a
-standalone marker. Marker equality and membership match if any associated value
+basic marker. Marker equality and membership match if any associated value
 matches; they do not multiply a run when several associations match. `NOT`
 complements the matching population, including runs where an optional field is
-missing. Name substring matching treats `%` and `_` literally, not as SQL
-wildcards. Marker values and keys are strings; case is preserved.
+missing. `contains` treats `%` and `_` literally. `like` (case-sensitive) and
+`ilike` (case-insensitive) use `%` and `_` as wildcards and `\` as the escape
+character; a pattern cannot end with an unescaped backslash. Marker values and keys are strings; case is preserved.
 
 Timestamps are instants. `gte` and `lte` are inclusive; `gt` and `lt` are
 exclusive. Runs without `startedAt` sort last in either direction. A run ID
@@ -71,43 +72,105 @@ tie-breaker makes ordering deterministic.
 
 ## OQL
 
-OQL is an alternative input to the same API and engine:
+OQL is the default Explore input. It is a SQL-like `SELECT <scope> WHERE
+<condition>` query that the API parses into the structured query above; it never
+runs as raw SQL. `SELECT` names the result scope so later scopes (tests, steps,
+suites, attempts) can share the grammar; `runs` is currently the only scope.
 
 ```json
 {
-  "scope": "runs",
-  "oql": "marker.trigger = \"nightly\" AND startedAt >= \"2026-12-01T00:00:00Z\"",
+  "oql": "SELECT runs WHERE marker.env = 'prod' AND started_at >= '2026-12-01T00:00:00Z'",
   "sort": [{ "field": "startedAt", "direction": "desc" }],
   "page": { "limit": 50 }
 }
 ```
 
-Provide exactly one of `query` or `oql`. The first grammar supports:
+Provide exactly one of `query` or `oql`. The `SELECT` clause is optional when the
+request body sets `scope`; if both are present they must match. Sorting and
+paging stay in the request body, not in OQL.
 
 ```text
-expression   := or-expression
-or-expression := and-expression ("OR" and-expression)*
-and-expression := unary-expression ("AND" unary-expression)*
-unary-expression := "NOT" unary-expression
-                  | "(" expression ")"
-                  | comparison
-comparison  := field ("=" | ">" | ">=" | "<" | "<=" | "CONTAINS" | "HAS") string
-             | field "IN" "(" string ("," string)* ")"
-             | field "EXISTS"
+query      := ["SELECT" scope] ["WHERE" condition | condition]
+scope      := "runs"
+condition  := or-expr
+or-expr    := and-expr ("OR" and-expr)*
+and-expr   := not-expr ("AND" not-expr)*
+not-expr   := "NOT" not-expr | "(" condition ")" | predicate
+predicate  := field ("=" | ">" | ">=" | "<" | "<=") string
+            | field ["NOT"] ("LIKE" | "ILIKE") string
+            | field ["NOT"] "IN" "(" string ("," string)* ")"
+            | field "IS" ["NOT"] "NULL"
+field      := "id" | "name" | "started_at" | "marker" | "marker." key
 ```
 
+| OQL field | Operators | Example |
+|---|---|---|
+| `id` | `=`, `[NOT] IN` | `id IN ('run-1', 'run-2')` |
+| `name` | `=`, `[NOT] LIKE`, `[NOT] ILIKE` | `name ILIKE 'checkout%'` |
+| `started_at` | `=`, `>`, `>=`, `<`, `<=` | `started_at < '2026-12-01T00:00:00Z'` |
+| `marker` | `=`, `[NOT] IN` | `marker = 'nightly'` |
+| `marker.<key>` | `=`, `[NOT] IN`, `IS [NOT] NULL` | `marker.env IN ('prod', 'stage')` |
+
+Marker semantics:
+
+- `marker = 'nightly'` matches only the basic marker `nightly` (empty value);
+  it does not match `nightly=true`.
+- `marker.env = 'prod'` matches the key/value marker `env=prod`.
+- `marker.env IS NOT NULL` matches any marker with key `env`, including a basic
+  `env` marker; `IS NULL` is its negation.
+
 `NOT` binds more tightly than `AND`, which binds more tightly than `OR`.
-Keywords are case-insensitive; field names and marker keys are case-sensitive.
-Strings use double quotes and support `\"`, `\\`, `\n`, `\r`, and `\t`.
-Dynamic marker keys in OQL use identifiers that start with a letter or
-underscore and continue with letters, digits, or underscores; keys that do not
-fit that syntax can still be queried with the structured form. A blank OQL
-expression is a browse request. OQL is not SQL and does not accept raw SQL
-expressions or relative date functions.
+Keywords, scope names, and field names are case-insensitive; marker keys and values are
+case-sensitive. Strings use single quotes, with `''` for a literal quote.
+Double quotes delimit identifiers, so marker keys outside
+`[A-Za-z_][A-Za-z0-9_]*` are written as `marker."build-id"` (with `""` for a
+literal double quote). `!=` and `<>` are not supported; use `NOT (...)`.
+Timestamps must be RFC3339 with an explicit offset. A blank condition is a
+browse request.
 
 Capabilities are discoverable at `GET /api/search/scopes/runs`. Query errors
 return HTTP 400 with diagnostics containing a code, message, and OQL source
 span in UTF-8 byte offsets when available.
+
+### Editor suggestions
+
+The Explore OQL editor (CodeMirror 6, loaded only on that page) asks the Go
+parser what may come next, so suggestions always follow the same grammar as
+search. `Ctrl+Space` opens suggestions and `Ctrl/⌘+Enter` runs the search.
+
+```http
+POST /api/search/complete
+{"scope": "runs", "oql": "SELECT runs WHERE marker.env IN ('pr", "cursor": 36}
+```
+
+```json
+{
+  "from": 33,
+  "to": 36,
+  "clientFilter": false,
+  "items": [{"label": "prod", "kind": "value", "detail": "Value of env", "apply": "'prod' "}],
+  "diagnostics": [{"code": "syntax_error", "message": "unterminated string literal", "start": 33, "end": 36}]
+}
+```
+
+- `cursor`, `from` and `to` are UTF-8 byte offsets; `cursor` defaults to the
+  end of the input and must fall on a character boundary (otherwise HTTP 400).
+  Replace `from`–`to` with an item's `apply` text.
+- `diagnostics` are the full-query parse diagnostics, used for inline errors.
+- `clientFilter: true` (keywords, scopes, fields and operators) means the
+  items are not narrowed by the typed prefix and the client may filter and
+  reuse them. `false` (marker keys, values and timestamps) means the server
+  already filtered by the case-sensitive prefix, so the client should ask
+  again as the user types.
+- Marker suggestions return at most 20 distinct keys or values, using a 2-second
+  timeout. If marker data cannot be read, the response is still HTTP 200 with
+  grammar suggestions only.
+
+Migration `000005` adds the prefix indexes behind marker suggestions
+(`idx_run_markers_key_value_prefix`, and `idx_run_markers_basic_key_prefix`
+for basic markers). It uses a plain `CREATE INDEX`, which blocks writes to
+`run_markers` while it builds; on a large deployment, apply it during a quiet
+period.
 
 ## Pagination and limits
 
@@ -152,8 +215,8 @@ representative deployment benchmark.
 
 The query engine reads the existing PostgreSQL `run_markers` collection. Ensure
 migration `000002` is applied in the target deployment. Historical metadata
-strings were migrated as literal standalone keys: for example,
-`product=listings` in old metadata is not the same as the structured marker
+strings were migrated as literal basic markers: for example,
+`product=listings` in old metadata is matched by `marker = 'product=listings'`, not by the key/value marker
 `product=listings` created by current reporter input. Search does not change
 reporter or protobuf contracts.
 

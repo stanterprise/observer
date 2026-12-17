@@ -1,4 +1,11 @@
-import { useEffect, useState, type FormEvent } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { Link } from "react-router-dom";
 import {
   AlertCircle,
@@ -48,6 +55,18 @@ type SearchFailure = {
 };
 
 const PAGE_SIZE = 50;
+const OqlEditor = lazy(() => import("@/components/OqlEditor/OqlEditor"));
+
+const OQL_PLACEHOLDER =
+  "SELECT runs\nWHERE marker = 'nightly'\n  AND marker.env IN ('prod', 'stage')\n  AND name ILIKE 'checkout%'\n  AND started_at >= '2026-12-01T00:00:00Z'";
+
+const OQL_EXAMPLES = [
+  "SELECT runs WHERE marker = 'nightly'",
+  "SELECT runs WHERE marker.env = 'prod' AND started_at >= '2026-12-01T00:00:00Z'",
+  "SELECT runs WHERE name ILIKE 'checkout%' AND NOT marker IN ('flaky', 'quarantine')",
+];
+
+type MarkerMode = "basic" | "value" | "any";
 
 function utcDayStart(value: string): string {
   return new Date(`${value}T00:00:00.000Z`).toISOString();
@@ -63,7 +82,7 @@ function makeStructuredRequest(filters: {
   name: string;
   markerKey: string;
   markerValue: string;
-  markerMode: "any" | "value" | "standalone";
+  markerMode: MarkerMode;
   fromDate: string;
   throughDate: string;
   direction: "asc" | "desc";
@@ -79,7 +98,14 @@ function makeStructuredRequest(filters: {
   }
   if (filters.markerKey.trim()) {
     const markerField = `marker.${filters.markerKey.trim()}`;
-    if (filters.markerMode === "any") {
+    if (filters.markerMode === "basic") {
+      conditions.push({
+        kind: "comparison",
+        field: "markers",
+        operator: "has",
+        value: filters.markerKey.trim(),
+      });
+    } else if (filters.markerMode === "any") {
       conditions.push({
         kind: "comparison",
         field: markerField,
@@ -90,7 +116,7 @@ function makeStructuredRequest(filters: {
         kind: "comparison",
         field: markerField,
         operator: "eq",
-        value: filters.markerMode === "standalone" ? "" : filters.markerValue,
+        value: filters.markerValue,
       });
     }
   }
@@ -123,17 +149,16 @@ function makeStructuredRequest(filters: {
 }
 
 export default function ExplorePage() {
-  const [mode, setMode] = useState<"filters" | "oql">("filters");
+  const [mode, setMode] = useState<"oql" | "filters">("oql");
   const [name, setName] = useState("");
   const [markerKey, setMarkerKey] = useState("");
   const [markerValue, setMarkerValue] = useState("");
-  const [markerMode, setMarkerMode] = useState<"any" | "value" | "standalone">(
-    "any",
-  );
+  const [markerMode, setMarkerMode] = useState<MarkerMode>("basic");
   const [fromDate, setFromDate] = useState("");
   const [throughDate, setThroughDate] = useState("");
   const [direction, setDirection] = useState<"asc" | "desc">("desc");
   const [oql, setOql] = useState("");
+  const formRef = useRef<HTMLFormElement>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [searchRequest, setSearchRequest] = useState<SearchRequest>({
     query: { version: 1, scope: "runs" },
@@ -330,23 +355,23 @@ export default function ExplorePage() {
           >
             <button
               type="button"
-              onClick={() => setMode("filters")}
-              aria-pressed={mode === "filters"}
-              className={`rounded px-3 py-2 text-sm ${mode === "filters" ? "bg-(--stitch-primary) text-(--stitch-on-primary)" : "bg-(--stitch-surface-low) text-(--stitch-on-surface-muted)"}`}
-            >
-              Filters
-            </button>
-            <button
-              type="button"
               onClick={() => setMode("oql")}
               aria-pressed={mode === "oql"}
               className={`rounded px-3 py-2 text-sm ${mode === "oql" ? "bg-(--stitch-primary) text-(--stitch-on-primary)" : "bg-(--stitch-surface-low) text-(--stitch-on-surface-muted)"}`}
             >
               OQL
             </button>
+            <button
+              type="button"
+              onClick={() => setMode("filters")}
+              aria-pressed={mode === "filters"}
+              className={`rounded px-3 py-2 text-sm ${mode === "filters" ? "bg-(--stitch-primary) text-(--stitch-on-primary)" : "bg-(--stitch-surface-low) text-(--stitch-on-surface-muted)"}`}
+            >
+              Filters
+            </button>
           </div>
 
-          <form onSubmit={handleSearch} className="space-y-4">
+          <form ref={formRef} onSubmit={handleSearch} className="space-y-4">
             {mode === "filters" ? (
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 <label className="block text-sm">
@@ -359,7 +384,7 @@ export default function ExplorePage() {
                   />
                 </label>
                 <label className="block text-sm">
-                  Marker key
+                  {markerMode === "basic" ? "Marker" : "Marker key"}
                   <input
                     value={markerKey}
                     onChange={(event) => setMarkerKey(event.target.value)}
@@ -377,9 +402,9 @@ export default function ExplorePage() {
                       }
                       className="mt-1 block w-full rounded bg-(--stitch-surface-low) p-2 text-(--stitch-on-surface)"
                     >
-                      <option value="any">Any value</option>
-                      <option value="value">Exact value</option>
-                      <option value="standalone">Standalone</option>
+                      <option value="basic">Basic marker</option>
+                      <option value="value">Key = value</option>
+                      <option value="any">Key, any value</option>
                     </select>
                   </label>
                   <label className="block text-sm">
@@ -413,19 +438,65 @@ export default function ExplorePage() {
                 </label>
               </div>
             ) : (
-              <label className="block text-sm">
-                OQL expression
-                <textarea
-                  value={oql}
-                  onChange={(event) => setOql(event.target.value)}
-                  rows={4}
-                  maxLength={8 * 1024}
-                  placeholder={
-                    'marker.trigger = "nightly" AND startedAt >= "2026-12-01T00:00:00Z"'
-                  }
-                  className="mt-1 block w-full rounded bg-(--stitch-surface-low) p-3 font-mono text-sm text-(--stitch-on-surface)"
-                />
-              </label>
+              <div className="space-y-2">
+                <div className="block text-sm">
+                  <span id="oql-label">OQL query</span>
+                  <Suspense
+                    fallback={
+                      <textarea
+                        value={oql}
+                        onChange={(event) => setOql(event.target.value)}
+                        rows={4}
+                        maxLength={8 * 1024}
+                        placeholder={OQL_PLACEHOLDER}
+                        spellCheck={false}
+                        aria-labelledby="oql-label"
+                        aria-describedby="oql-help"
+                        className="mt-1 block w-full rounded bg-(--stitch-surface-low) p-3 font-mono text-sm text-(--stitch-on-surface)"
+                      />
+                    }
+                  >
+                    <OqlEditor
+                      value={oql}
+                      onChange={setOql}
+                      onSubmit={() => formRef.current?.requestSubmit()}
+                      placeholder={OQL_PLACEHOLDER}
+                      labelledBy="oql-label"
+                      describedBy="oql-help"
+                    />
+                  </Suspense>
+                </div>
+                <div
+                  id="oql-help"
+                  className="space-y-2 text-xs text-(--stitch-on-surface-muted)"
+                >
+                  <p>
+                    SQL-style query: <code>SELECT runs WHERE …</code>. The{" "}
+                    <code>SELECT runs</code> prefix is optional; runs is
+                    currently the only scope. Fields: <code>id</code>,{" "}
+                    <code>name</code>, <code>started_at</code>,{" "}
+                    <code>marker</code> (basic markers), and{" "}
+                    <code>marker.&lt;key&gt;</code> (key/value markers). Strings
+                    use single quotes; quote unusual keys like{" "}
+                    <code>marker."build-id"</code>. Suggestions appear as you
+                    type (<kbd>Ctrl</kbd>+<kbd>Space</kbd> opens them);{" "}
+                    <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd> runs the
+                    search.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {OQL_EXAMPLES.map((example) => (
+                      <button
+                        key={example}
+                        type="button"
+                        onClick={() => setOql(example)}
+                        className="rounded bg-(--stitch-surface-low) px-2 py-1 font-mono text-(--stitch-on-surface) hover:bg-(--stitch-surface-highest)"
+                      >
+                        {example}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
             )}
 
             <div className="flex flex-wrap items-end justify-between gap-4">

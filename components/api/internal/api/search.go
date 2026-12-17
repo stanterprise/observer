@@ -29,7 +29,50 @@ func NewSearchHandler(engine *search.Engine, logger *slog.Logger) *SearchHandler
 
 func (h *SearchHandler) RegisterRoutes(r chi.Router) {
 	r.Post("/api/search", h.handleSearch)
+	r.Post("/api/search/complete", h.handleComplete)
 	r.Get("/api/search/scopes/{scope}", h.handleDescribeScope)
+}
+
+func (h *SearchHandler) handleComplete(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maximumSearchRequestBytes)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var request search.CompletionRequest
+	if err := decoder.Decode(&request); err != nil {
+		var maxBytesError *http.MaxBytesError
+		if errors.As(err, &maxBytesError) {
+			writeSearchError(w, http.StatusRequestEntityTooLarge, "completion request is too large", nil)
+			return
+		}
+		writeSearchError(w, http.StatusBadRequest, "invalid completion request", nil)
+		return
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		writeSearchError(w, http.StatusBadRequest, "completion request must contain exactly one JSON object", nil)
+		return
+	}
+
+	result, err := h.engine.Complete(r.Context(), request)
+	switch {
+	case err == nil:
+	case errors.Is(err, search.ErrCompletionDataUnavailable):
+		h.logger.Warn("search completion returned without marker data", "error", err)
+	case errors.Is(err, search.ErrInvalidCompletionCursor):
+		writeSearchError(w, http.StatusBadRequest, err.Error(), nil)
+		return
+	case search.IsQueryError(err):
+		var queryErr *search.QueryError
+		_ = errors.As(err, &queryErr)
+		writeSearchError(w, http.StatusBadRequest, "invalid completion request", queryErr.Diagnostics)
+		return
+	case r.Context().Err() != nil:
+		return
+	default:
+		h.logger.Error("search completion failed", "error", err)
+		writeSearchError(w, http.StatusInternalServerError, "completion failed", nil)
+		return
+	}
+	writeSearchJSON(w, http.StatusOK, result)
 }
 
 func (h *SearchHandler) handleSearch(w http.ResponseWriter, r *http.Request) {

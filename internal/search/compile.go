@@ -68,6 +68,22 @@ func compileComparison(expression *Expression, dialect string) (string, []any, e
 		}
 	}
 
+	if field == "markers" && operator == "in" {
+		values, err := stringValues(expression.Value)
+		if err != nil {
+			return "", nil, err
+		}
+		conditions := make([]string, 0, len(values))
+		arguments := make([]any, 0, len(values)*2+2)
+		for _, value := range values {
+			keySQL, keyArguments := markerKeyCondition(dialect, value)
+			conditions = append(conditions, "("+keySQL+")")
+			arguments = append(arguments, keyArguments...)
+		}
+		valueSQL, valueArguments := markerValueCondition(dialect, "")
+		return "EXISTS (SELECT 1 FROM run_markers AS marker_filter WHERE marker_filter.run_id = runs.id AND (" + strings.Join(conditions, " OR ") + ") AND " + valueSQL + ")", append(arguments, valueArguments...), nil
+	}
+
 	if field == "markers" && operator == "has" {
 		value, err := stringValue(expression.Value)
 		keySQL, keyArguments := markerKeyCondition(dialect, value)
@@ -103,6 +119,15 @@ func compileComparison(expression *Expression, dialect string) (string, []any, e
 	if field == "name" && operator == "contains" {
 		value = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(value)
 		return "COALESCE(LOWER(runs.name) LIKE LOWER(?) ESCAPE '\\', FALSE)", []any{"%" + value + "%"}, nil
+	}
+	if field == "name" && operator == "like" {
+		return "COALESCE(runs.name LIKE ? ESCAPE '\\', FALSE)", []any{value}, nil
+	}
+	if field == "name" && operator == "ilike" {
+		if dialect == "postgres" {
+			return "COALESCE(runs.name ILIKE ? ESCAPE '\\', FALSE)", []any{value}, nil
+		}
+		return "COALESCE(LOWER(runs.name) LIKE LOWER(?) ESCAPE '\\', FALSE)", []any{value}, nil
 	}
 	if field == "startedAt" {
 		timestamp, parseErr := time.Parse(time.RFC3339Nano, value)

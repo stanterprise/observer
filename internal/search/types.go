@@ -144,10 +144,10 @@ func DescribeScope(scope string) (ScopeDescription, error) {
 func runFieldDescriptions() []FieldDescription {
 	return []FieldDescription{
 		{Name: "id", Type: "string", Operators: []string{"eq", "in"}, Description: "Run identifier."},
-		{Name: "name", Type: "string", Operators: []string{"eq", "contains"}, Description: "Run name."},
+		{Name: "name", Type: "string", Operators: []string{"eq", "contains", "like", "ilike"}, Description: "Run name. LIKE is case-sensitive, ILIKE is case-insensitive, and both use % and _ wildcards with backslash escaping."},
 		{Name: "startedAt", Type: "timestamp", Operators: []string{"eq", "gt", "gte", "lt", "lte"}, Description: "Run start time as an RFC3339 timestamp."},
-		{Name: "markers", Type: "standalone-marker", Operators: []string{"has"}, Description: "A standalone marker key."},
-		{Name: "marker.<key>", Type: "string", Operators: []string{"eq", "in", "exists"}, Description: "One or more string values for a case-sensitive marker key; EXISTS includes standalone markers."},
+		{Name: "markers", Type: "basic-marker", Operators: []string{"has", "in"}, Description: "A basic marker without a value; OQL field marker."},
+		{Name: "marker.<key>", Type: "string", Operators: []string{"eq", "in", "exists"}, Description: "One or more string values for a case-sensitive key/value marker; EXISTS also matches a basic marker with that key."},
 	}
 }
 
