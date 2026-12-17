@@ -109,6 +109,8 @@ function applyThemeToDocument(variant: StitchGuideVariant): void {
   root.style.setProperty("--stitch-outline-strong", outline);
   root.style.setProperty("--stitch-primary", primary);
   root.style.setProperty("--stitch-primary-end", primaryEnd);
+  root.style.setProperty("--stitch-primary-strong", primaryEnd);
+  root.style.setProperty("--stitch-on-primary", isDark ? "#002b44" : "#ffffff");
   root.style.setProperty("--stitch-tertiary", tertiary);
   root.style.setProperty("--stitch-error", error);
   root.style.setProperty("--stitch-error-container", errorContainer);

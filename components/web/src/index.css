@@ -11,6 +11,8 @@
   --stitch-outline-strong: #a9b4b9;
   --stitch-primary: #0053db;
   --stitch-primary-end: #0048c1;
+  --stitch-primary-strong: #0048c1;
+  --stitch-on-primary: #ffffff;
   --stitch-primary-soft: rgba(0, 83, 219, 0.12);
   --stitch-tertiary: #742fe5;
   --stitch-error: #9f403d;
@@ -66,6 +68,8 @@
   --stitch-outline-strong: #40485d;
   --stitch-primary: #39b8fd;
   --stitch-primary-end: #1faaef;
+  --stitch-primary-strong: #1faaef;
+  --stitch-on-primary: #002b44;
   --stitch-primary-soft: rgba(57, 184, 253, 0.2);
   --stitch-tertiary: #a9a0ff;
   --stitch-error: #ff716c;

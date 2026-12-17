@@ -25,7 +25,7 @@ vi.mock("@/components/OqlEditor/OqlEditor", () => ({
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("keeps selection page-scoped and sends OQL as the alternative input", async () => {
+it("keeps selection page-scoped and reports OQL diagnostics", async () => {
   const firstPage = {
     runs: [
       {
@@ -93,15 +93,12 @@ it("keeps selection page-scoped and sends OQL as the alternative input", async (
   const secondRequest = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
   expect(secondRequest.page.cursor).toBe("next-page");
 
-  expect(screen.getByRole("button", { name: "OQL" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
   const editor = await screen.findByTestId("oql-editor");
   expect(editor).toHaveAccessibleName("OQL query");
   fireEvent.change(editor, { target: { value: 'name = "broken"' } });
   fireEvent.keyDown(editor, { key: "Enter", ctrlKey: true });
-  await screen.findByText(/syntax_error: expected a comparison operator/);
+  await screen.findByText("expected a comparison operator");
+  expect(screen.getByText("syntax_error")).toBeVisible();
 
   const oqlRequest = JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body));
   expect(oqlRequest.oql).toBe('name = "broken"');
@@ -110,7 +107,7 @@ it("keeps selection page-scoped and sends OQL as the alternative input", async (
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
 });
 
-it("builds server-side name, basic-marker, and UTC date predicates", async () => {
+it("browses all runs with a blank query and applies the sort on search", async () => {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     expect(url).toBe(apiUrl("/search"));
     expect(init?.method).toBe("POST");
@@ -126,49 +123,22 @@ it("builds server-side name, basic-marker, and UTC date predicates", async () =>
     </MemoryRouter>,
   );
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  const initial = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+  expect(initial).toEqual({
+    scope: "runs",
+    oql: "",
+    sort: [{ field: "startedAt", direction: "desc" }],
+    page: { limit: 50 },
+  });
+  expect(await screen.findByText("No matching runs")).toBeVisible();
 
-  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
-  fireEvent.change(screen.getByLabelText("Run name contains"), {
-    target: { value: "Listing" },
-  });
-  fireEvent.change(screen.getByLabelText("Marker"), {
-    target: { value: "suite" },
-  });
-  fireEvent.change(screen.getByLabelText("Started on or after (UTC)"), {
-    target: { value: "2026-12-01" },
-  });
-  fireEvent.change(screen.getByLabelText("Started through (UTC)"), {
-    target: { value: "2026-12-03" },
+  fireEvent.change(screen.getByLabelText("Sort by start time"), {
+    target: { value: "asc" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Search runs" }));
 
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   const request = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
-  expect(request.query.predicate.kind).toBe("and");
-  expect(request.query.predicate.children).toEqual([
-    {
-      kind: "comparison",
-      field: "name",
-      operator: "contains",
-      value: "Listing",
-    },
-    {
-      kind: "comparison",
-      field: "markers",
-      operator: "has",
-      value: "suite",
-    },
-    {
-      kind: "comparison",
-      field: "startedAt",
-      operator: "gte",
-      value: "2026-12-01T00:00:00.000Z",
-    },
-    {
-      kind: "comparison",
-      field: "startedAt",
-      operator: "lt",
-      value: "2026-12-04T00:00:00.000Z",
-    },
-  ]);
+  expect(request.sort).toEqual([{ field: "startedAt", direction: "asc" }]);
+  expect(request.query).toBeUndefined();
 });

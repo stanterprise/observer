@@ -2,7 +2,8 @@
 
 Observer's Explore page is available at `/explore`. It is a new, server-driven
 run search experience; it does not replace the existing Test Runs page at `/`
-or `/runs`. Explore does not auto-refresh. Marker editing and run deletion are
+or `/runs`. Explore takes OQL as its only input (a blank query lists every
+run, newest first) and does not auto-refresh. Marker editing and run deletion are
 available for selected results on the current page only. Selection is cleared
 when the query or page changes.
 
@@ -12,7 +13,8 @@ REST routes. Projects and saved Filters are future views, not access grants.
 
 ## Structured query
 
-Send a versioned semantic query and execution options to `POST /api/search`:
+The structured query is the API's canonical form; Explore sends OQL instead,
+which the API compiles into it. Send a versioned semantic query and execution options to `POST /api/search`:
 
 ```json
 {
@@ -72,7 +74,7 @@ tie-breaker makes ordering deterministic.
 
 ## OQL
 
-OQL is the default Explore input. It is a SQL-like `SELECT <scope> WHERE
+OQL is the Explore input. It is a SQL-like `SELECT <scope> WHERE
 <condition>` query that the API parses into the structured query above; it never
 runs as raw SQL. `SELECT` names the result scope so later scopes (tests, steps,
 suites, attempts) can share the grammar; `runs` is currently the only scope.

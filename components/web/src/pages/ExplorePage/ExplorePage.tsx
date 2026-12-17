@@ -9,10 +9,14 @@ import {
 import { Link } from "react-router-dom";
 import {
   AlertCircle,
+  ArrowUpDown,
   ChevronLeft,
   ChevronRight,
+  Clock,
   LoaderCircle,
   Search,
+  SearchX,
+  Tag,
   Trash2,
 } from "lucide-react";
 import { apiUrl } from "@/lib/config";
@@ -22,20 +26,10 @@ import Dialog from "@/components/Dialog";
 import { PageTitle } from "@/components/PageTitle";
 import type { TestRun } from "@/types/testRun";
 
-type Expression = {
-  kind: "and" | "or" | "not" | "comparison";
-  children?: Expression[];
-  child?: Expression;
-  field?: string;
-  operator?: string;
-  value?: string | string[];
-};
-
 type SearchSort = { field: "startedAt"; direction: "asc" | "desc" };
 type SearchRequest = {
-  query?: { version: 1; scope: "runs"; predicate?: Expression };
-  scope?: "runs";
-  oql?: string;
+  scope: "runs";
+  oql: string;
   sort: SearchSort[];
 };
 
@@ -66,102 +60,13 @@ const OQL_EXAMPLES = [
   "SELECT runs WHERE name ILIKE 'checkout%' AND NOT marker IN ('flaky', 'quarantine')",
 ];
 
-type MarkerMode = "basic" | "value" | "any";
-
-function utcDayStart(value: string): string {
-  return new Date(`${value}T00:00:00.000Z`).toISOString();
-}
-
-function nextUTCDayStart(value: string): string {
-  const date = new Date(`${value}T00:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + 1);
-  return date.toISOString();
-}
-
-function makeStructuredRequest(filters: {
-  name: string;
-  markerKey: string;
-  markerValue: string;
-  markerMode: MarkerMode;
-  fromDate: string;
-  throughDate: string;
-  direction: "asc" | "desc";
-}): SearchRequest {
-  const conditions: Expression[] = [];
-  if (filters.name.trim()) {
-    conditions.push({
-      kind: "comparison",
-      field: "name",
-      operator: "contains",
-      value: filters.name.trim(),
-    });
-  }
-  if (filters.markerKey.trim()) {
-    const markerField = `marker.${filters.markerKey.trim()}`;
-    if (filters.markerMode === "basic") {
-      conditions.push({
-        kind: "comparison",
-        field: "markers",
-        operator: "has",
-        value: filters.markerKey.trim(),
-      });
-    } else if (filters.markerMode === "any") {
-      conditions.push({
-        kind: "comparison",
-        field: markerField,
-        operator: "exists",
-      });
-    } else {
-      conditions.push({
-        kind: "comparison",
-        field: markerField,
-        operator: "eq",
-        value: filters.markerValue,
-      });
-    }
-  }
-  if (filters.fromDate) {
-    conditions.push({
-      kind: "comparison",
-      field: "startedAt",
-      operator: "gte",
-      value: utcDayStart(filters.fromDate),
-    });
-  }
-  if (filters.throughDate) {
-    conditions.push({
-      kind: "comparison",
-      field: "startedAt",
-      operator: "lt",
-      value: nextUTCDayStart(filters.throughDate),
-    });
-  }
-  const predicate =
-    conditions.length === 0
-      ? undefined
-      : conditions.length === 1
-        ? conditions[0]
-        : { kind: "and" as const, children: conditions };
-  return {
-    query: { version: 1, scope: "runs", ...(predicate ? { predicate } : {}) },
-    sort: [{ field: "startedAt", direction: filters.direction }],
-  };
-}
-
 export default function ExplorePage() {
-  const [mode, setMode] = useState<"oql" | "filters">("oql");
-  const [name, setName] = useState("");
-  const [markerKey, setMarkerKey] = useState("");
-  const [markerValue, setMarkerValue] = useState("");
-  const [markerMode, setMarkerMode] = useState<MarkerMode>("basic");
-  const [fromDate, setFromDate] = useState("");
-  const [throughDate, setThroughDate] = useState("");
   const [direction, setDirection] = useState<"asc" | "desc">("desc");
   const [oql, setOql] = useState("");
   const formRef = useRef<HTMLFormElement>(null);
-  const [formError, setFormError] = useState<string | null>(null);
   const [searchRequest, setSearchRequest] = useState<SearchRequest>({
-    query: { version: 1, scope: "runs" },
+    scope: "runs",
+    oql: "",
     sort: [{ field: "startedAt", direction: "desc" }],
   });
   const [pageCursors, setPageCursors] = useState<(string | undefined)[]>([
@@ -228,39 +133,16 @@ export default function ExplorePage() {
 
   const clearSelection = () => setSelectedRuns(new Set());
 
-  const applyRequest = (request: SearchRequest) => {
-    setFormError(null);
+  const handleSearch = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     clearSelection();
     setPageCursors([undefined]);
     setPageIndex(0);
-    setSearchRequest(request);
-  };
-
-  const handleSearch = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (mode === "oql") {
-      applyRequest({
-        scope: "runs",
-        oql,
-        sort: [{ field: "startedAt", direction }],
-      });
-      return;
-    }
-    if (fromDate && throughDate && throughDate < fromDate) {
-      setFormError("The end date must be on or after the start date.");
-      return;
-    }
-    applyRequest(
-      makeStructuredRequest({
-        name,
-        markerKey,
-        markerValue,
-        markerMode,
-        fromDate,
-        throughDate,
-        direction,
-      }),
-    );
+    setSearchRequest({
+      scope: "runs",
+      oql,
+      sort: [{ field: "startedAt", direction }],
+    });
   };
 
   const toggleRun = (runId: string) => {
@@ -333,203 +215,166 @@ export default function ExplorePage() {
   );
   const diagnostics = error?.diagnostics ?? [];
 
+  const pageRuns = result?.runs ?? [];
+  const allSelected =
+    pageRuns.length > 0 && selectedRuns.size === pageRuns.length;
+  const headerCell =
+    "px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-(--stitch-on-surface-muted)";
+  const checkboxClass =
+    "h-4 w-4 cursor-pointer rounded border-(--stitch-outline) text-(--stitch-primary) focus:ring-(--stitch-primary)";
+  const pagerButton =
+    "inline-flex items-center gap-1 rounded-md px-3 py-2 text-sm font-medium text-(--stitch-on-surface-muted) transition-colors hover:bg-(--stitch-surface-highest) hover:text-(--stitch-on-surface) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--stitch-primary) disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
+
   return (
     <div className="space-y-6">
       <PageTitle title="Explore Test Runs" />
-      <div>
-        <h1 className="text-3xl font-bold text-(--stitch-on-surface)">
-          Explore
-        </h1>
-        <p className="mt-1 text-(--stitch-on-surface-muted)">
-          Search run history with server-side filters or OQL. Results are
-          paginated and do not auto-refresh.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Search className="h-6 w-6 text-(--stitch-primary)" />
+            <h1 className="text-3xl font-bold text-(--stitch-on-surface)">
+              Explore
+            </h1>
+          </div>
+          <p className="text-(--stitch-on-surface-muted)">
+            Search run history with OQL. Results are paginated and do not
+            auto-refresh.
+          </p>
+        </div>
+        {selectedRuns.size > 0 && !loading && (
+          <div className="flex gap-2">
+            <MarkerEditor runs={selected} onUpdated={handleMarkersUpdated} />
+            <button
+              type="button"
+              onClick={() => setShowDeleteConfirm(true)}
+              disabled={deleting}
+              className="flex items-center gap-2 rounded-md bg-(--status-failure) px-4 py-2 text-white transition-colors hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--status-failure) focus-visible:ring-offset-2"
+            >
+              <Trash2 className="h-4 w-4" />
+              Delete ({selectedRuns.size})
+            </button>
+          </div>
+        )}
       </div>
 
       <Card>
-        <CardContent className="space-y-5 pt-6">
-          <div
-            className="flex flex-wrap gap-2"
-            role="group"
-            aria-label="Search input mode"
-          >
-            <button
-              type="button"
-              onClick={() => setMode("oql")}
-              aria-pressed={mode === "oql"}
-              className={`rounded px-3 py-2 text-sm ${mode === "oql" ? "bg-(--stitch-primary) text-(--stitch-on-primary)" : "bg-(--stitch-surface-low) text-(--stitch-on-surface-muted)"}`}
-            >
-              OQL
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode("filters")}
-              aria-pressed={mode === "filters"}
-              className={`rounded px-3 py-2 text-sm ${mode === "filters" ? "bg-(--stitch-primary) text-(--stitch-on-primary)" : "bg-(--stitch-surface-low) text-(--stitch-on-surface-muted)"}`}
-            >
-              Filters
-            </button>
-          </div>
-
-          <form ref={formRef} onSubmit={handleSearch} className="space-y-4">
-            {mode === "filters" ? (
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                <label className="block text-sm">
-                  Run name contains
-                  <input
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    className="mt-1 block w-full rounded bg-(--stitch-surface-low) p-2 text-(--stitch-on-surface)"
-                    maxLength={1024}
-                  />
-                </label>
-                <label className="block text-sm">
-                  {markerMode === "basic" ? "Marker" : "Marker key"}
-                  <input
-                    value={markerKey}
-                    onChange={(event) => setMarkerKey(event.target.value)}
-                    className="mt-1 block w-full rounded bg-(--stitch-surface-low) p-2 text-(--stitch-on-surface)"
-                    maxLength={1024}
-                  />
-                </label>
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="block text-sm">
-                    Marker match
-                    <select
-                      value={markerMode}
-                      onChange={(event) =>
-                        setMarkerMode(event.target.value as typeof markerMode)
-                      }
-                      className="mt-1 block w-full rounded bg-(--stitch-surface-low) p-2 text-(--stitch-on-surface)"
-                    >
-                      <option value="basic">Basic marker</option>
-                      <option value="value">Key = value</option>
-                      <option value="any">Key, any value</option>
-                    </select>
-                  </label>
-                  <label className="block text-sm">
-                    Marker value
-                    <input
-                      value={markerValue}
-                      onChange={(event) => setMarkerValue(event.target.value)}
-                      disabled={markerMode !== "value"}
-                      className="mt-1 block w-full rounded bg-(--stitch-surface-low) p-2 text-(--stitch-on-surface) disabled:opacity-50"
-                      maxLength={1024}
-                    />
-                  </label>
-                </div>
-                <label className="block text-sm">
-                  Started on or after (UTC)
-                  <input
-                    type="date"
-                    value={fromDate}
-                    onChange={(event) => setFromDate(event.target.value)}
-                    className="mt-1 block w-full rounded bg-(--stitch-surface-low) p-2 text-(--stitch-on-surface)"
-                  />
-                </label>
-                <label className="block text-sm">
-                  Started through (UTC)
-                  <input
-                    type="date"
-                    value={throughDate}
-                    onChange={(event) => setThroughDate(event.target.value)}
-                    className="mt-1 block w-full rounded bg-(--stitch-surface-low) p-2 text-(--stitch-on-surface)"
-                  />
-                </label>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <div className="block text-sm">
-                  <span id="oql-label">OQL query</span>
-                  <Suspense
-                    fallback={
-                      <textarea
-                        value={oql}
-                        onChange={(event) => setOql(event.target.value)}
-                        rows={4}
-                        maxLength={8 * 1024}
-                        placeholder={OQL_PLACEHOLDER}
-                        spellCheck={false}
-                        aria-labelledby="oql-label"
-                        aria-describedby="oql-help"
-                        className="mt-1 block w-full rounded bg-(--stitch-surface-low) p-3 font-mono text-sm text-(--stitch-on-surface)"
-                      />
-                    }
-                  >
-                    <OqlEditor
-                      value={oql}
-                      onChange={setOql}
-                      onSubmit={() => formRef.current?.requestSubmit()}
-                      placeholder={OQL_PLACEHOLDER}
-                      labelledBy="oql-label"
-                      describedBy="oql-help"
-                    />
-                  </Suspense>
-                </div>
-                <div
-                  id="oql-help"
-                  className="space-y-2 text-xs text-(--stitch-on-surface-muted)"
+        <CardContent className="p-0">
+          <form ref={formRef} onSubmit={handleSearch}>
+            <div className="space-y-3 px-6 pb-5 pt-6">
+              <div className="flex items-center justify-between gap-3">
+                <span
+                  id="oql-label"
+                  className="text-[11px] font-semibold uppercase tracking-[0.12em] text-(--stitch-on-surface-subtle)"
                 >
-                  <p>
-                    SQL-style query: <code>SELECT runs WHERE …</code>. The{" "}
-                    <code>SELECT runs</code> prefix is optional; runs is
-                    currently the only scope. Fields: <code>id</code>,{" "}
-                    <code>name</code>, <code>started_at</code>,{" "}
-                    <code>marker</code> (basic markers), and{" "}
-                    <code>marker.&lt;key&gt;</code> (key/value markers). Strings
-                    use single quotes; quote unusual keys like{" "}
-                    <code>marker."build-id"</code>. Suggestions appear as you
-                    type (<kbd>Ctrl</kbd>+<kbd>Space</kbd> opens them);{" "}
-                    <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd> runs the
-                    search.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {OQL_EXAMPLES.map((example) => (
-                      <button
-                        key={example}
-                        type="button"
-                        onClick={() => setOql(example)}
-                        className="rounded bg-(--stitch-surface-low) px-2 py-1 font-mono text-(--stitch-on-surface) hover:bg-(--stitch-surface-highest)"
-                      >
-                        {example}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                  OQL query
+                </span>
+                <span className="hidden text-xs text-(--stitch-on-surface-subtle) sm:inline">
+                  <kbd className="rounded bg-(--stitch-surface-low) px-1.5 py-0.5 font-mono">
+                    Ctrl
+                  </kbd>
+                  +
+                  <kbd className="rounded bg-(--stitch-surface-low) px-1.5 py-0.5 font-mono">
+                    Space
+                  </kbd>{" "}
+                  suggestions ·{" "}
+                  <kbd className="rounded bg-(--stitch-surface-low) px-1.5 py-0.5 font-mono">
+                    ⌘/Ctrl
+                  </kbd>
+                  +
+                  <kbd className="rounded bg-(--stitch-surface-low) px-1.5 py-0.5 font-mono">
+                    Enter
+                  </kbd>{" "}
+                  run
+                </span>
               </div>
-            )}
-
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <label className="block text-sm">
-                Sort by start time
-                <select
-                  value={direction}
-                  onChange={(event) =>
-                    setDirection(event.target.value as typeof direction)
-                  }
-                  className="mt-1 block rounded bg-(--stitch-surface-low) p-2 text-(--stitch-on-surface)"
-                >
-                  <option value="desc">Newest first</option>
-                  <option value="asc">Oldest first</option>
-                </select>
-              </label>
-              <button
-                type="submit"
-                className="inline-flex items-center gap-2 rounded px-4 py-2 text-sm font-semibold text-(--stitch-on-primary)"
-                style={{
-                  backgroundImage:
-                    "linear-gradient(135deg, var(--stitch-primary), var(--stitch-primary-strong))",
-                }}
+              <Suspense
+                fallback={
+                  <textarea
+                    value={oql}
+                    onChange={(event) => setOql(event.target.value)}
+                    rows={5}
+                    maxLength={8 * 1024}
+                    placeholder={OQL_PLACEHOLDER}
+                    spellCheck={false}
+                    aria-labelledby="oql-label"
+                    aria-describedby="oql-help"
+                    className="block w-full rounded-md bg-(--stitch-surface-low) p-3 font-mono text-sm text-(--stitch-on-surface)"
+                  />
+                }
               >
-                <Search className="h-4 w-4" />
-                Search runs
-              </button>
-            </div>
-            {formError && (
-              <p role="alert" className="text-sm text-(--status-failure)">
-                {formError}
+                <OqlEditor
+                  value={oql}
+                  onChange={setOql}
+                  onSubmit={() => formRef.current?.requestSubmit()}
+                  placeholder={OQL_PLACEHOLDER}
+                  labelledBy="oql-label"
+                  describedBy="oql-help"
+                />
+              </Suspense>
+              <p
+                id="oql-help"
+                className="text-sm text-(--stitch-on-surface-muted)"
+              >
+                <code className="font-mono">SELECT runs WHERE …</code> — the{" "}
+                <code className="font-mono">SELECT runs</code> prefix is
+                optional and a blank query lists every run. Fields:{" "}
+                <code className="font-mono">id</code>,{" "}
+                <code className="font-mono">name</code>,{" "}
+                <code className="font-mono">started_at</code>,{" "}
+                <code className="font-mono">marker</code> (basic markers) and{" "}
+                <code className="font-mono">marker.&lt;key&gt;</code> (key/value
+                markers). Strings use single quotes; quote unusual keys like{" "}
+                <code className="font-mono">marker."build-id"</code>.
               </p>
-            )}
+            </div>
+
+            <div className="flex flex-col gap-4 bg-(--stitch-surface-low) px-6 py-4 lg:flex-row lg:items-center lg:justify-between">
+              <div className="min-w-0 space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-(--stitch-on-surface-subtle)">
+                  Examples
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {OQL_EXAMPLES.map((example) => (
+                    <button
+                      key={example}
+                      type="button"
+                      onClick={() => setOql(example)}
+                      className="rounded border border-(--stitch-outline) bg-(--stitch-surface-card) px-3 py-1 text-left font-mono text-xs text-(--stitch-on-surface-muted) transition-colors hover:border-(--stitch-primary) hover:text-(--stitch-primary) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--stitch-primary)"
+                    >
+                      {example}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-3">
+                <label className="flex items-center gap-2 text-sm text-(--stitch-on-surface-muted)">
+                  <ArrowUpDown className="h-4 w-4" aria-hidden="true" />
+                  <span className="sr-only">Sort by start time</span>
+                  <select
+                    value={direction}
+                    onChange={(event) =>
+                      setDirection(event.target.value as typeof direction)
+                    }
+                    aria-label="Sort by start time"
+                    className="rounded-md bg-(--stitch-surface-card) px-3 py-2 text-sm text-(--stitch-on-surface) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--stitch-primary)"
+                  >
+                    <option value="desc">Newest first</option>
+                    <option value="asc">Oldest first</option>
+                  </select>
+                </label>
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium text-(--stitch-on-primary) shadow-sm transition-all hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--stitch-primary) focus-visible:ring-offset-2"
+                  style={{
+                    backgroundImage:
+                      "linear-gradient(135deg, var(--stitch-primary), var(--stitch-primary-end))",
+                  }}
+                >
+                  <Search className="h-4 w-4" />
+                  Search runs
+                </button>
+              </div>
+            </div>
           </form>
         </CardContent>
       </Card>
@@ -537,20 +382,24 @@ export default function ExplorePage() {
       {error && (
         <Card className="border border-(--status-failure-border) bg-(--status-failure-soft)">
           <CardContent className="space-y-2 py-4">
-            <p className="flex items-center gap-2 text-(--status-failure)">
-              <AlertCircle className="h-5 w-5" />
-              {error.error ?? "Search failed"}
-            </p>
-            {diagnostics.map((diagnostic, index) => (
-              <p
-                key={`${diagnostic.code}-${index}`}
-                className="text-sm text-(--status-failure)"
-              >
-                {diagnostic.code}: {diagnostic.message}
-                {diagnostic.start !== undefined &&
-                  ` (UTF-8 bytes ${diagnostic.start}–${diagnostic.end ?? diagnostic.start})`}
-              </p>
-            ))}
+            <div className="flex items-center gap-2 text-(--status-failure)">
+              <AlertCircle className="h-5 w-5 shrink-0" />
+              <span className="font-medium">
+                {error.error ?? "Search failed"}
+              </span>
+            </div>
+            {diagnostics.length > 0 && (
+              <ul className="space-y-1 pl-7 text-sm text-(--status-failure)">
+                {diagnostics.map((diagnostic, index) => (
+                  <li key={`${diagnostic.code}-${index}`}>
+                    {diagnostic.message}{" "}
+                    <span className="font-mono text-xs opacity-75">
+                      {diagnostic.code}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </CardContent>
         </Card>
       )}
@@ -558,7 +407,7 @@ export default function ExplorePage() {
       {showDeleteConfirm && (
         <Dialog
           title="Delete Test Runs"
-          text={`Delete ${selectedRuns.size} selected run${selectedRuns.size === 1 ? "" : "s"}? This action cannot be undone.`}
+          text={`Are you sure you want to delete ${selectedRuns.size} test run${selectedRuns.size === 1 ? "" : "s"}? This action cannot be undone.`}
           icon={<AlertCircle className="h-5 w-5" />}
           onConfirm={() => void handleDeleteSelected()}
           onCancel={() => {
@@ -582,110 +431,120 @@ export default function ExplorePage() {
 
       <Card>
         <CardContent className="p-0">
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-(--stitch-surface-low) px-5 py-4">
-            <div>
-              <h2 className="font-semibold text-(--stitch-on-surface)">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-(--stitch-surface-low) px-6 py-4">
+            <div className="space-y-1">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-(--stitch-on-surface-subtle)">
                 Matching runs
-              </h2>
+              </p>
               <p className="text-sm text-(--stitch-on-surface-muted)">
                 {loading
                   ? "Searching…"
-                  : `${result?.runs.length ?? 0} runs on this page · Page ${pageIndex + 1}`}
+                  : error
+                    ? "Search did not complete"
+                    : `${pageRuns.length} run${pageRuns.length === 1 ? "" : "s"} on page ${pageIndex + 1}`}
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              {selectedRuns.size > 0 && !loading && (
-                <>
-                  <MarkerEditor
-                    runs={selected}
-                    onUpdated={handleMarkersUpdated}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowDeleteConfirm(true)}
-                    className="inline-flex items-center gap-2 rounded bg-(--status-failure) px-3 py-2 text-sm text-white"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                    Delete ({selectedRuns.size})
-                  </button>
-                </>
-              )}
-              {loading && (
-                <LoaderCircle
-                  className="h-5 w-5 animate-spin text-(--stitch-primary)"
-                  aria-label="Searching"
-                />
-              )}
-            </div>
+            {loading && (
+              <LoaderCircle
+                className="h-5 w-5 animate-spin text-(--stitch-primary)"
+                aria-label="Searching"
+              />
+            )}
           </div>
 
-          {!loading && result?.runs.length === 0 ? (
-            <div className="px-6 py-12 text-center">
-              <p className="font-medium text-(--stitch-on-surface)">
-                No matching runs
-              </p>
+          {!loading && pageRuns.length === 0 ? (
+            <div className="py-12 text-center">
+              <SearchX className="mx-auto h-12 w-12 text-(--stitch-on-surface-muted)" />
+              <h3 className="mt-2 text-sm font-medium text-(--stitch-on-surface)">
+                {error ? "No results" : "No matching runs"}
+              </h3>
               <p className="mt-1 text-sm text-(--stitch-on-surface-muted)">
-                Try changing your filters or OQL expression.
+                {error
+                  ? "Fix the error above and search again."
+                  : "Try broadening your OQL query."}
               </p>
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] divide-y divide-(--stitch-outline)">
+              <table className="w-full min-w-[760px] table-auto divide-y divide-(--stitch-outline)">
                 <thead className="bg-(--stitch-surface-card)">
-                  <tr className="text-left text-xs uppercase text-(--stitch-on-surface-muted)">
-                    <th className="w-12 px-4 py-3">
+                  <tr>
+                    <th scope="col" className="w-12 px-6 py-3 text-left">
                       <input
                         type="checkbox"
-                        checked={
-                          (result?.runs.length ?? 0) > 0 &&
-                          selectedRuns.size === result?.runs.length
-                        }
+                        checked={allSelected}
                         onChange={togglePageSelection}
                         disabled={loading}
+                        className={checkboxClass}
                         aria-label="Select all runs on this page"
                       />
                     </th>
-                    <th className="px-4 py-3">Run</th>
-                    <th className="px-4 py-3">Started (UTC)</th>
-                    <th className="px-4 py-3">Markers</th>
+                    <th scope="col" className={headerCell}>
+                      Run Name
+                    </th>
+                    <th scope="col" className={`${headerCell} min-w-72`}>
+                      <div className="flex items-center">
+                        <Tag className="mr-1 h-4 w-4 text-(--stitch-primary)" />
+                        Markers
+                      </div>
+                    </th>
+                    <th scope="col" className={`${headerCell} w-56`}>
+                      <div className="flex items-center">
+                        <Clock className="mr-1 h-4 w-4" />
+                        Started (UTC)
+                      </div>
+                    </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-(--stitch-outline)">
-                  {(result?.runs ?? []).map((run) => (
+                <tbody className="divide-y divide-(--stitch-outline) bg-(--stitch-surface-card)">
+                  {pageRuns.map((run) => (
                     <tr
                       key={run.id}
-                      className="align-top hover:bg-(--stitch-surface-low)"
+                      className="transition-colors hover:bg-(--stitch-surface-low)"
                     >
-                      <td className="px-4 py-4">
+                      <td className="w-12 px-6 py-4">
                         <input
                           type="checkbox"
                           checked={selectedRuns.has(run.id)}
                           onChange={() => toggleRun(run.id)}
                           disabled={loading}
+                          className={checkboxClass}
                           aria-label={`Select run ${run.name || run.id}`}
                         />
                       </td>
-                      <td className="px-4 py-4">
+                      <td className="max-w-152 whitespace-normal wrap-break-word px-6 py-4">
                         <Link
                           to={`/runs/${encodeURIComponent(run.id)}`}
-                          className="font-medium text-(--stitch-primary) hover:underline"
+                          className="rounded font-medium text-(--stitch-primary) hover:underline focus:outline-none focus:ring-2 focus:ring-(--stitch-primary) focus:ring-offset-2"
                         >
                           {run.name || "Unnamed run"}
                         </Link>
-                        <p className="mt-1 break-all font-mono text-xs text-(--stitch-on-surface-muted)">
+                        <p className="mt-1 break-all font-mono text-xs text-(--stitch-on-surface-subtle)">
                           {run.id}
                         </p>
                       </td>
-                      <td className="whitespace-nowrap px-4 py-4 text-sm text-(--stitch-on-surface-muted)">
-                        {run.startTime
-                          ? new Date(run.startTime).toLocaleString(undefined, {
-                              timeZone: "UTC",
-                              timeZoneName: "short",
-                            })
-                          : "Not recorded"}
-                      </td>
-                      <td className="max-w-xl px-4 py-4">
+                      <td className="min-w-72 max-w-xl whitespace-normal wrap-break-word px-6 py-4">
                         <MarkerChips markers={run.markers} />
+                      </td>
+                      <td className="whitespace-nowrap px-6 py-4 text-sm text-(--stitch-on-surface-muted)">
+                        {run.startTime ? (
+                          <div className="flex flex-col">
+                            <span>
+                              {new Date(run.startTime).toLocaleDateString(
+                                undefined,
+                                { timeZone: "UTC" },
+                              )}
+                            </span>
+                            <span className="text-xs">
+                              {new Date(run.startTime).toLocaleTimeString(
+                                undefined,
+                                { timeZone: "UTC" },
+                              )}
+                            </span>
+                          </div>
+                        ) : (
+                          "N/A"
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -694,23 +553,23 @@ export default function ExplorePage() {
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-3 bg-(--stitch-surface-card) px-5 py-4">
+          <div className="flex items-center justify-between gap-3 bg-(--stitch-surface-low) px-6 py-3">
             <button
               type="button"
               onClick={goToPreviousPage}
               disabled={pageIndex === 0 || loading}
-              className="inline-flex items-center gap-1 rounded px-3 py-2 text-sm text-(--stitch-on-surface-muted) hover:bg-(--stitch-surface-low) disabled:opacity-40"
+              className={pagerButton}
             >
               <ChevronLeft className="h-4 w-4" /> Previous
             </button>
-            <span className="text-xs text-(--stitch-on-surface-muted)">
-              Up to {PAGE_SIZE} results per page
+            <span className="text-xs text-(--stitch-on-surface-subtle)">
+              Page {pageIndex + 1} · up to {PAGE_SIZE} runs per page
             </span>
             <button
               type="button"
               onClick={goToNextPage}
               disabled={!result?.pagination.hasMore || loading}
-              className="inline-flex items-center gap-1 rounded px-3 py-2 text-sm text-(--stitch-on-surface-muted) hover:bg-(--stitch-surface-low) disabled:opacity-40"
+              className={pagerButton}
             >
               Next <ChevronRight className="h-4 w-4" />
             </button>
