@@ -4,7 +4,7 @@ import TestRunDetailPage from "./TestRunDetailPage";
 import TestRunTimelinePage from "./TestRunTimelinePage";
 import TestTrendsPage from "./TestTrendsPage";
 import { MarkerStatsPage } from "./MarkerStatsPage";
-import { MarkerBrowsePage } from "./MarkerBrowsePage";
+import { FiltersPage } from "./FiltersPage";
 import { TestMapPage } from "./TestMapPage";
 import { RawMessagesPage } from "./RawMessagesPage";
 import { RawMessagesRunsPage } from "./RawMessagesRunsPage";
@@ -18,7 +18,7 @@ export {
   TestRunTimelinePage,
   TestTrendsPage,
   MarkerStatsPage,
-  MarkerBrowsePage,
+  FiltersPage,
   TestMapPage,
   RawMessagesPage,
   RawMessagesRunsPage,

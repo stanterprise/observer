@@ -67,15 +67,15 @@ export function Layout() {
                 <span className="sm:hidden">Home</span>
               </Link>
               <Link
-                to="/markers"
+                to="/filters"
                 className={cn(
                   "px-3 py-2 rounded-md text-sm font-medium transition-colors",
-                  isActive("/markers") || isActive("/marker/")
+                  isActive("/filters")
                     ? "bg-(--stitch-primary-soft) text-(--stitch-primary)"
                     : "text-(--stitch-on-surface-muted) hover:text-(--stitch-on-surface) hover:bg-(--stitch-surface-low)",
                 )}
               >
-                Markers
+                Filters
               </Link>
               <Link
                 to="/explore"

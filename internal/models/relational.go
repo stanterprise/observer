@@ -279,6 +279,20 @@ func (RunEndBarrierArrival) TableName() string {
 	return "run_end_barrier_arrivals"
 }
 
+// SavedFilter maps to saved_filters: a named, reusable OQL search query.
+type SavedFilter struct {
+	ID        string    `gorm:"column:id;type:text;primaryKey" json:"id"`
+	Name      *string   `gorm:"column:name;type:text" json:"name"`
+	Scope     string    `gorm:"column:scope;type:text;not null" json:"scope"`
+	OQL       string    `gorm:"column:oql;type:text;not null" json:"oql"`
+	CreatedAt time.Time `gorm:"column:created_at;not null;index:idx_saved_filters_created_at,sort:desc" json:"createdAt"`
+	UpdatedAt time.Time `gorm:"column:updated_at;not null" json:"updatedAt"`
+}
+
+func (SavedFilter) TableName() string {
+	return "saved_filters"
+}
+
 // ModelsForMigration lists models in schema creation order.
 func ModelsForMigration() []interface{} {
 	return []interface{}{
@@ -292,5 +306,6 @@ func ModelsForMigration() []interface{} {
 		&RunStat{},
 		&RunEndBarrier{},
 		&RunEndBarrierArrival{},
+		&SavedFilter{},
 	}
 }

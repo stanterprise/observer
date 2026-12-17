@@ -11,7 +11,36 @@ query or page changes.
 
 The API is part of the existing API service. It adds no service, authentication,
 or authorization layer; it follows the same deployment exposure as the other
-REST routes. Projects and saved Filters are future views, not access grants.
+REST routes. Projects are a future view, not an access grant.
+
+## Saved filters
+
+Choose **Save as filter** in Explore to store the current editor query, with an
+optional name, as a reusable filter. The **Filters** page at `/filters`
+(replacing the former Markers browse page; `/markers` redirects there) lists
+filters newest first with their created and updated times, and lets you open a
+filter in Explore, edit its name and OQL, create a new one, or delete it.
+Deleting a filter never affects test runs. Marker statistics remain available
+at `/markers/stats` through marker chips.
+
+Filters store OQL text verbatim, so relative times such as
+`NOW() - INTERVAL '7 days'` are re-evaluated each time the filter is opened.
+OQL is validated by the same parser as search before it is saved; invalid
+queries return HTTP 400 with `diagnostics`. Filters are shared by everyone who
+can reach the API—there are no owners or permissions.
+
+| Method   | Path                | Body / response                                               |
+| -------- | ------------------- | ------------------------------------------------------------- |
+| `GET`    | `/api/filters`      | `{filters: [...], count}`                                     |
+| `POST`   | `/api/filters`      | `{name?, scope?, oql}` → `201` with the filter                |
+| `GET`    | `/api/filters/{id}` | the filter, or `404`                                          |
+| `PUT`    | `/api/filters/{id}` | `{name?, scope?, oql}` replaces both fields → `200`, or `404` |
+| `DELETE` | `/api/filters/{id}` | `204`, or `404`                                               |
+
+A filter is `{id, name, scope, oql, createdAt, updatedAt}`. A blank or missing
+name is stored as `null` (shown as “Untitled filter”); names are limited to 200
+characters. `scope` defaults to `runs` and must agree with a `SELECT` clause.
+Migration `000006` creates the PostgreSQL `saved_filters` table.
 
 ## Structured query
 

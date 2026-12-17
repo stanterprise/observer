@@ -12,7 +12,7 @@ export type MarkerMutationResult = {
   missingRunIds: string[];
 };
 
-export function MarkerLabel({ marker }: { marker: Marker }) {
+function MarkerLabel({ marker }: { marker: Marker }) {
   return (
     <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
       <span>{marker.key}</span>

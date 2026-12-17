@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 import { Layout } from "./components/Layout";
 
 import {
@@ -8,7 +8,7 @@ import {
   TestRunsPage,
   TestTrendsPage,
   MarkerStatsPage,
-  MarkerBrowsePage,
+  FiltersPage,
   TestMapPage,
   RawMessagesPage,
   RawMessagesRunsPage,
@@ -33,7 +33,8 @@ function App() {
             <Route path=":runId/raw-messages" element={<RawMessagesPage />} />
           </Route>
           <Route path="tests/:testId/trends" element={<TestTrendsPage />} />
-          <Route path="markers" element={<MarkerBrowsePage />} />
+          <Route path="filters" element={<FiltersPage />} />
+          <Route path="markers" element={<Navigate to="/filters" replace />} />
           <Route path="style-guide" element={<StyleGuidePage />} />
           <Route path="markers/stats" element={<MarkerStatsPage />} />
         </Route>

@@ -81,6 +81,7 @@ func main() {
 	postgresHandler := api.NewPostgresHandler(pgRepo, logger)
 	postgresAttachmentHandler := api.NewPostgresAttachmentHandler(pgRepo, storageDriver, logger)
 	searchHandler := api.NewSearchHandler(search.NewEngine(pgDB.DB), logger)
+	filterHandler := api.NewFilterHandler(pgRepo, logger)
 
 	// Initialize WebSocket hub
 	hub := websocket.NewHub(logger)
@@ -150,6 +151,8 @@ REST API:
   GET  /api/tests/{id}      - Get specific test case with steps
   GET  /api/runs            - List all test runs
   GET  /api/runs/{runId}    - Get run details with statistics
+  GET  /api/filters         - List saved OQL filters (POST to create)
+  GET  /api/filters/{id}    - Get a saved filter (PUT to update, DELETE to remove)
 `); err != nil {
 			logger.Debug("failed to write API index response", "error", err)
 		}
@@ -159,6 +162,7 @@ REST API:
 	postgresHandler.RegisterRoutes(router)
 	postgresAttachmentHandler.RegisterRoutes(router)
 	searchHandler.RegisterRoutes(router)
+	filterHandler.RegisterRoutes(router)
 
 	addr := ":" + *port
 

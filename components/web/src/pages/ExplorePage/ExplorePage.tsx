@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Filter,
   LoaderCircle,
   Search,
   SearchX,
@@ -22,8 +23,14 @@ import { apiUrl } from "@/lib/config";
 import { Card, CardContent } from "@/components/Card";
 import { MarkerChips, MarkerEditor } from "@/components/Markers";
 import Dialog from "@/components/Dialog";
+import { FilterDialog } from "@/components/FilterDialog";
 import { PageTitle } from "@/components/PageTitle";
 import type { TestRun } from "@/types/testRun";
+import {
+  createFilter,
+  filterDisplayName,
+  type SavedFilter,
+} from "@/lib/filters";
 
 type SearchRequest = {
   scope: "runs";
@@ -78,6 +85,8 @@ export default function ExplorePage() {
   const [selectedRuns, setSelectedRuns] = useState<Set<string>>(new Set());
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [showSaveFilter, setShowSaveFilter] = useState(false);
+  const [savedFilter, setSavedFilter] = useState<SavedFilter | null>(null);
 
   useEffect(() => {
     const urlQuery = searchParams.get("q") ?? "";
@@ -363,7 +372,24 @@ export default function ExplorePage() {
                   ))}
                 </div>
               </div>
-              <div className="flex shrink-0">
+              <div className="flex shrink-0 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSavedFilter(null);
+                    setShowSaveFilter(true);
+                  }}
+                  disabled={oql.trim() === ""}
+                  title={
+                    oql.trim() === ""
+                      ? "Enter a query to save it as a filter"
+                      : "Save this query as a reusable filter"
+                  }
+                  className="inline-flex items-center gap-2 rounded-md border border-(--stitch-outline) bg-(--stitch-surface-card) px-4 py-2 text-sm font-medium text-(--stitch-on-surface) transition-colors hover:bg-(--stitch-surface-highest) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--stitch-primary) disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Filter className="h-4 w-4" />
+                  Save as filter
+                </button>
                 <button
                   type="submit"
                   className="inline-flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium text-(--stitch-on-primary) shadow-sm transition-all hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--stitch-primary) focus-visible:ring-offset-2"
@@ -380,6 +406,39 @@ export default function ExplorePage() {
           </form>
         </CardContent>
       </Card>
+
+      {savedFilter && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-(--status-success-border) bg-(--status-success-soft) px-4 py-3 text-sm text-(--status-success)"
+        >
+          <span>
+            Saved filter{" "}
+            <span className="font-semibold">
+              {filterDisplayName(savedFilter)}
+            </span>
+            .
+          </span>
+          <Link to="/filters" className="font-medium underline">
+            View filters
+          </Link>
+        </div>
+      )}
+
+      {showSaveFilter && (
+        <FilterDialog
+          title="Save as filter"
+          description="Save the current query so it can be reopened from the Filters page."
+          confirmLabel="Save filter"
+          initialOql={oql.trim()}
+          onClose={() => setShowSaveFilter(false)}
+          onSave={async (input) => {
+            const filter = await createFilter(input);
+            setSavedFilter(filter);
+            setShowSaveFilter(false);
+          }}
+        />
+      )}
 
       {error && (
         <Card className="border border-(--status-failure-border) bg-(--status-failure-soft)">

@@ -63,6 +63,8 @@ Migration [`000003_run_end_barriers`](../../migrations/000003_run_end_barriers.u
 
 A partial index `idx_run_end_barriers_open` on `first_marker_at WHERE finalized_at IS NULL` serves the sweeper. A barrier is finalized when `partitions_expected` arrivals exist, or by the sweeper with `partial = true`. See [Data flow](02-dataflow.md#run-end-barrier). Apply the migration before the new processor image runs.
 
+`saved_filters` (`id`, nullable `name`, `scope`, `oql`, `created_at`, `updated_at`; index `idx_saved_filters_created_at`) stores reusable OQL queries saved from Explore. See [Run Search](../search.md#saved-filters).
+
 ## MongoDB Live Steps
 
 MongoDB stores transient live step data in the `live_steps` collection, one document per step. It is not the durable run-data store; completed run records remain in PostgreSQL, and a lost or expired document only affects a test that is still running.

@@ -159,3 +159,59 @@ it("loads and shares OQL from the URL", async () => {
     ).get("q"),
   ).toBe("SELECT runs LIMIT 2");
 });
+
+it("saves the editor query as a named filter", async () => {
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === apiUrl("/filters")) {
+      const body = JSON.parse(String(init?.body)) as {
+        name: string;
+        oql: string;
+      };
+      return new Response(
+        JSON.stringify({
+          id: "filter-1",
+          name: body.name.trim(),
+          scope: "runs",
+          oql: body.oql,
+          createdAt: "2026-12-16T00:00:00Z",
+          updatedAt: "2026-12-16T00:00:00Z",
+        }),
+        { status: 201 },
+      );
+    }
+    return new Response(
+      JSON.stringify({ runs: [], pagination: { limit: 50, hasMore: false } }),
+    );
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  render(
+    <MemoryRouter initialEntries={["/explore"]}>
+      <ExplorePage />
+    </MemoryRouter>,
+  );
+  const saveButton = screen.getByRole("button", { name: "Save as filter" });
+  expect(saveButton).toBeDisabled();
+
+  fireEvent.change(await screen.findByRole("textbox", { name: "OQL query" }), {
+    target: { value: "SELECT runs WHERE marker = 'nightly'" },
+  });
+  fireEvent.click(saveButton);
+  fireEvent.change(screen.getByLabelText("Name (optional)"), {
+    target: { value: "Nightly" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save filter" }));
+
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    "Saved filter Nightly.",
+  );
+  const saveCall = fetchMock.mock.calls.find(
+    ([url]) => url === apiUrl("/filters"),
+  );
+  expect(saveCall?.[1]?.method).toBe("POST");
+  expect(JSON.parse(String(saveCall?.[1]?.body))).toEqual({
+    scope: "runs",
+    name: "Nightly",
+    oql: "SELECT runs WHERE marker = 'nightly'",
+  });
+});

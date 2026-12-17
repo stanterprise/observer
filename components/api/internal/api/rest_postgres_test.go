@@ -871,6 +871,7 @@ func modelsForPostgresHandlerTests() []interface{} {
 		&m.TestAttempt{},
 		&m.Attachment{},
 		&m.RunStat{},
+		&m.SavedFilter{},
 	}
 }
 
