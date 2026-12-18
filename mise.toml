@@ -436,7 +436,7 @@ run = "helm push \"${HELM_PACKAGE_PATH:?Set HELM_PACKAGE_PATH}\" \"oci://${HELM_
 
 [tasks."helm:repo:index"]
 description = "Generate the Helm repository index at HELM_REPOSITORY_URL"
-run = "helm repo index . --url \"${HELM_REPOSITORY_URL:?Set HELM_REPOSITORY_URL}\""
+run = "helm repo index \"${HELM_REPOSITORY_DIR:-.}\" --url \"${HELM_REPOSITORY_URL:?Set HELM_REPOSITORY_URL}\""
 
 [tasks."helm:repos"]
 description = "Add or update Helm chart repositories"

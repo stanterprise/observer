@@ -19,6 +19,10 @@ The Observer Helm chart lives in `charts/observer/` and defaults to distributed 
 - **OCI Registry**: `oci://ghcr.io/stanterprise/observer/charts/observer`
 - **GitHub Pages Repository**: `https://stanterprise.github.io/observer/`
 
+Publishing to GitHub Pages runs after the OCI push. It adds the chart to the
+existing `gh-pages` packages and regenerates the index, keeping older versions
+installable. If only the Pages job fails, the OCI chart is already available.
+
 ## Versioning Policy
 
 - Tagged releases publish clean semantic chart versions.
