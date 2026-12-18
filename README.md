@@ -23,6 +23,7 @@ The [Observer documentation website](https://observer.stanterprise.com/) is the 
 - Ingestion receives reporter events over gRPC and publishes them to NATS JetStream.
 - The processor persists durable run data to PostgreSQL and uses MongoDB only for live in-flight step buffering.
 - The API provides REST queries and an optional NATS-backed WebSocket event relay.
+- Query executes run searches against PostgreSQL behind the existing API origin.
 - The web UI consumes the API and live event stream.
 
 For component internals, see [`docs/architecture/`](docs/architecture/) and the service READMEs in [`components/`](components/). GraphQL, authentication/OIDC, metrics, Kafka, and non-Playwright reporters are not currently supported interfaces; see the [public roadmap](https://observer.stanterprise.com/docs/roadmap/) for planned work.
@@ -84,6 +85,7 @@ This builds:
 - `bin/ingestion` - Ingestion service
 - `bin/processor` - Processor service
 - `bin/api` - API service
+- `bin/query` - Search and completion service
 - `bin/migrate` - PostgreSQL migrations
 
 ### Run Individual Components
@@ -93,6 +95,11 @@ This builds:
 mise run infra:mongo:up
 docker compose up -d postgres
 mise run infra:nats:up
+
+# Apply migrations, then start Query in its own terminal.
+export POSTGRES_DSN='postgres://observer:password@localhost:5432/observer?sslmode=disable'
+./bin/migrate
+QUERY_BIND_HOST=127.0.0.1 METRICS_PORT=127.0.0.1:9093 ./bin/query
 
 # Ingestion (stateless, publishes to NATS)
 OBSERVER_MODE=local NATS_URL='nats://localhost:4222' ./bin/ingestion
@@ -122,6 +129,7 @@ The test suite uses an in-process `bufconn` listener (no external ports) and val
 - `mise run build:ingestion` – Build ingestion service
 - `mise run build:processor` – Build processor service
 - `mise run build:api` – Build API service
+- `mise run build:query` – Build Query service
 - `mise run build:all` – Build all Go components
 
 **Docker Images:**

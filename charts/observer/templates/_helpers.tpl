@@ -347,7 +347,7 @@ Takes: path (for the message), env (the user env map) and managed (variable -> v
 {{- end }}
 
 {{/*
-Validate processor/ingestion tuning, rollout, telemetry and autoscaling values that
+Validate tuning, rollout, telemetry and autoscaling values that
 values.schema.json cannot express.
 */}}
 {{- define "observer.validateTuning" -}}
@@ -355,7 +355,7 @@ values.schema.json cannot express.
 {{- $ingestion := .Values.distributed.ingestion -}}
 {{- $managedProcessor := dict "NATS_PARTITIONS" "distributed.processor.nats.partitions" "NATS_LEGACY_DRAIN" "distributed.processor.nats.legacyDrain" "NATS_SUBJECT_PREFIX" "distributed.ingestion.env.NATS_SUBJECT_PREFIX" "METRICS_PORT" "distributed.processor.metrics.port" "PROCESSOR_SHUTDOWN_TIMEOUT" "distributed.processor.shutdownTimeout" -}}
 {{- $managedIngestion := dict "NATS_PARTITIONS" "distributed.ingestion.nats.partitions" "METRICS_PORT" "distributed.ingestion.metrics.port" -}}
-{{- $managedGlobal := dict "NATS_PARTITIONS" "distributed.processor.nats.partitions and distributed.ingestion.nats.partitions" "NATS_LEGACY_DRAIN" "distributed.processor.nats.legacyDrain" "METRICS_PORT" "distributed.processor.metrics.port and distributed.ingestion.metrics.port" "PROCESSOR_SHUTDOWN_TIMEOUT" "distributed.processor.shutdownTimeout" -}}
+{{- $managedGlobal := dict "NATS_PARTITIONS" "distributed.processor.nats.partitions and distributed.ingestion.nats.partitions" "NATS_LEGACY_DRAIN" "distributed.processor.nats.legacyDrain" "METRICS_PORT" "the respective distributed workload's metrics.port" "PROCESSOR_SHUTDOWN_TIMEOUT" "distributed.processor.shutdownTimeout" -}}
 {{- include "observer.validateNoManagedTuningEnv" (dict "path" "distributed.processor.env" "env" $processor.env "managed" $managedProcessor) -}}
 {{- include "observer.validateNoManagedTuningEnv" (dict "path" "distributed.ingestion.env" "env" $ingestion.env "managed" $managedIngestion) -}}
 {{- include "observer.validateNoManagedTuningEnv" (dict "path" "extraEnv" "env" .Values.extraEnv "managed" $managedGlobal) -}}
@@ -399,7 +399,7 @@ values.schema.json cannot express.
 {{- if or (eq $ingestionMetricsPort $grpcPort) (eq $ingestionMetricsPort $healthPort) -}}
 {{- fail (printf "distributed.ingestion.metrics.port (%d) collides with the ingestion gRPC port (%d, env PORT) or health port (%d, env HEALTH_PORT)" $ingestionMetricsPort $grpcPort $healthPort) -}}
 {{- end -}}
-{{- range $name := list "processor" "ingestion" -}}
+{{- range $name := list "processor" "ingestion" "query" -}}
 {{- $workload := index $.Values.distributed $name -}}
 {{- if and (include "observer.serviceMonitorEnabled" $workload) (not (include "observer.metricsServiceEnabled" $workload)) -}}
 {{- fail (printf "distributed.%s.metrics.serviceMonitor.enabled=true requires distributed.%s.metrics.service.enabled=true" $name $name) -}}
@@ -415,6 +415,38 @@ values.schema.json cannot express.
 {{- if gt (int $keda.minReplicas) (int $keda.maxReplicas) -}}
 {{- fail (printf "distributed.processor.keda.minReplicas (%d) must not exceed distributed.processor.keda.maxReplicas (%d)" (int $keda.minReplicas) (int $keda.maxReplicas)) -}}
 {{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/* Query DNS name shared by the API and the HTTP Service. */}}
+{{- define "observer.query.name" -}}
+{{- printf "%s-query" (include "observer.fullname" . | trunc 57 | trimSuffix "-") -}}
+{{- end }}
+
+{{- define "observer.validateQuery" -}}
+{{- $query := .Values.distributed.query -}}
+{{- $managed := dict
+  "PORT" "distributed.query.service.port"
+  "METRICS_PORT" "distributed.query.metrics.port"
+  "QUERY_MAX_IN_FLIGHT" "distributed.query.maxInFlight"
+  "POSTGRES_MAX_OPEN_CONNS" "distributed.query.postgres.maxOpenConns"
+  "POSTGRES_MAX_IDLE_CONNS" "distributed.query.postgres.maxIdleConns"
+  "POSTGRES_CONN_MAX_LIFETIME" "distributed.query.postgres.connMaxLifetime"
+  "DATABASE_URL" "distributed.query.postgres.existingSecret, runtime.existingSecret, or canonical PostgreSQL values"
+  "QUERY_BIND_HOST" "the chart's ClusterIP Service"
+-}}
+{{- include "observer.validateNoManagedConnectionEnv" (dict "path" "distributed.query.env" "env" $query.env) -}}
+{{- include "observer.validateNoManagedTuningEnv" (dict "path" "distributed.query.env" "env" $query.env "managed" $managed) -}}
+{{- range $path, $env := dict "distributed.api.env" .Values.distributed.api.env "extraEnv" .Values.extraEnv -}}
+{{- if hasKey ($env | default dict) "QUERY_BACKEND_URL" -}}
+{{- fail (printf "%s.QUERY_BACKEND_URL is managed by the chart and points to the private Query Service" $path) -}}
+{{- end -}}
+{{- end -}}
+{{- if eq (int $query.service.port) (include "observer.metricsPort" $query | int) -}}
+{{- fail "distributed.query.service.port must differ from distributed.query.metrics.port" -}}
+{{- end -}}
+{{- if gt (int $query.postgres.maxIdleConns) (int $query.postgres.maxOpenConns) -}}
+{{- fail "distributed.query.postgres.maxIdleConns must not exceed distributed.query.postgres.maxOpenConns" -}}
 {{- end -}}
 {{- end }}
 
@@ -459,6 +491,7 @@ Validate distributed-mode configuration before rendering resources.
 {{- include "observer.validateNoManagedIngestionAuthEnv" (dict "path" "extraEnv" "env" (.Values.extraEnv | default dict)) -}}
 {{- include "observer.validateNatsReadiness" . -}}
 {{- include "observer.validateTuning" . -}}
+{{- include "observer.validateQuery" . -}}
 {{- end -}}
 {{- end }}
 

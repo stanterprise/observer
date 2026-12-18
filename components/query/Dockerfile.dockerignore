@@ -1,0 +1,8 @@
+# Allowlist the repository-root build context for this image.
+*
+!go.mod
+!go.sum
+!internal
+!components/query
+**/*_test.go
+**/testdata

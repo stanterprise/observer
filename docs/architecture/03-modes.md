@@ -8,7 +8,7 @@ The Docker AIO image runs multiple internal services managed via **s6-overlay**.
 
 ### Includes
 
-- `ingestion`, `processor`, and `api` services managed by `s6-overlay`
+- `ingestion`, `processor`, `api`, and `query` services managed by `s6-overlay`
 - Embedded `nats-server`
 - Embedded MongoDB for live-step buffering
 - Embedded PostgreSQL for durable run data
@@ -40,6 +40,7 @@ Each component runs as an independent container or Kubernetes Deployment.
 - `ingestion` (gRPC entrypoint and NATS publisher)
 - `processor` (event consumer and durable PostgreSQL writer)
 - `api` (REST API and optional WebSocket relay)
+- `query` (search execution and OQL completion against PostgreSQL)
 - `web` (separate web UI service)
 - `nats` (message broker)
 - `postgres` (canonical durable run storage)
@@ -50,10 +51,25 @@ Dependencies may be embedded or external according to the Compose profile or Hel
 ### Scaling
 
 - Processors scale horizontally: the 64 partition consumers are shared by all replicas (useful replicas ≤ `ceil(partitions / workers)`). See the [scaling runbook](../PROCESSOR_RUNBOOK.md#scaling-and-sizing).
-- In AIO, ingestion, processor and API each serve metrics on their own port (9090, 9091, 9092).
+- In AIO, processor, ingestion, API, and Query serve metrics on ports 9090
+  through 9093 respectively. Query HTTP uses internal port 8082.
 - API and web services can run behind downstream load balancers.
 - NATS can be clustered independently.
 - PostgreSQL remains the source of truth for durable run data.
+
+## Query routing decision
+
+API forwards only the existing search, completion, and scope routes to
+[Query](../../components/query/README.md), so direct API clients and web clients
+keep the same origin. Saved Filters and their OQL validation remain in API.
+Compose and distributed Helm provision Query privately; AIO runs it within the
+same container. Query's separate pool and admission limit isolate process load,
+not shared database load. Direct ingress routing is deferred.
+
+The legacy `mongo` Compose profile now provisions PostgreSQL and migrations.
+Previously it depended on inactive infrastructure services and its API had no
+required PostgreSQL DSN. The profile does not install a MongoDB search backend:
+MongoDB still buffers live steps, and PostgreSQL stores durable data.
 
 ## Helm AIO distinction
 

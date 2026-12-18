@@ -1,6 +1,8 @@
 package database
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"log/slog"
@@ -11,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
@@ -97,8 +101,11 @@ func (c PostgresPoolConfig) resolve(logger *slog.Logger) (PostgresPoolConfig, er
 // it is below the default idle limit, the idle limit follows it; an idle limit that is set
 // explicitly above the open limit is lowered with a warning when the pool is created.
 func PostgresPoolConfigFromEnv() (PostgresPoolConfig, error) {
-	cfg := DefaultPostgresPoolConfig()
+	return PostgresPoolConfigFromEnvWithDefaults(DefaultPostgresPoolConfig())
+}
 
+// PostgresPoolConfigFromEnvWithDefaults applies environment overrides to the caller's pool defaults.
+func PostgresPoolConfigFromEnvWithDefaults(cfg PostgresPoolConfig) (PostgresPoolConfig, error) {
 	maxOpen, openSet, err := parsePositiveIntEnv(EnvPostgresMaxOpenConns)
 	if err != nil {
 		return PostgresPoolConfig{}, err
@@ -198,29 +205,67 @@ func ConnectPostgresWithPool(dsn string, pool PostgresPoolConfig, logger *slog.L
 		return nil, fmt.Errorf("open postgres connection: %w", err)
 	}
 
-	// Configure the underlying sql.DB connection pool.
 	sqlDB, err := db.DB()
 	if err != nil {
 		return nil, fmt.Errorf("get underlying sql.DB: %w", err)
 	}
-	sqlDB.SetMaxOpenConns(pool.MaxOpenConns)
-	sqlDB.SetMaxIdleConns(pool.MaxIdleConns)
-	sqlDB.SetConnMaxLifetime(pool.ConnMaxLifetime)
+	configurePostgresPool(sqlDB, pool)
 
 	// Verify connectivity.
 	if err := sqlDB.Ping(); err != nil {
+		if closeErr := sqlDB.Close(); closeErr != nil {
+			logger.Warn("failed to close PostgreSQL pool", "error", closeErr)
+		}
 		return nil, fmt.Errorf("ping postgres: %w", err)
 	}
 
-	logger.Info("connected to postgres",
+	logPostgresPool(logger, "connected to postgres", pool)
+	return &PostgresConnection{DB: db, logger: logger}, nil
+}
+
+// OpenPostgresReadPool opens a lazy PostgreSQL pool for read-only workloads that
+// probe connectivity separately. It never consults auto-migration settings.
+func OpenPostgresReadPool(dsn string, pool PostgresPoolConfig, logger *slog.Logger) (*PostgresConnection, error) {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	pool, err := pool.resolve(logger)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		// The driver may include the input DSN in parse errors.
+		return nil, errors.New("invalid PostgreSQL connection configuration")
+	}
+	cfg.RuntimeParams["default_transaction_read_only"] = "on"
+	sqlDB := stdlib.OpenDB(*cfg)
+	configurePostgresPool(sqlDB, pool)
+	db, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), &gorm.Config{
+		DisableAutomaticPing: true,
+		Logger:               gormlogger.Default.LogMode(gormlogger.Silent),
+	})
+	if err != nil {
+		if closeErr := sqlDB.Close(); closeErr != nil {
+			logger.Warn("failed to close postgres pool", "error", closeErr)
+		}
+		return nil, fmt.Errorf("initialize postgres read pool: %w", err)
+	}
+	logPostgresPool(logger, "configured PostgreSQL read pool", pool)
+	return &PostgresConnection{DB: db, logger: logger}, nil
+}
+
+func configurePostgresPool(db *sql.DB, pool PostgresPoolConfig) {
+	db.SetMaxOpenConns(pool.MaxOpenConns)
+	db.SetMaxIdleConns(pool.MaxIdleConns)
+	db.SetConnMaxLifetime(pool.ConnMaxLifetime)
+}
+
+func logPostgresPool(logger *slog.Logger, message string, pool PostgresPoolConfig) {
+	logger.Info(message,
 		"max_open_conns", pool.MaxOpenConns,
 		"max_idle_conns", pool.MaxIdleConns,
 		"conn_max_lifetime", pool.ConnMaxLifetime.String())
-
-	return &PostgresConnection{
-		DB:     db,
-		logger: logger,
-	}, nil
 }
 
 func ConnectPostgresWithConfig(cfg PostgresConfig, logger *slog.Logger) (*PostgresConnection, error) {

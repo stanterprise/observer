@@ -19,7 +19,9 @@ listen_addresses = '127.0.0.1'
 port = 5432
 unix_socket_directories = '$pg_socket_dir'
 EOF
-	s6-setuidgid postgres "$pg_bin_dir/pg_ctl" -D "$pg_data_dir" -w start >/dev/null
+	# Bootstrap over the Unix socket only, so the migration TCP probe cannot
+	# succeed before the application role and database have been created.
+	s6-setuidgid postgres "$pg_bin_dir/pg_ctl" -D "$pg_data_dir" -o "-c listen_addresses=" -w start >/dev/null
 	role_exists=$(s6-setuidgid postgres "$pg_bin_dir/psql" -h "$pg_socket_dir" -U postgres -d postgres -tA --set=observer_user="$pg_user" <<'EOF'
 SELECT 1 FROM pg_roles WHERE rolname = :'observer_user';
 EOF

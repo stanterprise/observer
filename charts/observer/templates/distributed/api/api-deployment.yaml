@@ -47,6 +47,8 @@ spec:
           containerPort: 8080
           protocol: TCP
         env:
+        - name: QUERY_BACKEND_URL
+          value: {{ printf "http://%s:%d" (include "observer.query.name" .) (int .Values.distributed.query.service.port) | quote }}
         - name: NATS_URL
           valueFrom:
             secretKeyRef:

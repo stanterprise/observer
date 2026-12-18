@@ -1,0 +1,143 @@
+{{- if and (eq .Values.mode "distributed") .Values.distributed.enabled }}
+{{- $query := .Values.distributed.query }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "observer.query.name" . }}
+  labels:
+    {{- include "observer.labels" . | nindent 4 }}
+    app.kubernetes.io/component: query
+spec:
+  replicas: {{ $query.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "observer.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: query
+  template:
+    metadata:
+      {{- with include "observer.podAnnotations" (dict "root" . "metrics" $query.metrics) }}
+      annotations:
+        {{- . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "observer.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: query
+    spec:
+      serviceAccountName: {{ include "observer.serviceAccountName" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+      - name: query
+        image: {{ include "observer.image" (dict "component" "query" "Values" .Values "Chart" .Chart) }}
+        imagePullPolicy: {{ include "observer.image.pullPolicy" . }}
+        securityContext:
+          {{- toYaml .Values.securityContext | nindent 10 }}
+        ports:
+        - name: http
+          containerPort: {{ $query.service.port }}
+          protocol: TCP
+        - name: metrics
+          containerPort: {{ include "observer.metricsPort" $query }}
+          protocol: TCP
+        env:
+        - name: PORT
+          value: {{ $query.service.port | quote }}
+        - name: QUERY_BIND_HOST
+          value: ""
+        - name: METRICS_PORT
+          value: {{ include "observer.metricsPort" $query | quote }}
+        - name: QUERY_MAX_IN_FLIGHT
+          value: {{ $query.maxInFlight | int | quote }}
+        - name: POSTGRES_MAX_OPEN_CONNS
+          value: {{ $query.postgres.maxOpenConns | int | quote }}
+        - name: POSTGRES_MAX_IDLE_CONNS
+          value: {{ $query.postgres.maxIdleConns | int | quote }}
+        - name: POSTGRES_CONN_MAX_LIFETIME
+          value: {{ $query.postgres.connMaxLifetime | quote }}
+        {{- if and (not $query.postgres.existingSecret) (not .Values.runtime.existingSecret) .Values.postgresql.enabled }}
+        - name: POSTGRES_HOST
+          value: {{ include "observer.postgres.host" . | quote }}
+        - name: POSTGRES_PORT
+          value: {{ include "observer.postgres.port" . | quote }}
+        - name: POSTGRES_USER
+          value: {{ include "observer.postgres.user" . | quote }}
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "postgresql.v1.secretName" .Subcharts.postgresql }}
+              key: {{ include "postgresql.v1.userPasswordKey" .Subcharts.postgresql }}
+        - name: POSTGRES_DB
+          value: {{ include "observer.postgres.db" . | quote }}
+        - name: POSTGRES_SSLMODE
+          value: disable
+        {{- else }}
+        - name: POSTGRES_DSN
+          valueFrom:
+            secretKeyRef:
+              name: {{ $query.postgres.existingSecret | default (include "observer.runtimeSecretName" .) | quote }}
+              key: POSTGRES_DSN
+        {{- end }}
+        {{- /* Do not inherit global env or envFrom, which may contain unrelated credentials. */}}
+        {{- with include "observer.renderFilteredEnv" (dict "env" $query.env) | trim }}
+        {{- . | nindent 8 }}
+        {{- end }}
+        startupProbe:
+          httpGet:
+            path: /healthz
+            port: metrics
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 36
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: metrics
+          periodSeconds: 10
+          timeoutSeconds: 5
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: metrics
+          periodSeconds: 5
+          timeoutSeconds: 3
+        resources:
+          {{- toYaml $query.resources | nindent 10 }}
+        {{- if or (and .Values.customCA .Values.customCA.existingSecret) .Values.extraVolumeMounts }}
+        volumeMounts:
+        {{- if and .Values.customCA .Values.customCA.existingSecret }}
+        - name: custom-ca
+          mountPath: {{ .Values.customCA.mountPath | default "/etc/ssl/certs/custom-ca" }}
+          readOnly: true
+        {{- end }}
+        {{- with .Values.extraVolumeMounts }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- end }}
+      {{- if or (and .Values.customCA .Values.customCA.existingSecret) .Values.extraVolumes }}
+      volumes:
+      {{- if and .Values.customCA .Values.customCA.existingSecret }}
+      - name: custom-ca
+        secret:
+          secretName: {{ .Values.customCA.existingSecret }}
+      {{- end }}
+      {{- with .Values.extraVolumes }}
+      {{- toYaml . | nindent 6 }}
+      {{- end }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

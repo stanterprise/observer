@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	m "github.com/stanterprise/observer/internal/models"
 	pgRepo "github.com/stanterprise/observer/internal/repository/postgres"
+	"github.com/stanterprise/observer/internal/searchhttp"
 )
 
 func TestFilterHandlerCRUD(t *testing.T) {
@@ -84,7 +85,7 @@ func TestFilterHandlerRejectsInvalidInput(t *testing.T) {
 		}
 	}
 	invalid := serveSearchRequest(router, http.MethodPost, "/api/filters", `{"oql":"SELECT runs WHERE"}`)
-	var failure searchErrorResponse
+	var failure searchhttp.ErrorResponse
 	if err := json.Unmarshal(invalid.Body.Bytes(), &failure); err != nil || len(failure.Diagnostics) == 0 {
 		t.Fatalf("invalid OQL must return diagnostics, body=%s", invalid.Body)
 	}

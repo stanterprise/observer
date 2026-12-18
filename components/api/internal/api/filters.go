@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/stanterprise/observer/internal/repository/postgres"
 	"github.com/stanterprise/observer/internal/search"
+	"github.com/stanterprise/observer/internal/searchhttp"
 )
 
 const maximumFilterNameLength = 200
@@ -47,10 +48,10 @@ func (h *FilterHandler) handleList(w http.ResponseWriter, r *http.Request) {
 	filters, err := h.repo.ListSavedFilters(r.Context())
 	if err != nil {
 		h.logger.Error("failed to list saved filters", "error", err)
-		writeSearchError(w, http.StatusInternalServerError, "failed to list filters", nil)
+		searchhttp.WriteError(w, http.StatusInternalServerError, "failed to list filters", nil)
 		return
 	}
-	writeSearchJSON(w, http.StatusOK, map[string]any{"filters": filters, "count": len(filters)})
+	searchhttp.WriteJSON(w, http.StatusOK, map[string]any{"filters": filters, "count": len(filters)})
 }
 
 func (h *FilterHandler) handleGet(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +60,7 @@ func (h *FilterHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 		h.writeRepositoryError(w, "get", err)
 		return
 	}
-	writeSearchJSON(w, http.StatusOK, filter)
+	searchhttp.WriteJSON(w, http.StatusOK, filter)
 }
 
 func (h *FilterHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
@@ -72,7 +73,7 @@ func (h *FilterHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		h.writeRepositoryError(w, "create", err)
 		return
 	}
-	writeSearchJSON(w, http.StatusCreated, filter)
+	searchhttp.WriteJSON(w, http.StatusCreated, filter)
 }
 
 func (h *FilterHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
@@ -85,7 +86,7 @@ func (h *FilterHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		h.writeRepositoryError(w, "update", err)
 		return
 	}
-	writeSearchJSON(w, http.StatusOK, filter)
+	searchhttp.WriteJSON(w, http.StatusOK, filter)
 }
 
 func (h *FilterHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
@@ -99,21 +100,21 @@ func (h *FilterHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 // decodeInput parses and validates a filter body; the OQL must parse so that
 // only runnable queries are saved.
 func (h *FilterHandler) decodeInput(w http.ResponseWriter, r *http.Request) (postgres.SavedFilterInput, bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, maximumSearchRequestBytes)
+	r.Body = http.MaxBytesReader(w, r.Body, searchhttp.MaximumRequestBytes)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	var request filterRequest
 	if err := decoder.Decode(&request); err != nil {
 		var maxBytesError *http.MaxBytesError
 		if errors.As(err, &maxBytesError) {
-			writeSearchError(w, http.StatusRequestEntityTooLarge, "filter request is too large", nil)
+			searchhttp.WriteError(w, http.StatusRequestEntityTooLarge, "filter request is too large", nil)
 			return postgres.SavedFilterInput{}, false
 		}
-		writeSearchError(w, http.StatusBadRequest, "invalid filter request", nil)
+		searchhttp.WriteError(w, http.StatusBadRequest, "invalid filter request", nil)
 		return postgres.SavedFilterInput{}, false
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
-		writeSearchError(w, http.StatusBadRequest, "filter request must contain exactly one JSON object", nil)
+		searchhttp.WriteError(w, http.StatusBadRequest, "filter request must contain exactly one JSON object", nil)
 		return postgres.SavedFilterInput{}, false
 	}
 
@@ -121,7 +122,7 @@ func (h *FilterHandler) decodeInput(w http.ResponseWriter, r *http.Request) (pos
 	if request.Name != nil {
 		trimmed := strings.TrimSpace(*request.Name)
 		if utf8.RuneCountInString(trimmed) > maximumFilterNameLength {
-			writeSearchError(w, http.StatusBadRequest, "filter name must be at most 200 characters", nil)
+			searchhttp.WriteError(w, http.StatusBadRequest, "filter name must be at most 200 characters", nil)
 			return postgres.SavedFilterInput{}, false
 		}
 		if trimmed != "" {
@@ -130,7 +131,7 @@ func (h *FilterHandler) decodeInput(w http.ResponseWriter, r *http.Request) (pos
 	}
 	oql := strings.TrimSpace(request.OQL)
 	if oql == "" {
-		writeSearchError(w, http.StatusBadRequest, "filter oql is required", nil)
+		searchhttp.WriteError(w, http.StatusBadRequest, "filter oql is required", nil)
 		return postgres.SavedFilterInput{}, false
 	}
 	scope := request.Scope
@@ -141,11 +142,11 @@ func (h *FilterHandler) decodeInput(w http.ResponseWriter, r *http.Request) (pos
 	if err != nil {
 		var queryErr *search.QueryError
 		if errors.As(err, &queryErr) {
-			writeSearchError(w, http.StatusBadRequest, "invalid filter query", queryErr.Diagnostics)
+			searchhttp.WriteError(w, http.StatusBadRequest, "invalid filter query", queryErr.Diagnostics)
 			return postgres.SavedFilterInput{}, false
 		}
 		h.logger.Error("failed to validate filter query", "error", err)
-		writeSearchError(w, http.StatusInternalServerError, "failed to validate filter", nil)
+		searchhttp.WriteError(w, http.StatusInternalServerError, "failed to validate filter", nil)
 		return postgres.SavedFilterInput{}, false
 	}
 	return postgres.SavedFilterInput{Name: name, Scope: query.Scope, OQL: oql}, true
@@ -153,9 +154,9 @@ func (h *FilterHandler) decodeInput(w http.ResponseWriter, r *http.Request) (pos
 
 func (h *FilterHandler) writeRepositoryError(w http.ResponseWriter, operation string, err error) {
 	if errors.Is(err, postgres.ErrSavedFilterNotFound) {
-		writeSearchError(w, http.StatusNotFound, "filter not found", nil)
+		searchhttp.WriteError(w, http.StatusNotFound, "filter not found", nil)
 		return
 	}
 	h.logger.Error("saved filter operation failed", "operation", operation, "error", err)
-	writeSearchError(w, http.StatusInternalServerError, "filter "+operation+" failed", nil)
+	searchhttp.WriteError(w, http.StatusInternalServerError, "filter "+operation+" failed", nil)
 }

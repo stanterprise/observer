@@ -34,6 +34,16 @@ jobs:
       - run: mise run fmt:check
       - run: mise run lint
 
+  compose:
+    name: Validate Compose profiles
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          for profile in mongo dist web-dev aio; do
+            docker compose --profile "$profile" config --quiet
+          done
+
   dependencies:
     name: Dependency checks
     runs-on: ubuntu-latest

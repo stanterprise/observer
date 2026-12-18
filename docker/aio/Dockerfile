@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # Dockerfile for All-in-One (AIO) deployment mode
-# Single container with embedded NATS, ingestion, processor, API services, and Web UI
+# Single container with embedded databases and NATS, ingestion, processor, Query, API, and Web UI
 # Managed via s6-overlay process supervisor
 
 # ============================================================================
@@ -44,6 +44,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 COPY components/ingestion/ ./components/ingestion/
 COPY components/processor/ ./components/processor/
 COPY components/api/ ./components/api/
+COPY components/query/ ./components/query/
 COPY components/migrate/ ./components/migrate/
 COPY migrations/ ./migrations/
 COPY internal/ ./internal/
@@ -67,7 +68,10 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     -o /bin/processor ./components/processor && \
     CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -ldflags="${GO_LDFLAGS}" -tags 'netgo osusergo' \
-    -o /bin/api ./components/api
+    -o /bin/api ./components/api && \
+    CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
+    go build -ldflags="${GO_LDFLAGS}" -tags 'netgo osusergo' \
+    -o /bin/query ./components/query
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
@@ -146,10 +150,11 @@ RUN NATS_ARCH="$(dpkg --print-architecture)" && \
 COPY --from=go-builder /bin/ingestion /usr/local/bin/
 COPY --from=go-builder /bin/processor /usr/local/bin/
 COPY --from=go-builder /bin/api /usr/local/bin/
+COPY --from=go-builder /bin/query /usr/local/bin/
 COPY --from=go-builder /bin/migrate /usr/local/bin/
 
 # Ensure binaries are executable
-RUN chmod +x /usr/local/bin/ingestion /usr/local/bin/processor /usr/local/bin/api /usr/local/bin/migrate
+RUN chmod +x /usr/local/bin/ingestion /usr/local/bin/processor /usr/local/bin/api /usr/local/bin/query /usr/local/bin/migrate
 
 # Copy Web UI from web builder stage
 COPY --from=web-builder /build/dist /var/www/html

@@ -17,7 +17,6 @@ import (
 	"github.com/stanterprise/observer/components/api/internal/websocket"
 	"github.com/stanterprise/observer/internal/database"
 	"github.com/stanterprise/observer/internal/repository/postgres"
-	"github.com/stanterprise/observer/internal/search"
 	"github.com/stanterprise/observer/internal/storage"
 	"github.com/stanterprise/observer/internal/telemetry"
 	"github.com/stanterprise/observer/internal/version"
@@ -28,6 +27,12 @@ func main() {
 	flag.Parse()
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	queryProxy, err := api.NewQueryProxy(envOr("QUERY_BACKEND_URL", "http://127.0.0.1:8082"), logger)
+	if err != nil {
+		logger.Error("invalid Query upstream configuration", "error", err)
+		os.Exit(1)
+	}
+	defer queryProxy.Close()
 
 	// Metrics and health server (/metrics, /healthz, /readyz). Not fatal when
 	// it cannot start.
@@ -80,7 +85,6 @@ func main() {
 
 	postgresHandler := api.NewPostgresHandler(pgRepo, logger)
 	postgresAttachmentHandler := api.NewPostgresAttachmentHandler(pgRepo, storageDriver, logger)
-	searchHandler := api.NewSearchHandler(search.NewEngine(pgDB.DB), logger)
 	filterHandler := api.NewFilterHandler(pgRepo, logger)
 
 	// Initialize WebSocket hub
@@ -161,7 +165,7 @@ REST API:
 	// REST API endpoints
 	postgresHandler.RegisterRoutes(router)
 	postgresAttachmentHandler.RegisterRoutes(router)
-	searchHandler.RegisterRoutes(router)
+	queryProxy.RegisterRoutes(router)
 	filterHandler.RegisterRoutes(router)
 
 	addr := ":" + *port

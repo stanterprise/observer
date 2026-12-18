@@ -12,15 +12,20 @@ import (
 	"github.com/go-chi/chi/v5"
 	m "github.com/stanterprise/observer/internal/models"
 	"github.com/stanterprise/observer/internal/search"
+	"github.com/stanterprise/observer/internal/searchhttp"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
 )
 
 func TestSearchHandlerStructuredAndOQLRequestsShareEngine(t *testing.T) {
-	_, db := setupPostgresHandler(t)
+	db := setupSearchDB(t)
 	startedAt := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	seedRuns(t, db,
-		m.TestRun{ID: "match", Name: "Nightly Listing", StartTime: &startedAt},
-		m.TestRun{ID: "other", Name: "Weekly Listing", StartTime: &startedAt},
-	)
+	if err := db.Create(&[]m.TestRun{
+		{ID: "match", Name: "Nightly Listing", StartTime: &startedAt},
+		{ID: "other", Name: "Weekly Listing", StartTime: &startedAt},
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Create(&m.RunMarker{RunID: "match", Key: "trigger", Value: "nightly"}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +87,7 @@ func TestSearchHandlerStructuredAndOQLRequestsShareEngine(t *testing.T) {
 }
 
 func TestSearchHandlerReturnsStructuredDiagnosticsAndCapability(t *testing.T) {
-	_, db := setupPostgresHandler(t)
+	db := setupSearchDB(t)
 	router := chi.NewRouter()
 	NewSearchHandler(search.NewEngine(db), nil).RegisterRoutes(router)
 
@@ -90,7 +95,7 @@ func TestSearchHandlerReturnsStructuredDiagnosticsAndCapability(t *testing.T) {
 	if invalid.Code != http.StatusBadRequest {
 		t.Fatalf("invalid query status = %d, want 400; body=%s", invalid.Code, invalid.Body)
 	}
-	var body searchErrorResponse
+	var body searchhttp.ErrorResponse
 	if err := json.Unmarshal(invalid.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +118,7 @@ func TestSearchHandlerReturnsStructuredDiagnosticsAndCapability(t *testing.T) {
 }
 
 func TestSearchHandlerRejectsAmbiguousAndOversizedRequests(t *testing.T) {
-	_, db := setupPostgresHandler(t)
+	db := setupSearchDB(t)
 	router := chi.NewRouter()
 	NewSearchHandler(search.NewEngine(db), nil).RegisterRoutes(router)
 
@@ -129,7 +134,7 @@ func TestSearchHandlerRejectsAmbiguousAndOversizedRequests(t *testing.T) {
 	if invalidAnchor.Code != http.StatusBadRequest {
 		t.Fatalf("invalid asOf status = %d, want 400", invalidAnchor.Code)
 	}
-	oversized := serveSearchRequest(router, http.MethodPost, "/api/search", strings.Repeat(" ", maximumSearchRequestBytes+1))
+	oversized := serveSearchRequest(router, http.MethodPost, "/api/search", strings.Repeat(" ", searchhttp.MaximumRequestBytes+1))
 	if oversized.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("oversized request status = %d, want 413", oversized.Code)
 	}
@@ -145,4 +150,25 @@ func serveSearchRequest(router http.Handler, method, path, body string) *httptes
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, request)
 	return recorder
+}
+
+func setupSearchDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := sqlDB.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := db.AutoMigrate(&m.TestRun{}, &m.RunMarker{}); err != nil {
+		t.Fatal(err)
+	}
+	return db
 }

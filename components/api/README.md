@@ -46,6 +46,10 @@ NATS_URL='nats://localhost:4222' \
 
 Default port: `8080`
 
+Search routes are forwarded to the private [Query service](../query/README.md).
+Set `QUERY_BACKEND_URL` to its HTTP origin (default `http://127.0.0.1:8082`).
+Query availability does not gate API readiness or saved Filter operations.
+
 ### Custom port
 
 ```bash

@@ -22,7 +22,7 @@ until pg_isready -h 127.0.0.1 -p "${POSTGRES_PORT:-5432}" -U "${POSTGRES_USER:-o
 	sleep 1
 done
 
-until wget --spider -q http://127.0.0.1:8222/healthz; do
+until curl -fsS -o /dev/null http://127.0.0.1:8222/healthz; do
 	sleep 1
 done
 

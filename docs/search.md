@@ -9,9 +9,10 @@ Explore does not auto-refresh. Marker editing and run deletion are available
 for selected results on the current page only. Selection is cleared when the
 query or page changes.
 
-The API is part of the existing API service. It adds no service, authentication,
-or authorization layer; it follows the same deployment exposure as the other
-REST routes. Projects are a future view, not an access grant.
+Search keeps the same public API origin and paths. API forwards only the three
+search routes to the private [Query component](../components/query/README.md).
+Saved Filters remain in API. This adds no authentication or authorization
+layer; Projects are a future view, not an access grant.
 
 ## Saved filters
 
@@ -44,8 +45,9 @@ Migration `000006` creates the PostgreSQL `saved_filters` table.
 
 ## Structured query
 
-The structured query is the API's canonical form; Explore sends OQL instead,
-which the API compiles into it. Send a versioned semantic query and execution options to `POST /api/search`:
+The structured query is the canonical form; Explore sends OQL instead, which
+Query compiles into it. Send a versioned semantic query and execution options
+to `POST /api/search`:
 
 ```json
 {
@@ -106,7 +108,7 @@ tie-breaker makes ordering deterministic.
 ## OQL
 
 OQL is the Explore input. It is a SQL-like `SELECT <scope> WHERE
-<condition> ORDER BY ... LIMIT ...` query that the API parses into the
+<condition> ORDER BY ... LIMIT ...` query that Query parses into the
 structured query above; it never runs as raw SQL. `SELECT` names the result
 scope so later scopes (tests, steps, suites, attempts) can share the grammar;
 `runs` is currently the only scope.

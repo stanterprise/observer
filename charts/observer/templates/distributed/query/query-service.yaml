@@ -1,0 +1,19 @@
+{{- if and (eq .Values.mode "distributed") .Values.distributed.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "observer.query.name" . }}
+  labels:
+    {{- include "observer.labels" . | nindent 4 }}
+    app.kubernetes.io/component: query
+spec:
+  type: ClusterIP
+  ports:
+  - name: http
+    port: {{ .Values.distributed.query.service.port }}
+    targetPort: http
+    protocol: TCP
+  selector:
+    {{- include "observer.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: query
+{{- end }}

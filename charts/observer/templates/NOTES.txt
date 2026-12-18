@@ -38,6 +38,7 @@ Services:
   - {{ include "observer.fullname" . }}-ingestion  (gRPC :{{ .Values.distributed.ingestion.service.port }})
   - {{ include "observer.fullname" . }}-api         (HTTP :{{ .Values.distributed.api.service.port }})
   - {{ include "observer.fullname" . }}-web         (HTTP :{{ .Values.distributed.web.service.port }})
+  - {{ include "observer.query.name" . }}       (private HTTP :{{ .Values.distributed.query.service.port }}, API backend)
 {{- if .Values.nats.enabled }}
   - {{ include "observer.fullname" . }}-nats        (NATS :4222, embedded)
 {{- end }}
@@ -133,7 +134,7 @@ Services:
   Processor replicas are managed by KEDA (ScaledObject {{ $fullname }}-processor); distributed.processor.autoscaling is ignored.
 {{- end }}
 {{- if gt $maxOpenConns 0 }}
-  PostgreSQL connections: up to {{ mul $replicas $maxOpenConns }} (processor replicas: {{ $replicas }} x POSTGRES_MAX_OPEN_CONNS={{ $maxOpenConns }}); keep this below max_connections or put PgBouncer in front.
+  PostgreSQL connections: up to {{ mul $replicas $maxOpenConns }} (processor replicas: {{ $replicas }} x POSTGRES_MAX_OPEN_CONNS={{ $maxOpenConns }}), plus Query (up to {{ mul .Values.distributed.query.replicaCount .Values.distributed.query.postgres.maxOpenConns }}), API, migration and admin connections. Keep the total below max_connections or put PgBouncer in front.
 {{- end }}
 {{- if and (gt $workers 0) (gt $workers $maxOpenConns) }}
   WARNING: distributed.processor.workers ({{ $workers }}) exceeds distributed.processor.postgres.maxOpenConns ({{ $maxOpenConns }}); workers will queue on the database pool.

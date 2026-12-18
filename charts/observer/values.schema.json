@@ -114,6 +114,7 @@
           ]
         },
         "api": { "$ref": "#/definitions/distributedWorkloadWithService" },
+        "query": { "$ref": "#/definitions/queryWorkload" },
         "web": {
           "allOf": [
             { "$ref": "#/definitions/distributedWorkloadWithService" },
@@ -293,7 +294,7 @@
             "properties": {
               "enabled": { "const": true }
             },
-            "required": ["enabled"]
+            "required": ["enabled", "query"]
           }
         }
       }
@@ -407,6 +408,51 @@
             ]
           }
         }
+      }
+    },
+    "queryWorkload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["replicaCount", "resources", "service", "maxInFlight", "postgres", "metrics"],
+      "properties": {
+        "replicaCount": { "type": "integer", "minimum": 1 },
+        "resources": { "type": "object" },
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["port"],
+          "properties": {
+            "port": { "type": "integer", "minimum": 1024, "maximum": 65535 }
+          }
+        },
+        "maxInFlight": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "postgres": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["maxOpenConns", "maxIdleConns", "connMaxLifetime"],
+          "properties": {
+            "existingSecret": {
+              "description": "Optional same-namespace Secret containing the Query-only POSTGRES_DSN",
+              "type": "string",
+              "maxLength": 253,
+              "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$"
+            },
+            "maxOpenConns": { "$ref": "#/definitions/postgresPoolConfig/properties/maxOpenConns" },
+            "maxIdleConns": { "$ref": "#/definitions/postgresPoolConfig/properties/maxIdleConns" },
+            "connMaxLifetime": { "$ref": "#/definitions/postgresPoolConfig/properties/connMaxLifetime" }
+          }
+        },
+        "metrics": { "$ref": "#/definitions/metricsConfig" },
+        "env": { "type": "object", "additionalProperties": { "type": ["string", "number", "boolean"] } }
+      }
+    },
+    "postgresPoolConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxOpenConns": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "maxIdleConns": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "connMaxLifetime": { "$ref": "#/definitions/goDurationOrZero" }
       }
     },
     "distributedWorkloadWithService": {
@@ -597,15 +643,7 @@
           "minimum": 1,
           "maximum": 64
         },
-        "postgres": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "maxOpenConns": { "type": "integer", "minimum": 1, "maximum": 1000 },
-            "maxIdleConns": { "type": "integer", "minimum": 0, "maximum": 1000 },
-            "connMaxLifetime": { "$ref": "#/definitions/goDurationOrZero" }
-          }
-        },
+        "postgres": { "$ref": "#/definitions/postgresPoolConfig" },
         "mongodb": {
           "type": "object",
           "additionalProperties": false,

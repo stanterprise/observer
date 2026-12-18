@@ -73,6 +73,12 @@ run = "bash scripts/mise-build-go.sh api ./components/api"
 sources = ["components/api/**/*.go", "internal/**/*.go", "go.mod", "go.sum"]
 outputs = ["bin/api"]
 
+[tasks."build:query"]
+description = "Build the Query service"
+run = "bash scripts/mise-build-go.sh query ./components/query"
+sources = ["components/query/**/*.go", "internal/**/*.go", "go.mod", "go.sum"]
+outputs = ["bin/query"]
+
 [tasks."build:migrate"]
 description = "Build the database migration binary"
 run = "bash scripts/mise-build-go.sh migrate ./components/migrate"
@@ -87,7 +93,13 @@ outputs = ["bin/migrate"]
 
 [tasks."build:all"]
 description = "Build all Go services"
-depends = ["build:ingestion", "build:processor", "build:api", "build:migrate"]
+depends = [
+  "build:ingestion",
+  "build:processor",
+  "build:api",
+  "build:query",
+  "build:migrate",
+]
 
 [tasks.test]
 description = "Run all Go tests"
@@ -165,7 +177,7 @@ run = "actionlint -shellcheck="
 
 [tasks."lint:docker"]
 description = "Lint Dockerfiles"
-run = "hadolint docker/aio/Dockerfile components/api/Dockerfile components/ingestion/Dockerfile components/processor/Dockerfile components/web/Dockerfile"
+run = "hadolint docker/aio/Dockerfile components/api/Dockerfile components/ingestion/Dockerfile components/processor/Dockerfile components/query/Dockerfile components/web/Dockerfile"
 
 [tasks."lint:shell"]
 description = "Lint shell scripts"
@@ -303,6 +315,11 @@ description = "Run the API service"
 depends = ["build:api"]
 run = "./bin/api"
 
+[tasks."run:query"]
+description = "Run the Query service locally on loopback"
+depends = ["build:query"]
+run = "QUERY_BIND_HOST=127.0.0.1 METRICS_PORT=127.0.0.1:9093 POSTGRES_MAX_OPEN_CONNS=${QUERY_POSTGRES_MAX_OPEN_CONNS:-5} POSTGRES_MAX_IDLE_CONNS=${QUERY_POSTGRES_MAX_IDLE_CONNS:-2} ./bin/query"
+
 [tasks."dev:up"]
 description = "Start local infrastructure, migrate the database, and run services"
 run = "bash scripts/start-dev.sh"
@@ -323,6 +340,10 @@ run = "docker build --build-arg VERSION=${VERSION:-dev} --build-arg COMMIT=$(git
 description = "Build the API Docker image"
 run = "docker build --build-arg VERSION=${VERSION:-dev} --build-arg COMMIT=$(git rev-parse HEAD) --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) -f components/api/Dockerfile -t ${IMAGE_NAME:-observer}:api ."
 
+[tasks."docker:build:query"]
+description = "Build the Query Docker image"
+run = "docker build --build-arg VERSION=${VERSION:-dev} --build-arg COMMIT=$(git rev-parse HEAD) --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) -f components/query/Dockerfile -t ${IMAGE_NAME:-observer}:query ."
+
 [tasks."docker:build:web"]
 description = "Build the web Docker image"
 run = "docker build --build-arg VERSION=${VERSION:-dev} -f components/web/Dockerfile -t ${IMAGE_NAME:-observer}:web ."
@@ -334,6 +355,7 @@ depends = [
   "docker:build:ingestion",
   "docker:build:processor",
   "docker:build:api",
+  "docker:build:query",
   "docker:build:web",
 ]
 
@@ -351,14 +373,14 @@ run = "docker buildx prune -af"
 
 [tasks."docker:clean:images"]
 description = "Remove locally built Observer images"
-run = "docker image rm -f ${IMAGE_NAME:-observer}:aio ${IMAGE_NAME:-observer}:ingestion ${IMAGE_NAME:-observer}:processor ${IMAGE_NAME:-observer}:api ${IMAGE_NAME:-observer}:web"
+run = "docker image rm -f ${IMAGE_NAME:-observer}:aio ${IMAGE_NAME:-observer}:ingestion ${IMAGE_NAME:-observer}:processor ${IMAGE_NAME:-observer}:api ${IMAGE_NAME:-observer}:query ${IMAGE_NAME:-observer}:web"
 
 [tasks."docker:dev:web"]
 description = "Start backend services for local web development"
 run = "MIGRATE_AUTO_FIX_DIRTY=true docker compose --profile web-dev up -d"
 
 [tasks."docker:dev:mongo"]
-description = "Start the MongoDB development profile"
+description = "Start the legacy mongo profile with PostgreSQL storage"
 run = "docker compose --profile mongo up -d"
 
 [tasks."docker:web:dev:down"]
@@ -376,6 +398,7 @@ depends = [
   "docker:build:ingestion",
   "docker:build:processor",
   "docker:build:api",
+  "docker:build:query",
   "docker:build:web",
 ]
 run = "docker compose --profile dist up -d"
