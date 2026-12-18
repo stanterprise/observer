@@ -44,9 +44,9 @@ events to ingestion and NATS JetStream. The processor persists results in
 PostgreSQL and buffers active steps in MongoDB. React pages poll REST; `/ws`
 also relays live events to other clients.
 ([Reporter integration](../architecture/08-reporter-integration.md),
-[processor](../../cmd/processor/main.go),
+[processor](../../components/processor/main.go),
 [UI polling](../../web/src/pages/TestRunsPage/TestRunsPage.tsx),
-[API](../../cmd/api/main.go))
+[API](../../components/api/main.go))
 
 ## 2. Deployment footprint
 
@@ -78,10 +78,10 @@ Service exposes only `50051`; probes use gRPC health. Bundled NATS monitoring
 `8222` is on its headless Service. `ClusterIP` alone does not establish
 isolation; exposing the API directly can bypass the web proxy. External
 dependency ports and TLS are configurable.
-([Ingestion](../../cmd/ingestion/main.go),
+([Ingestion](../../components/ingestion/main.go),
 [web proxy](../../docker/nginx/nginx.web.conf.template),
 [Services](../../charts/observer/templates/distributed/),
-[publisher](../../pkg/publisher/nats.go))
+[publisher](../../internal/publisher/nats.go))
 
 ## 4. Authentication, authorization and secrets
 
@@ -93,7 +93,7 @@ possession, not reporter identity or project/run authorization. Health is
 exempt; reflection is disabled. The Playwright and pytest reporters support
 the configured key variable; compatibility was exercised in the test
 deployment.
-([Server authentication](../../pkg/server/server.go#L341),
+([Server authentication](../../internal/server/server.go#L341),
 [Helm validation](../../charts/observer/templates/_helpers.tpl#L181))
 
 The UI, REST API (including deletion and marker updates), attachment endpoints,
@@ -102,9 +102,9 @@ CORS defaults to `*`; its non-wildcard branch reflects any origin, and
 WebSocket accepts all origins. These are not access controls. Web, API, and
 gRPC listeners do not terminate TLS; access restrictions and TLS depend on
 the selected platform.
-([API routes and CORS](../../cmd/api/main.go),
-[mutations](../../pkg/api/rest_postgres.go#L32),
-[WebSocket origin check](../../pkg/websocket/websocket.go#L79))
+([API routes and CORS](../../components/api/main.go),
+[mutations](../../components/api/internal/api/rest_postgres.go#L32),
+[WebSocket origin check](../../components/api/internal/websocket/websocket.go#L79))
 
 Bundled PostgreSQL and MongoDB use generated credentials from Secrets;
 PostgreSQL uses `sslmode=disable`, while bundled NATS defaults to unauthenticated
@@ -117,7 +117,7 @@ value. Services log NATS URLs, including any embedded credentials.
 ([Connection configuration](../../charts/observer/values.yaml#L290),
 [API deployment](../../charts/observer/templates/distributed/api/api-deployment.yaml),
 [migration template](../../charts/observer/templates/distributed/migration/migration-job.yaml),
-[NATS logging](../../pkg/publisher/nats.go#L85))
+[NATS logging](../../internal/publisher/nats.go#L85))
 
 ## 5. Data handling
 
@@ -128,8 +128,8 @@ events; PostgreSQL stores structured results and inline attachments.
 Dedicated stdout/stderr event handlers do not persist those events, although
 output may be included in attachments. Service logs can include test names
 and failure messages.
-([Event handlers](../../pkg/server/server.go),
-[stdout/stderr handling](../../pkg/consumer/nats_std_handlers.go),
+([Event handlers](../../internal/server/server.go),
+[stdout/stderr handling](../../components/processor/internal/consumer/nats_std_handlers.go),
 [relational model](../../internal/models/relational.go))
 
 Attachments below 100 KiB are inline base64; larger content uses a configured
@@ -138,16 +138,16 @@ is inline. A local driver needs shared processor/API storage, not provided
 by the distributed chart. URI references are supported. The API can proxy
 objects or redirect to a 15-minute presigned S3 URL; a configured
 `STORAGE_S3_PUBLIC_URL` instead produces an unsigned URL with the object key.
-([Attachment processing](../../pkg/consumer/nats_test_handlers.go#L293),
-[retrieval](../../pkg/api/attachments_postgres.go),
-[S3 URL handling](../../pkg/storage/s3.go#L249))
+([Attachment processing](../../components/processor/internal/consumer/nats_test_handlers.go#L293),
+[retrieval](../../components/api/internal/api/attachments_postgres.go),
+[S3 URL handling](../../internal/storage/s3.go#L249))
 
 A **new** JetStream stream has a 24-hour maximum age; existing streams are
 unchanged. MongoDB buffers are normally deleted after flushing and have a
 configurable expiry timestamp, default 15 minutes after an update. No
 automatic PostgreSQL or external-object retention was found. Manual run
 deletion removes PostgreSQL records, not external objects.
-([Stream configuration](../../pkg/publisher/nats.go#L91),
+([Stream configuration](../../internal/publisher/nats.go#L91),
 [buffer TTL](../../internal/database/mongodb.go#L22),
 [run deletion](../../internal/repository/postgres/postgres_query_mutations.go))
 

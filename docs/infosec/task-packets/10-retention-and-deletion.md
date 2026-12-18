@@ -14,7 +14,7 @@
 ## Objective and current state
 
 Implement an approved, auditable lifecycle for all copies of run data and
-artifacts, including after restore. The [run delete handler](../../../pkg/api/rest_postgres.go#L308)
+artifacts, including after restore. The [run delete handler](../../../components/api/internal/api/rest_postgres.go#L308)
 calls the [PostgreSQL deletion transaction](../../../internal/repository/postgres/postgres_query_mutations.go#L12),
 which removes the relational run graph but does not coordinate object deletion.
 MongoDB has a [TTL index](../../../internal/database/mongodb.go#L232) for live
@@ -56,7 +56,7 @@ Independent design and inventory can begin before human authorization exists.
   failure between database and object deletion, retries, duplicate requests,
   legal holds, orphan buffers, replay after deletion, object versions, and a
   backup restore that reapplies deletion records.
-- Run `go test ./pkg/api ./pkg/storage ./pkg/consumer
+- Run `go test ./components/api/internal/api ./internal/storage ./components/processor/internal/consumer
   ./internal/repository/postgres ./internal/database` and the selected
   PostgreSQL/MongoDB/object-store integration tests.
 - Execute V-11 with synthetic data in an isolated environment; measure deletion

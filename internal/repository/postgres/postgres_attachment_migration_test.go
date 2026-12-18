@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	m "github.com/stanterprise/observer/internal/models"
-	"github.com/stanterprise/observer/pkg/storage"
+	"github.com/stanterprise/observer/internal/storage"
 )
 
 type migrationTestDriver struct {

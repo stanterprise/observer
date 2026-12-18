@@ -133,6 +133,8 @@ The env file records the connection details; a lock keeps concurrent runs from s
 
 ## Measuring a baseline commit
 
+`--src` supports both current snapshots with `components/` and older snapshots with `cmd/`.
+
 Measure an exact commit from a snapshot (no index or working tree is touched):
 
 ```bash

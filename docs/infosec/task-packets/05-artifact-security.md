@@ -15,7 +15,7 @@ with [TP-06](06-ingestion-limits.md) and deletion with
 
 Deliver untrusted artifacts only to authorized users without treating their
 content, filenames, keys, or URLs as trusted. The
-[attachment handler](../../../pkg/api/attachments_postgres.go#L30) looks up by
+[attachment handler](../../../components/api/internal/api/attachments_postgres.go#L30) looks up by
 storage key and supports inline content, local/S3 objects, a 15-minute signed URL,
 and external URI redirects. Inline and proxied content can use stored MIME type
 and an `inline` disposition; those paths do not set `nosniff`.
@@ -76,7 +76,7 @@ permitted to access an artifact; record that remaining gap in TP-16.
 - For full authorization, add two-project tests for unauthorized lookup, guessed
   keys, cross-project access, and signed URL authorization, scope, and expiry.
   Record this separately from the P1 content-safety milestone.
-- Run `go test ./pkg/api ./pkg/storage ./internal/repository/postgres`; exercise
+- Run `go test ./components/api/internal/api ./internal/storage ./internal/repository/postgres`; exercise
   V-08 with synthetic files against the selected object store and browser path.
   Record scanning and object-store policy evidence without retaining payloads or
   signed URLs; do not claim V-08 passes before the required authorization exists.

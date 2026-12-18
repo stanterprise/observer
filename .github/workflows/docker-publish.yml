@@ -33,19 +33,22 @@ jobs:
       matrix:
         include:
           - image: aio
-            dockerfile: Dockerfile.aio
+            dockerfile: docker/aio/Dockerfile
             context: .
           - image: ingestion
-            dockerfile: Dockerfile.ingestion
+            dockerfile: components/ingestion/Dockerfile
             context: .
           - image: processor
-            dockerfile: Dockerfile.processor
+            dockerfile: components/processor/Dockerfile
             context: .
           - image: api
-            dockerfile: Dockerfile.api
+            dockerfile: components/api/Dockerfile
+            context: .
+          - image: query
+            dockerfile: components/query/Dockerfile
             context: .
           - image: web
-            dockerfile: Dockerfile.web
+            dockerfile: components/web/Dockerfile
             context: .
 
     steps:
@@ -64,7 +67,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: cache-mount
-          key: buildkit-${{ runner.os }}-${{ matrix.image }}-${{ hashFiles('go.sum', 'web/package-lock.json') }}
+          key: buildkit-${{ runner.os }}-${{ matrix.image }}-${{ hashFiles('go.sum', 'components/web/package-lock.json') }}
           restore-keys: |
             buildkit-${{ runner.os }}-${{ matrix.image }}-
 

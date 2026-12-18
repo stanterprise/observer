@@ -11,7 +11,8 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
-	"github.com/stanterprise/observer/pkg/publisher"
+	eventmodel "github.com/stanterprise/observer/internal/event"
+	"github.com/stanterprise/observer/internal/publisher"
 	"github.com/stanterprise/proto-go/testsystem/v1/common"
 	"github.com/stanterprise/proto-go/testsystem/v1/entities"
 	events "github.com/stanterprise/proto-go/testsystem/v1/events"
@@ -140,13 +141,13 @@ func TestNATSIntegration(t *testing.T) {
 			}
 
 			// Parse the event
-			var event publisher.Event
+			var event eventmodel.Event
 			if err := json.Unmarshal(msg.Data(), &event); err != nil {
 				t.Errorf("Failed to unmarshal event: %v", err)
 			}
 
-			if event.Type != publisher.EventTypeTestBegin {
-				t.Errorf("Event type = %v, want %v", event.Type, publisher.EventTypeTestBegin)
+			if event.Type != eventmodel.EventTypeTestBegin {
+				t.Errorf("Event type = %v, want %v", event.Type, eventmodel.EventTypeTestBegin)
 			}
 
 			t.Logf("Received event: type=%s, timestamp=%s", event.Type, event.Timestamp)
@@ -188,13 +189,13 @@ func TestNATSIntegration(t *testing.T) {
 				t.Errorf("Failed to ack message: %v", err)
 			}
 
-			var event publisher.Event
+			var event eventmodel.Event
 			if err := json.Unmarshal(msg.Data(), &event); err != nil {
 				t.Errorf("Failed to unmarshal event: %v", err)
 			}
 
-			if event.Type != publisher.EventTypeTestEnd {
-				t.Errorf("Event type = %v, want %v", event.Type, publisher.EventTypeTestEnd)
+			if event.Type != eventmodel.EventTypeTestEnd {
+				t.Errorf("Event type = %v, want %v", event.Type, eventmodel.EventTypeTestEnd)
 			}
 
 			t.Logf("Received event: type=%s, timestamp=%s", event.Type, event.Timestamp)
@@ -235,13 +236,13 @@ func TestNATSIntegration(t *testing.T) {
 				t.Errorf("Failed to ack message: %v", err)
 			}
 
-			var event publisher.Event
+			var event eventmodel.Event
 			if err := json.Unmarshal(msg.Data(), &event); err != nil {
 				t.Errorf("Failed to unmarshal event: %v", err)
 			}
 
-			if event.Type != publisher.EventTypeStepBegin {
-				t.Errorf("Event type = %v, want %v", event.Type, publisher.EventTypeStepBegin)
+			if event.Type != eventmodel.EventTypeStepBegin {
+				t.Errorf("Event type = %v, want %v", event.Type, eventmodel.EventTypeStepBegin)
 			}
 
 			t.Logf("Received event: type=%s, timestamp=%s", event.Type, event.Timestamp)
@@ -283,13 +284,13 @@ func TestNATSIntegration(t *testing.T) {
 				t.Errorf("Failed to ack message: %v", err)
 			}
 
-			var event publisher.Event
+			var event eventmodel.Event
 			if err := json.Unmarshal(msg.Data(), &event); err != nil {
 				t.Errorf("Failed to unmarshal event: %v", err)
 			}
 
-			if event.Type != publisher.EventTypeStepEnd {
-				t.Errorf("Event type = %v, want %v", event.Type, publisher.EventTypeStepEnd)
+			if event.Type != eventmodel.EventTypeStepEnd {
+				t.Errorf("Event type = %v, want %v", event.Type, eventmodel.EventTypeStepEnd)
 			}
 
 			t.Logf("Received event: type=%s, timestamp=%s", event.Type, event.Timestamp)

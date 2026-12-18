@@ -87,11 +87,12 @@ You are an expert DevOps engineer specializing in containerization, orchestratio
 
 **Dockerfiles**:
 
-- `Dockerfile.aio`: Multi-stage with s6-overlay, all services + Nginx
-- `Dockerfile.ingestion`: Go binary for ingestion service
-- `Dockerfile.processor`: Go binary for processor service
-- `Dockerfile.api`: Go binary for API service
-- `Dockerfile.web`: Multi-stage Node build + Nginx static server
+- `docker/aio/Dockerfile`: Multi-stage with s6-overlay, all services + Nginx
+- `components/ingestion/Dockerfile`: Go binary for ingestion service
+- `components/processor/Dockerfile`: Go binary for processor service
+- `components/api/Dockerfile`: Go binary for API service
+- `components/web/Dockerfile`: Multi-stage Node build + Nginx static server
+- Build from the repo root (`-f <path>/Dockerfile .`); each has a sibling `Dockerfile.dockerignore` allowlisting its build context
 
 **Helm Chart** (`charts/observer/`):
 
@@ -424,7 +425,7 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: Dockerfile.ingestion
+          file: components/ingestion/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |

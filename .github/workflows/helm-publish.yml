@@ -24,9 +24,6 @@ env:
 jobs:
   lint-test:
     runs-on: ubuntu-latest
-    env:
-      # Rendering needs a Secret name, not the ingestion key itself.
-      DISTRIBUTED_TEST_AUTH_ARG: --set-string=distributed.ingestion.auth.existingSecret=chart-test-ingestion-auth
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -35,85 +32,8 @@ jobs:
 
       - uses: jdx/mise-action@v4
 
-      - name: Add Helm repositories
-        run: |
-          helm repo add bitnami https://charts.bitnami.com/bitnami
-          helm repo add nats https://nats-io.github.io/k8s/helm/charts/
-          helm repo update
-
-      - name: Helm dependency update
-        run: |
-          cd charts/observer
-          helm dependency update
-
-      - name: Lint Helm chart
-        run: |
-          helm lint charts/observer "$DISTRIBUTED_TEST_AUTH_ARG"
-          helm lint charts/observer -f charts/observer/values-aio.yaml
-          helm lint charts/observer -f charts/observer/values-production.yaml "$DISTRIBUTED_TEST_AUTH_ARG"
-          helm lint charts/observer -f charts/observer/values-aio-gateway.yaml
-
-      - name: Set up chart-testing
-        uses: helm/chart-testing-action@v2
-
-      - name: Run chart-testing (lint)
-        run: |
-          ct lint --config .github/ct.yaml --charts charts/observer \
-            --helm-lint-extra-args="$DISTRIBUTED_TEST_AUTH_ARG"
-
-      - name: Install kubeconform
-        run: |
-          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz -o /tmp/kubeconform.tar.gz
-          tar -xzf /tmp/kubeconform.tar.gz -C /tmp kubeconform
-          sudo mv /tmp/kubeconform /usr/local/bin/kubeconform
-          kubeconform -v
-
-      - name: Template rendering and manifest validation
-        run: |
-          set -euo pipefail
-
-          mkdir -p /tmp/observer-renders
-
-          render_and_validate() {
-            local name="$1"
-            shift
-
-            echo "Rendering ${name}..."
-            helm template observer charts/observer "$@" > "/tmp/observer-renders/${name}.yaml"
-
-            echo "Validating ${name} manifests with kubeconform..."
-            kubeconform -summary -ignore-missing-schemas "/tmp/observer-renders/${name}.yaml"
-          }
-
-          render_and_validate default "$DISTRIBUTED_TEST_AUTH_ARG"
-          render_and_validate aio -f charts/observer/values-aio.yaml
-          render_and_validate production -f charts/observer/values-production.yaml "$DISTRIBUTED_TEST_AUTH_ARG"
-          render_and_validate aio-gateway -f charts/observer/values-aio-gateway.yaml
-          render_and_validate external-nats \
-            "$DISTRIBUTED_TEST_AUTH_ARG" \
-            --set nats.enabled=false \
-            --set externalNats.url=nats://nats.example.com:4222
-          render_and_validate external-postgres \
-            "$DISTRIBUTED_TEST_AUTH_ARG" \
-            --set postgresql.enabled=false \
-            --set postgres.host=postgres.example.com
-          render_and_validate external-mongodb \
-            "$DISTRIBUTED_TEST_AUTH_ARG" \
-            --set mongodb.enabled=false \
-            --set externalDatabase.host=mongo.example.com
-          render_and_validate all-external \
-            "$DISTRIBUTED_TEST_AUTH_ARG" \
-            --set postgresql.enabled=false \
-            --set postgres.host=postgres.example.com \
-            --set mongodb.enabled=false \
-            --set externalDatabase.host=mongo.example.com \
-            --set nats.enabled=false \
-            --set externalNats.url=nats://nats.example.com:4222
-
-      - name: Validate chart contract and packaged artifact
-        env:
-          HELM_REQUIRE_DEPENDENCIES: "true"
-        run: scripts/test-helm-chart.sh
+      - name: Validate chart
+        run: mise run helm:validate
 
   package-push:
     runs-on: ubuntu-latest
@@ -129,20 +49,12 @@ jobs:
 
       - uses: jdx/mise-action@v4
 
-      - name: Add Helm repositories
-        run: |
-          helm repo add bitnami https://charts.bitnami.com/bitnami
-          helm repo add nats https://nats-io.github.io/k8s/helm/charts/
-          helm repo update
-
-      - name: Helm dependency update
-        run: |
-          cd charts/observer
-          helm dependency update
-
       - name: Log in to Container Registry
-        run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ${{ env.REGISTRY }} --username ${{ github.actor }} --password-stdin
+        env:
+          HELM_REGISTRY: ${{ env.REGISTRY }}
+          HELM_REGISTRY_USER: ${{ github.actor }}
+          HELM_REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: mise run helm:registry:login
 
       - name: Extract version
         id: version
@@ -163,22 +75,53 @@ jobs:
           echo "Chart version: $VERSION"
           echo "Image tag: $IMAGE_TAG"
 
-      - name: Update chart version
+      - name: Authenticate Docker image checks
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Wait for the matching Query image
+        timeout-minutes: 20
+        env:
+          IMAGE_TAG: ${{ steps.version.outputs.image_tag }}
         run: |
-          sed -i "s/^version:.*/version: ${{ steps.version.outputs.version }}/" charts/observer/Chart.yaml
-          sed -i "s/^appVersion:.*/appVersion: \"${{ steps.version.outputs.image_tag }}\"/" charts/observer/Chart.yaml
+          image="${REGISTRY}/${GITHUB_REPOSITORY,,}/query:${IMAGE_TAG}"
+          for attempt in {1..39}; do
+            if docker buildx imagetools inspect --raw "$image" \
+              | jq -e 'any(.manifests[]?; .platform.os == "linux" and .platform.architecture == "amd64")
+                       and any(.manifests[]?; .platform.os == "linux" and .platform.architecture == "arm64")' >/dev/null; then
+              exit 0
+            fi
+            echo "Waiting for both Query platforms: ${image} (${attempt}/39)"
+            sleep 30
+          done
+          echo "::error::Matching Query image is not available; run Docker Image Publishing for this ref before publishing the chart."
+          exit 1
+
+      - name: Update chart version
+        env:
+          CHART_VERSION: ${{ steps.version.outputs.version }}
+          CHART_IMAGE_TAG: ${{ steps.version.outputs.image_tag }}
+        run: mise run helm:version
 
       - name: Package Helm chart
-        run: |
-          helm package charts/observer --version ${{ steps.version.outputs.version }}
+        env:
+          HELM_PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+        run: mise run helm:package
 
       - name: Validate exact packaged chart before push
-        run: |
-          HELM_REQUIRE_DEPENDENCIES=true scripts/test-helm-chart.sh observer-${{ steps.version.outputs.version }}.tgz
+        env:
+          HELM_PACKAGE_PATH: ${{ env.CHART_NAME }}-${{ steps.version.outputs.version }}.tgz
+        run: mise run helm:package:validate
 
       - name: Push Helm chart to OCI registry
-        run: |
-          helm push ${{ env.CHART_NAME }}-${{ steps.version.outputs.version }}.tgz oci://${{ env.REGISTRY }}/${{ github.repository }}/charts
+        env:
+          HELM_PACKAGE_PATH: ${{ env.CHART_NAME }}-${{ steps.version.outputs.version }}.tgz
+          HELM_REGISTRY: ${{ env.REGISTRY }}
+          HELM_REPOSITORY: ${{ github.repository }}/charts
+        run: mise run helm:push
 
       - name: Upload chart artifact
         uses: actions/upload-artifact@v4
@@ -223,20 +166,15 @@ jobs:
             cp /tmp/index.yaml.backup index.yaml
           fi
 
-      - name: Add Helm repositories
-        run: |
-          helm repo add bitnami https://charts.bitnami.com/bitnami
-          helm repo add nats https://nats-io.github.io/k8s/helm/charts/
-          helm repo update
-
       - name: Download chart artifact
         uses: actions/download-artifact@v4
         with:
           name: helm-chart
 
       - name: Update Helm repository index
-        run: |
-          helm repo index . --url https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        env:
+          HELM_REPOSITORY_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: mise run helm:repo:index
 
       - name: Commit and push to gh-pages
         run: |

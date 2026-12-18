@@ -30,7 +30,7 @@ fi
 # Install pinned development tools
 echo "📦 Installing development tools with mise..."
 mise trust -y .
-mise install
+mise install --locked --monorepo
 mise exec -- hk install
 
 # Download dependencies
@@ -55,18 +55,22 @@ echo "✨ Development environment setup complete!"
 echo ""
 echo "📋 Available commands:"
 echo "  mise run build:all      - Build all services"
+echo "  mise run dev:up         - Start local infrastructure and services"
+echo "  mise run run:query      - Run Query against migrated PostgreSQL"
 echo "  mise run test           - Run all tests"
 echo "  mise run infra:mongo:up - Start MongoDB"
 echo "  mise run infra:nats:up  - Start NATS"
 echo "  mise run infra:mongo:shell - Open MongoDB shell"
 echo ""
 echo "🐳 Docker Compose services (should be running):"
+echo "  - PostgreSQL on port 5432"
 echo "  - MongoDB on port 27017"
 echo "  - NATS on port 4222 (monitoring on 8222)"
 echo ""
 echo "🎯 Service ports:"
 echo "  - Ingestion gRPC: 50051"
 echo "  - API HTTP: 8080"
+echo "  - Query HTTP: 8082 (private; readiness on 9093)"
 echo ""
 echo "🌐 Web development tools:"
 echo "  - Node.js (pinned by mise)"

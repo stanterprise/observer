@@ -375,6 +375,46 @@ distributed:
       NATS_WS_CONSUMER: websocket
       CORS_ALLOWED_ORIGINS: "*"
 
+  # Private Query backend (always deployed in distributed mode).
+  query:
+    replicaCount: 1
+    resources:
+      limits:
+        cpu: 500m
+        memory: 256Mi
+      requests:
+        cpu: 100m
+        memory: 64Mi
+    service:
+      # PORT and the internal ClusterIP Service port used by the API.
+      port: 8082
+    # QUERY_MAX_IN_FLIGHT, per replica.
+    maxInFlight: 5
+    postgres:
+      # Optional Query-only Secret containing POSTGRES_DSN for a dedicated read role.
+      # Takes precedence over runtime.existingSecret and chart-managed PostgreSQL credentials.
+      existingSecret: ""
+      maxOpenConns: 5
+      maxIdleConns: 2
+      connMaxLifetime: 30m
+    metrics:
+      # METRICS_PORT: /metrics, /healthz, /readyz.
+      port: 9090
+      service:
+        enabled: true
+      scrapeAnnotations: false
+      serviceMonitor:
+        enabled: false
+        namespace: ""
+        interval: 30s
+        scrapeTimeout: 10s
+        labels: {}
+        relabelings: []
+        metricRelabelings: []
+    # Query-only settings (for example OTEL_EXPORTER_OTLP_ENDPOINT).
+    # Query does not inherit extraEnv or extraEnvFrom.
+    env: {}
+
   # Web UI configuration
   web:
     replicaCount: 1
@@ -540,6 +580,7 @@ customCA:
 
 # Extension Points for Workload Customization
 # These allow adding environment variables, volumes, and mounts without modifying the chart
+# Distributed Query does not consume extraEnv or extraEnvFrom.
 extraEnv: {}
   # Example:
   # CUSTOM_VAR: custom_value

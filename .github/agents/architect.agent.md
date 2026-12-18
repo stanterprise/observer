@@ -46,10 +46,10 @@ Test Reporter → Ingestion (gRPC) → NATS JetStream ──┬→ Processor (Co
 
 **Core Components:**
 
-1. **Ingestion Service** (`cmd/ingestion/`): Stateless gRPC endpoint, validates events, publishes to NATS (dual-write with optional DB)
-2. **Processor Service** (`cmd/processor/`): NATS JetStream consumer, persists events to database
-3. **API Service** (`cmd/api/`): REST/GraphQL + WebSocket for real-time streaming
-4. **Web UI** (`web/`): React + TypeScript + Tailwind CSS dashboard
+1. **Ingestion Service** (`components/ingestion/`): Stateless gRPC endpoint, validates events, publishes to NATS (dual-write with optional DB)
+2. **Processor Service** (`components/processor/`): NATS JetStream consumer, persists events to database
+3. **API Service** (`components/api/`): REST/GraphQL + WebSocket for real-time streaming
+4. **Web UI** (`components/web/`): React + TypeScript + Tailwind CSS dashboard
 
 **Key Patterns:**
 

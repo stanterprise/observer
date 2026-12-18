@@ -39,6 +39,13 @@
       "problemMatcher": ["$go"]
     },
     {
+      "label": "Build Query Service",
+      "type": "shell",
+      "command": "mise run build:query",
+      "group": "build",
+      "problemMatcher": ["$go"]
+    },
+    {
       "label": "Run Tests",
       "type": "shell",
       "command": "mise run test",
@@ -83,7 +90,14 @@
     {
       "label": "Start All Infrastructure",
       "type": "shell",
-      "command": "docker compose up -d mongodb nats",
+      "command": "docker compose --profile infra up -d --wait --wait-timeout 120",
+      "problemMatcher": []
+    },
+    {
+      "label": "Prepare PostgreSQL",
+      "type": "shell",
+      "command": "mise run migrate:up",
+      "dependsOn": ["Start All Infrastructure"],
       "problemMatcher": []
     },
     {

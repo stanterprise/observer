@@ -13,7 +13,7 @@
 ## Objective and current state
 
 Bound HTTP resource usage and make proxy and browser security behavior explicit.
-The [API HTTP server](../../../cmd/api/main.go#L151) sets its address and handler
+The [API HTTP server](../../../components/api/main.go#L151) sets its address and handler
 without explicit read/header/idle timeouts. The distributed web server is
 configured in [nginx.web.conf.template](../../../docker/nginx/nginx.web.conf.template).
 Security headers and trusted-proxy behavior must be evaluated across both the
@@ -50,7 +50,7 @@ application and the selected gateway.
   DNS-rebinding to local and private addresses, response headers, preflight
   behavior, health responses, and legitimate local and distributed WebSocket
   upgrades/timeouts. Run
-  `go test ./cmd/api ./pkg/api ./pkg/websocket`.
-- If UI or nginx configuration changes, run `cd web && npm run build` and test
+  `go test ./components/api ./components/api/internal/api ./components/api/internal/websocket`.
+- If UI or nginx configuration changes, run `cd components/web && npm run build` and test
   the rendered UI plus API/WS paths through the selected gateway. Record V-04,
   V-09, and V-10 results with the actual proxy configuration.

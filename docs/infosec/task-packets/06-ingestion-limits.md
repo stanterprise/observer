@@ -17,9 +17,9 @@ stream capacity with [TP-07](07-replay-and-event-delivery.md), workload quotas w
 ## Objective and current state
 
 Reject invalid input and constrain work before an external reporter can exhaust
-the application or dependencies. [Ingestion handlers](../../../pkg/server/server.go#L57)
+the application or dependencies. [Ingestion handlers](../../../internal/server/server.go#L57)
 already validate some nil fields and required IDs, but the
-[gRPC constructor](../../../pkg/server/server.go#L338) does not configure the
+[gRPC constructor](../../../internal/server/server.go#L338) does not configure the
 complete package limits. Reflection is available only when explicitly enabled
 by `GRPC_REFLECTION`; the distributed Helm deployment leaves it disabled by
 default.
@@ -52,7 +52,7 @@ default.
 ## Verification
 
 - Add `bufconn` tests for all supported RPC families and negative validation
-  paths; run `go test ./pkg/server ./tests`. Add publish-failure and overload
+  paths; run `go test ./internal/server ./tests`. Add publish-failure and overload
   tests that assert no success-shaped response.
 - In an authorized isolated environment, test **at and immediately above each
   approved limit**, including concurrent clients and multiple replicas. Record

@@ -20,7 +20,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v4
-      - run: mise run web:install
+        with:
+          install_args: --monorepo
+      - run: mise run //components/web:install
       - uses: actions/cache@v4
         with:
           path: |
@@ -31,6 +33,16 @@ jobs:
             ${{ runner.os }}-go-${{ hashFiles('go.sum') }}-
       - run: mise run fmt:check
       - run: mise run lint
+
+  compose:
+    name: Validate Compose profiles
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          for profile in mongo dist web-dev aio; do
+            docker compose --profile "$profile" config --quiet
+          done
 
   dependencies:
     name: Dependency checks
@@ -81,13 +93,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v4
+        with:
+          install_args: --monorepo
       - uses: actions/cache@v4
         with:
           path: ~/.npm
-          key: ${{ runner.os }}-npm-${{ hashFiles('web/package-lock.json') }}
-      - run: mise run web:install
-      - run: mise run fmt:check:web
-      - run: mise run lint:web
-      - run: mise run web:test
-      - run: mise run web:knip
-      - run: mise run web:build
+          key: ${{ runner.os }}-npm-${{ hashFiles('components/web/package-lock.json') }}
+      - run: mise run //components/web:install
+      - run: mise run //components/web:fmt:check
+      - run: mise run //components/web:lint
+      - run: mise run //components/web:test
+      - run: mise run //components/web:knip
+      - run: mise run //components/web:build

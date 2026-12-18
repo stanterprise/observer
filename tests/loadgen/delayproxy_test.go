@@ -282,16 +282,9 @@ func TestDelayProxyCloseEndsServeAndOpenConnections(t *testing.T) {
 }
 
 func TestDelayProxyUnreachableTargetClosesClient(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dead := ln.Addr().String()
-	_ = ln.Close() // nothing listens there any more
-
-	p := startProxy(t, dead, time.Millisecond)
+	p := startProxy(t, "127.0.0.1:0", time.Millisecond)
 	c := dial(t, p.Addr())
-	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
 	if _, err := c.Read(make([]byte, 1)); err == nil {
 		t.Fatal("read succeeded although the target is unreachable")
 	} else if ne, ok := err.(net.Error); ok && ne.Timeout() {

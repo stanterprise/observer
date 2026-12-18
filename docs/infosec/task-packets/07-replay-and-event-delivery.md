@@ -16,11 +16,11 @@ limits with [TP-06](06-ingestion-limits.md) and recovery/deletion with
 
 Define replay and ordering semantics, prevent duplicate durable effects, and
 bound streams without silently discarding accepted events. The
-[publisher](../../../pkg/publisher/nats.go#L96) creates a 24-hour stream but
+[publisher](../../../internal/publisher/nats.go#L96) creates a 24-hour stream but
 does not explicitly set max bytes or message size, and returns early if a stream
-already exists. The [consumer](../../../pkg/consumer/nats_consumer.go#L250)
+already exists. The [consumer](../../../components/processor/internal/consumer/nats_consumer.go#L250)
 configures retry/ack limits and a DLQ; in the
-[DLQ failure path](../../../pkg/consumer/nats_consumer.go#L300) it logs a
+[DLQ failure path](../../../components/processor/internal/consumer/nats_consumer.go#L300) it logs a
 failed DLQ publish and still acknowledges the original message.
 
 Set and verify the stream bounds needed for the public-ingestion abuse gate at
@@ -58,7 +58,7 @@ partial milestone separately from full packet completion.
   concurrent delivery, event-ID collision with different payloads, reordering,
   legitimate repeated events, deletion/replay, stream-at-capacity, existing stream
   mismatch, and DLQ publication failure.
-- Run `go test ./pkg/publisher ./pkg/consumer ./tests`. With an isolated NATS
+- Run `go test ./internal/publisher ./components/processor/internal/consumer ./tests`. With an isolated NATS
   instance, run `NATS_TEST_URL=nats://localhost:4222 go test ./tests/... -run TestNATSIntegration -v`
   and the new integration cases; tests skipped without a broker do not count as
   integration evidence.

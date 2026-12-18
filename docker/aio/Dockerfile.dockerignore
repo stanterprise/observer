@@ -1,0 +1,21 @@
+# Allowlist build context for this image (BuildKit uses this file instead of the root .dockerignore).
+*
+!go.mod
+!go.sum
+!internal
+!components
+!migrations
+!web
+!docker/nginx/nginx.aio.conf.template
+!docker/s6-overlay
+!nats-server.conf
+**/*_test.go
+**/testdata
+**/Dockerfile
+**/Dockerfile.dockerignore
+**/README.md
+components/web/node_modules
+components/web/dist
+components/web/coverage
+components/web/test-results
+components/web/playwright-report

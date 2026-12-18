@@ -82,7 +82,7 @@ The algorithm maximizes horizontal space usage while keeping a comfortable text-
 ### Component Structure
 
 ```
-TestMapPage (web/src/pages/TestMapPage/TestMapPage.tsx)
+TestMapPage (components/web/src/pages/TestMapPage/TestMapPage.tsx)
 └── TestBox: Individual rectangular test bar with hover tooltip and dynamic dimensions
 ```
 
@@ -207,7 +207,7 @@ Same as main Observer web UI (modern browsers supporting ES2022).
 ### Build
 
 ```bash
-cd web
+cd components/web
 npm install
 npm run build
 ```
@@ -215,13 +215,13 @@ npm run build
 ### Development Server
 
 ```bash
-cd web
+cd components/web
 npm run dev
 ```
 
 ### Route Configuration
 
-Route is defined in `web/src/App.tsx`:
+Route is defined in `components/web/src/App.tsx`:
 
 ```typescript
 <Route path="/runs/:runId/map" element={<TestMapPage />} />

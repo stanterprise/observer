@@ -116,6 +116,14 @@
       "label": "HTTP API",
       "onAutoForward": "notify"
     },
+    "8082": {
+      "label": "Internal Query HTTP",
+      "onAutoForward": "ignore"
+    },
+    "9093": {
+      "label": "Internal Query telemetry",
+      "onAutoForward": "ignore"
+    },
     "5432": {
       "label": "PostgreSQL",
       "onAutoForward": "ignore"
@@ -132,21 +140,11 @@
 
   "postCreateCommand": "sudo chown -R vscode:vscode /mnt/mise-data && bash .devcontainer/setup.sh",
 
-  "postStartCommand": "docker compose up -d postgres nats",
+  "postStartCommand": "docker compose --profile infra up -d --wait --wait-timeout 120",
 
   "remoteEnv": {
     "PATH": "${containerEnv:PATH}:/mnt/mise-data/shims",
-    "DATABASE_URL": "postgres://postgres:postgres@localhost:5432/observer?sslmode=disable",
-    "NATS_URL": "nats://localhost:4222",
-    "APPLY_MIGRATIONS": "1",
-    "POSTGRES_USER": "postgres",
-    "POSTGRES_PASSWORD": "postgres",
-    "POSTGRES_DB": "observer",
-    "POSTGRES_PORT": "5432",
-    "NATS_PORT": "4222",
-    "NATS_HTTP_PORT": "8222",
-    "NATS_STREAM": "tests_events",
-    "NATS_SUBJECT_PREFIX": "tests.events.v1"
+    "QUERY_BACKEND_URL": "http://127.0.0.1:8082"
   },
 
   "containerEnv": {

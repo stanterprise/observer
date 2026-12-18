@@ -76,8 +76,8 @@ dependency's existing TLS protection in order to defer work.
   publish-only identity cannot administer streams and the runtime DB users cannot
   perform migrations. Track the early credential milestone separately; mark
   deferred TLS tests and controls blocked or not met, not passed.
-- Run `go test ./internal/database ./pkg/publisher ./pkg/consumer ./pkg/storage
-  ./pkg/websocket` and `HELM_REQUIRE_DEPENDENCIES=true mise run helm:test` for chart
+- Run `go test ./internal/database ./internal/publisher ./components/processor/internal/consumer ./internal/storage
+  ./components/api/internal/websocket` and `HELM_REQUIRE_DEPENDENCIES=true mise run helm:test` for chart
   changes. Use an authorized environment for V-09/10/12 and record actual
   grants, trust roots, and rotation timing in sanitized form. Verify existing
   local dependency configurations still work after shared connection changes.

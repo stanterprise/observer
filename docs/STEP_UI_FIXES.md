@@ -1,7 +1,7 @@
 # Test Detail Page UI Fixes - Implementation Summary
 
 ## Overview
-Fixed two critical UI issues in the Step component (`/web/src/pages/TestDetailPage/Step.tsx`) to properly display step statuses and error information.
+Fixed two critical UI issues in the Step component (`/components/web/src/pages/TestDetailPage/Step.tsx`) to properly display step statuses and error information.
 
 ## Issue 1: Step Status Badges Showing Incorrect Status ✅ FIXED
 
@@ -112,7 +112,7 @@ Followed the established pattern from `StepContainer.tsx` to maintain **consiste
 
 ## Files Modified
 
-### `/web/src/pages/TestDetailPage/Step.tsx`
+### `/components/web/src/pages/TestDetailPage/Step.tsx`
 **Before:** 94 lines
 **After:** 85 lines (-9 lines)
 
@@ -267,16 +267,16 @@ const shouldShowError = hasError && (
 
 ## Related Components
 
-### Badge Component (`/web/src/components/Badge.tsx`)
+### Badge Component (`/components/web/src/components/Badge.tsx`)
 - Handles all status types with proper icons and colors
 - Provides accessibility features
 - Used throughout the application for consistent status display
 
-### StepContainer Component (`/web/src/pages/TestDetailPage/StepContainer.tsx`)
+### StepContainer Component (`/components/web/src/pages/TestDetailPage/StepContainer.tsx`)
 - Uses similar error display pattern (lines 50-57)
 - Provided design reference for error UI
 
-### Test Type Definition (`/web/src/types/testCase.ts`)
+### Test Type Definition (`/components/web/src/types/testCase.ts`)
 - Defines Step interface with error fields (lines 61-83)
 - `error?: string` - Single error message
 - `errors?: string[]` - Array of error messages

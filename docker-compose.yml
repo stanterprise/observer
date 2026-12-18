@@ -11,7 +11,7 @@ services:
   aio:
     build:
       context: .
-      dockerfile: Dockerfile.aio
+      dockerfile: docker/aio/Dockerfile
       args: *build-args
     image: observer:aio
     container_name: observer-aio
@@ -25,6 +25,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
       POSTGRES_DB: ${POSTGRES_DB:-observer}
       POSTGRES_DSN: postgres://${POSTGRES_USER:-observer}:${POSTGRES_PASSWORD:-password}@127.0.0.1:5432/${POSTGRES_DB:-observer}?sslmode=disable
+      QUERY_BACKEND_URL: http://127.0.0.1:8082
+      QUERY_MAX_IN_FLIGHT: ${QUERY_MAX_IN_FLIGHT:-5}
+      QUERY_POSTGRES_MAX_OPEN_CONNS: ${QUERY_POSTGRES_MAX_OPEN_CONNS:-5}
+      QUERY_POSTGRES_MAX_IDLE_CONNS: ${QUERY_POSTGRES_MAX_IDLE_CONNS:-2}
       STORAGE_DRIVER: local
       STORAGE_LOCAL_BASE_PATH: /data/artifacts
       STORAGE_LOCAL_BASE_URL: http://localhost:${AIO_WEB_PORT:-3000}/api/attachments
@@ -46,7 +50,7 @@ services:
       - observer-net
 
   # ============================================================================
-  # Distributed Profile - Multi-container deployment (MongoDB)
+  # Distributed Profile - Multi-container deployment with PostgreSQL
   # Usage: docker compose --profile dist up -d
   # ============================================================================
 
@@ -54,11 +58,11 @@ services:
   ingestion:
     build:
       context: .
-      dockerfile: Dockerfile.ingestion
+      dockerfile: components/ingestion/Dockerfile
       args: *build-args
     image: observer:ingestion
     container_name: observer-ingestion
-    profiles: ["dist", "web-dev"]
+    profiles: ["dist", "web-dev", "mongo"]
     restart: unless-stopped
     environment:
       OBSERVER_MODE: local
@@ -80,15 +84,15 @@ services:
     networks:
       - observer-net
 
-  # Processor service - Consumes events from NATS and writes to database
+  # Apply the canonical PostgreSQL schema before starting database consumers.
   migrate:
     build:
       context: .
-      dockerfile: Dockerfile.api
+      dockerfile: components/api/Dockerfile
       args: *build-args
     image: observer:api
     container_name: observer-migrate
-    profiles: ["dist", "web-dev"]
+    profiles: ["dist", "web-dev", "mongo"]
     restart: "no"
     environment:
       POSTGRES_DSN: postgres://${POSTGRES_USER:-observer}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-observer}?sslmode=disable
@@ -100,10 +104,11 @@ services:
     networks:
       - observer-net
 
+  # Consumes events from NATS and writes to PostgreSQL, with a transient MongoDB buffer.
   processor:
     build:
       context: .
-      dockerfile: Dockerfile.processor
+      dockerfile: components/processor/Dockerfile
       args: *build-args
     image: observer:processor
     container_name: observer-processor
@@ -138,11 +143,11 @@ services:
     networks:
       - observer-net
 
-  # Processor service with MongoDB backend
+  # Legacy profile service name; PostgreSQL is authoritative here too.
   processor-mongo:
     build:
       context: .
-      dockerfile: Dockerfile.processor
+      dockerfile: components/processor/Dockerfile
       args: *build-args
     image: observer:processor
     container_name: observer-processor-mongo
@@ -152,12 +157,20 @@ services:
       NATS_URL: nats://nats:4222
       NATS_STREAM: tests_events
       NATS_CONSUMER: mongo-processor
+      POSTGRES_DSN: postgres://${POSTGRES_USER:-observer}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-observer}?sslmode=disable
       MONGODB_URI: mongodb://${MONGO_USER:-root}:${MONGO_PASSWORD:-password}@mongodb:27017/${MONGO_DATABASE:-observer}?authSource=admin
+      STORAGE_DRIVER: local
+      STORAGE_LOCAL_BASE_PATH: /data/artifacts
+      STORAGE_LOCAL_BASE_URL: http://localhost:${API_PORT:-8080}/api/attachments
+    volumes:
+      - observer-artifacts:/data/artifacts
     depends_on:
       nats:
         condition: service_healthy
       mongodb:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "pgrep", "-f", "processor"]
       interval: 10s
@@ -166,11 +179,42 @@ services:
     networks:
       - observer-net
 
-  # API service - HTTP API and UI
+  # Internal PostgreSQL Query service. Neither port is published on the host.
+  query:
+    build:
+      context: .
+      dockerfile: components/query/Dockerfile
+      args: *build-args
+    image: observer:query
+    container_name: observer-query
+    profiles: ["dist", "web-dev", "mongo"]
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 2.0
+    environment:
+      PORT: "8082"
+      QUERY_BIND_HOST: "0.0.0.0"
+      METRICS_PORT: "9090"
+      QUERY_MAX_IN_FLIGHT: ${QUERY_MAX_IN_FLIGHT:-5}
+      POSTGRES_DSN: postgres://${POSTGRES_USER:-observer}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-observer}?sslmode=disable
+      POSTGRES_MAX_OPEN_CONNS: ${QUERY_POSTGRES_MAX_OPEN_CONNS:-5}
+      POSTGRES_MAX_IDLE_CONNS: ${QUERY_POSTGRES_MAX_IDLE_CONNS:-2}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:9090/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - observer-net
+
+  # API service - public HTTP and WebSocket interface
   api:
     build:
       context: .
-      dockerfile: Dockerfile.api
+      dockerfile: components/api/Dockerfile
       args: *build-args
     image: observer:api
     container_name: observer-api
@@ -179,7 +223,7 @@ services:
     environment:
       PORT: "8080"
       POSTGRES_DSN: postgres://${POSTGRES_USER:-observer}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-observer}?sslmode=disable
-      MONGODB_URI: mongodb://${MONGO_USER:-root}:${MONGO_PASSWORD:-password}@mongodb:27017/${MONGO_DATABASE:-observer}?authSource=admin
+      QUERY_BACKEND_URL: http://query:8082
       NATS_URL: nats://nats:4222
       NATS_STREAM: tests_events
       NATS_WS_CONSUMER: websocket
@@ -192,14 +236,14 @@ services:
     volumes:
       - observer-artifacts:/data/artifacts
     depends_on:
-      mongodb:
-        condition: service_healthy
       nats:
         condition: service_healthy
       postgres:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+      query:
+        condition: service_started
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8080/health"]
       interval: 10s
@@ -208,11 +252,11 @@ services:
     networks:
       - observer-net
 
-  # API service with MongoDB backend
+  # Legacy profile API, using the same PostgreSQL and Query services.
   api-mongo:
     build:
       context: .
-      dockerfile: Dockerfile.api
+      dockerfile: components/api/Dockerfile
       args: *build-args
     image: observer:api
     container_name: observer-api-mongo
@@ -220,18 +264,26 @@ services:
     restart: unless-stopped
     environment:
       PORT: "8080"
-      MONGODB_URI: mongodb://${MONGO_USER:-root}:${MONGO_PASSWORD:-password}@mongodb:27017/${MONGO_DATABASE:-observer}?authSource=admin
+      POSTGRES_DSN: postgres://${POSTGRES_USER:-observer}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-observer}?sslmode=disable
+      QUERY_BACKEND_URL: http://query:8082
       NATS_URL: nats://nats:4222
       NATS_STREAM: tests_events
       NATS_WS_CONSUMER: websocket
       CORS_ALLOWED_ORIGINS: "*" # Allow all origins for development
+      STORAGE_DRIVER: local
+      STORAGE_LOCAL_BASE_PATH: /data/artifacts
+      STORAGE_LOCAL_BASE_URL: http://localhost:${API_PORT:-8080}/api/attachments
     ports:
       - "0.0.0.0:${API_PORT:-8080}:8080" # Expose API port for local web development
+    volumes:
+      - observer-artifacts:/data/artifacts
     depends_on:
-      mongodb:
-        condition: service_healthy
       nats:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      query:
+        condition: service_started
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8080/health"]
       interval: 10s
@@ -244,7 +296,7 @@ services:
   web:
     build:
       context: .
-      dockerfile: Dockerfile.web
+      dockerfile: components/web/Dockerfile
       args: *build-args
     image: observer:web
     container_name: observer-web
@@ -266,11 +318,11 @@ services:
     networks:
       - observer-net
 
-  # Web UI service with MongoDB backend
+  # Legacy profile Web UI
   web-mongo:
     build:
       context: .
-      dockerfile: Dockerfile.web
+      dockerfile: components/web/Dockerfile
       args: *build-args
     image: observer:web
     container_name: observer-web-mongo
@@ -297,11 +349,11 @@ services:
   # Used by distributed profile and available for development
   # ============================================================================
 
-  # MongoDB service for document-based storage
+  # MongoDB service for transient step buffering
   mongodb:
     image: mongo:7.0
     container_name: observer-mongodb
-    profiles: ["dist", "infra", "web-dev"]
+    profiles: ["dist", "infra", "web-dev", "mongo"]
     restart: unless-stopped
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-root}
@@ -312,9 +364,10 @@ services:
     volumes:
       - mongodb-data:/data/db
     healthcheck:
-      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
-      interval: 5s
-      timeout: 5s
+      test: ["CMD", "mongosh", "--norc", "--quiet", "--host", "127.0.0.1", "--eval", "db.adminCommand('ping')"]
+      start_period: 30s
+      interval: 10s
+      timeout: 30s
       retries: 10
     networks:
       - observer-net
@@ -323,7 +376,7 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: observer-postgres
-    profiles: ["dist", "infra", "web-dev"]
+    profiles: ["dist", "infra", "web-dev", "mongo"]
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-observer}
@@ -337,8 +390,9 @@ services:
       test:
         [
           "CMD-SHELL",
-          "pg_isready -U ${POSTGRES_USER:-observer} -d ${POSTGRES_DB:-observer}",
+          "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-observer} -d ${POSTGRES_DB:-observer}",
         ]
+      start_period: 30s
       interval: 5s
       timeout: 5s
       retries: 10
@@ -348,7 +402,7 @@ services:
   nats:
     image: nats:2.10-alpine
     container_name: observer-nats
-    profiles: ["dist", "infra", "web-dev"]
+    profiles: ["dist", "infra", "web-dev", "mongo"]
     restart: unless-stopped
     command: ["-c", "/etc/nats/nats-server.conf"]
     ports:

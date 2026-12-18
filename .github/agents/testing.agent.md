@@ -319,7 +319,7 @@ func TestNATSEventFlow(t *testing.T) {
     require.NoError(t, err)
     
     // Publish event
-    err = pub.Publish(ctx, publisher.EventTypeTestBegin, testData)
+    err = pub.Publish(ctx, eventmodel.EventTypeTestBegin, testData)
     require.NoError(t, err)
     
     // Wait for processing
@@ -444,7 +444,7 @@ func BenchmarkEventProcessing(b *testing.B) {
     
     b.ResetTimer()
     for i := 0; i < b.N; i++ {
-        pub.Publish(context.Background(), publisher.EventTypeTestBegin, event)
+        pub.Publish(context.Background(), eventmodel.EventTypeTestBegin, event)
     }
 }
 

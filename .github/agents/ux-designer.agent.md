@@ -49,7 +49,7 @@ The Observer web UI is built with:
 
 #### Existing UI Structure
 ```
-web/src/
+components/web/src/
   components/
     TestRunCard.tsx    - Card displaying test run summary
     Header.tsx         - Navigation header

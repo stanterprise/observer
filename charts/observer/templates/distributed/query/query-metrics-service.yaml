@@ -1,0 +1,19 @@
+{{- if and (eq .Values.mode "distributed") .Values.distributed.enabled (include "observer.metricsServiceEnabled" .Values.distributed.query) }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ printf "%s-query-metrics" (include "observer.fullname" . | trunc 49 | trimSuffix "-") }}
+  labels:
+    {{- include "observer.labels" . | nindent 4 }}
+    app.kubernetes.io/component: query-metrics
+spec:
+  type: ClusterIP
+  ports:
+  - name: metrics
+    port: {{ include "observer.metricsPort" .Values.distributed.query }}
+    targetPort: metrics
+    protocol: TCP
+  selector:
+    {{- include "observer.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: query
+{{- end }}

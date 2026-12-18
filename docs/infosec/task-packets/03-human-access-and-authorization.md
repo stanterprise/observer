@@ -15,8 +15,8 @@
 
 Require approved human identity and enforce project/resource authorization on
 every application route, not only at a gateway. The
-[API router](../../../cmd/api/main.go#L99) registers routes without an
-application auth layer. [REST routes](../../../pkg/api/rest_postgres.go#L31)
+[API router](../../../components/api/main.go#L99) registers routes without an
+application auth layer. [REST routes](../../../components/api/internal/api/rest_postgres.go#L31)
 include list/detail/statistics queries and delete/marker mutations. Current
 project-name columns alone do not provide a role or grant model.
 
@@ -58,8 +58,8 @@ separate P0 work in TP-01/02.
 - Add route and repository tests with at least two projects and each selected
   role. Cover individual IDs, list/aggregate leakage, mixed-ID batches, denied
   delete/marker operations, unauthenticated access, and valid in-scope behavior.
-  Run `go test ./cmd/api ./pkg/api ./internal/repository/postgres`.
+  Run `go test ./components/api ./components/api/internal/api ./internal/repository/postgres`.
 - Exercise the protected UI and alternate routes in the selected gateway
-  deployment; run `cd web && npm run build` if UI code changes.
+  deployment; run `cd components/web && npm run build` if UI code changes.
 - Record V-03/04 results and link V-05/V-08 evidence from the WebSocket and
   artifact packets. SSO login success alone is not project authorization.

@@ -23,9 +23,20 @@ The [Observer documentation website](https://observer.stanterprise.com/) is the 
 - Ingestion receives reporter events over gRPC and publishes them to NATS JetStream.
 - The processor persists durable run data to PostgreSQL and uses MongoDB only for live in-flight step buffering.
 - The API provides REST queries and an optional NATS-backed WebSocket event relay.
+- Query executes run searches against PostgreSQL behind the existing API origin.
 - The web UI consumes the API and live event stream.
 
-For component internals, see [`docs/architecture/`](docs/architecture/) and the service READMEs in `cmd/`. GraphQL, authentication/OIDC, metrics, Kafka, and non-Playwright reporters are not currently supported interfaces; see the [public roadmap](https://observer.stanterprise.com/docs/roadmap/) for planned work.
+For component internals, see [`docs/architecture/`](docs/architecture/) and the service READMEs in [`components/`](components/). GraphQL, authentication/OIDC, metrics, Kafka, and non-Playwright reporters are not currently supported interfaces; see the [public roadmap](https://observer.stanterprise.com/docs/roadmap/) for planned work.
+
+For the in-product, server-driven run search API and Explore page, see [`docs/search.md`](docs/search.md).
+
+## Code layout
+
+- `components/` contains every deployable component: the Go services (with component-private code under each service's `internal/` directory) and the React web UI in `components/web/`.
+- Root `internal/` contains code shared across services but private to this Go module.
+- `components/processor/internal/repository/mongodb/` owns the processor's transient MongoDB live-step buffer.
+- `tests/` and `migrations/` contain cross-service tests and database migrations.
+- Each image's Dockerfile sits with its component (`components/<component>/Dockerfile`); the all-in-one image is `docker/aio/Dockerfile`. Build from the repo root, and keep each sibling `Dockerfile.dockerignore` allowlist in sync with the Dockerfile's `COPY` inputs.
 
 ## Development Environment
 
@@ -74,6 +85,7 @@ This builds:
 - `bin/ingestion` - Ingestion service
 - `bin/processor` - Processor service
 - `bin/api` - API service
+- `bin/query` - Search and completion service
 - `bin/migrate` - PostgreSQL migrations
 
 ### Run Individual Components
@@ -83,6 +95,11 @@ This builds:
 mise run infra:mongo:up
 docker compose up -d postgres
 mise run infra:nats:up
+
+# Apply migrations, then start Query in its own terminal.
+export POSTGRES_DSN='postgres://observer:password@localhost:5432/observer?sslmode=disable'
+./bin/migrate
+QUERY_BIND_HOST=127.0.0.1 METRICS_PORT=127.0.0.1:9093 ./bin/query
 
 # Ingestion (stateless, publishes to NATS)
 OBSERVER_MODE=local NATS_URL='nats://localhost:4222' ./bin/ingestion
@@ -112,6 +129,7 @@ The test suite uses an in-process `bufconn` listener (no external ports) and val
 - `mise run build:ingestion` – Build ingestion service
 - `mise run build:processor` – Build processor service
 - `mise run build:api` – Build API service
+- `mise run build:query` – Build Query service
 - `mise run build:all` – Build all Go components
 
 **Docker Images:**
@@ -147,6 +165,20 @@ metadata and the envelope.
 - `mise run deps:check` – Check module consistency and known vulnerabilities
 - `mise run ci` – Run the local CI checks
 - `mise run loadtest` – Run the load + integrity harness; see [`tests/loadgen/README.md`](tests/loadgen/README.md)
+- `mise run dev:up` – Start local infrastructure, apply migrations, and run Go services
+- `mise run run:api`, `mise run run:ingestion`, `mise run run:processor` – Run an individual service
+- `mise run migrate:up` – Apply PostgreSQL migrations
+
+### Component tasks
+
+The root `mise.toml` is a [mise monorepo root](https://mise.jdx.dev/tasks/monorepo.html) and requires mise 2026.10.8 or newer. Components with their own toolchain or task set have their own `mise.toml`, listed under `[monorepo].config_roots`; their tasks run by path from anywhere in the repository:
+
+- `mise run //components/web:dev` – Run the web development server (`build`, `test`, `lint`, `fmt`, `fmt:check`, `knip`, `install` and `clean` are also available)
+- `mise run :dev` – The same task from inside `components/web`
+- `mise tasks --all` – List root and component tasks
+- `mise install --locked --monorepo` – Install root and component tools from their lockfiles
+
+Root aggregates such as `fmt`, `fmt:check` and `lint` depend on the component tasks. Copy `.env.example` to `.env` for local service defaults; mise loads the ignored `.env` automatically. Personal overrides can go in an ignored `mise.local.toml` at the repository root or under a component.
 
 ### Tools
 
@@ -155,7 +187,7 @@ metadata and the envelope.
 
 ## Configuration
 
-Complete per-service tables (defaults, ranges, deprecated flags) are in [`cmd/ingestion/README.md`](cmd/ingestion/README.md#environment-variables), [`cmd/processor/README.md`](cmd/processor/README.md#environment-variables) and [`cmd/api/README.md`](cmd/api/README.md#environment-variables). Helm values map to the same variables ([chart README](charts/observer/README.md#processor-and-ingestion-tuning)). The most important ones:
+Complete per-service tables (defaults, ranges, deprecated flags) are in [`components/ingestion/README.md`](components/ingestion/README.md#environment-variables), [`components/processor/README.md`](components/processor/README.md#environment-variables) and [`components/api/README.md`](components/api/README.md#environment-variables). Helm values map to the same variables ([chart README](charts/observer/README.md#processor-and-ingestion-tuning)). The most important ones:
 
 ### Ingestion Service
 
@@ -327,7 +359,7 @@ The Observer service includes a modern web interface built with React, TypeScrip
 
 ### Development
 
-See [web/README.md](./web/README.md) for web UI development and [web/README-LOCAL-DEV.md](./web/README-LOCAL-DEV.md) for running web locally with Docker backend.
+See [components/web/README.md](./components/web/README.md) for web UI development and [components/web/README-LOCAL-DEV.md](./components/web/README-LOCAL-DEV.md) for running web locally with Docker backend.
 
 **Option 1: Local Web + Docker Backend** (Recommended)
 
@@ -336,7 +368,7 @@ See [web/README.md](./web/README.md) for web UI development and [web/README-LOCA
 docker compose --profile web-dev up -d
 
 # Run web dev server
-cd web
+cd components/web
 npm install
 npm run dev  # Opens on http://localhost:3000
 ```
@@ -344,7 +376,7 @@ npm run dev  # Opens on http://localhost:3000
 **Option 2: Full Development Mode**
 
 ```bash
-cd web
+cd components/web
 npm install
 npm run dev
 ```

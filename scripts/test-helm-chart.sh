@@ -124,7 +124,7 @@ assert_env() {
   assert_env_count "${context}" "${name}" 1 "${rendered}"
 }
 
-# Renders one distributed Deployment: render_deployment processor|ingestion [helm args...].
+# Renders one distributed Deployment: render_deployment component [helm args...].
 render_deployment() {
   local component="$1"
   shift
@@ -731,6 +731,155 @@ test_processor_tuning() {
   test_tuning_aio
 }
 
+test_query() {
+  local query api init services output aio key
+  local overrides=(
+    --set fullnameOverride=custom-observer
+    --set image.tag=sha-test
+    --set distributed.query.replicaCount=2
+    --set distributed.query.service.port=8182
+    --set distributed.query.metrics.port=9190
+    --set distributed.query.metrics.scrapeAnnotations=true
+    --set distributed.query.metrics.serviceMonitor.enabled=true
+    --set distributed.query.maxInFlight=7
+    --set distributed.query.postgres.maxOpenConns=9
+    --set distributed.query.postgres.maxIdleConns=0
+    --set-string distributed.query.postgres.connMaxLifetime=0
+    --set extraEnv.POSTGRES_MAX_OPEN_CONNS=40
+    --set-string extraEnv.CHART_TEST_GLOBAL=present
+    --set-string extraEnv.OTEL_EXPORTER_OTLP_ENDPOINT=http://global-collector:4317
+    --set-string distributed.query.env.OTEL_EXPORTER_OTLP_ENDPOINT=http://query-collector:4317
+    --set-json 'extraEnvFrom=[{"secretRef":{"name":"shared-workload-env"}}]'
+  )
+
+  echo "==> Distributed Query (${CHART_INPUT})"
+  query="$(render_deployment query)"
+  assert_contains "Query image" "ghcr.io/stanterprise/observer/query:$1" "${query}"
+  for key in PORT=8082 METRICS_PORT=9090 QUERY_MAX_IN_FLIGHT=5 POSTGRES_MAX_OPEN_CONNS=5 \
+    POSTGRES_MAX_IDLE_CONNS=2 POSTGRES_CONN_MAX_LIFETIME=30m POSTGRES_HOST=observer-postgresql; do
+    assert_env "default Query" "${key%%=*}" "${key#*=}" "${query}"
+  done
+  assert_env_count "embedded PostgreSQL" POSTGRES_DSN 0 "${query}"
+  assert_contains "embedded PostgreSQL Secret" $'name: observer-postgresql\n              key: password' "${query}"
+  for key in NATS_URL MONGODB_URI MONGO_HOST; do
+    assert_env_count "Query only uses PostgreSQL" "${key}" 0 "${query}"
+  done
+  assert_render_count "no Query init dependencies or migrations" 'initContainers:' 0 "${query}"
+  assert_render_count "Query startup and liveness probes" $'path: /healthz' 2 "${query}"
+  assert_render_count "Query readiness probe" 'path: /readyz' 1 "${query}"
+  assert_render_count "Query probes use named metrics port" 'port: metrics' 3 "${query}"
+
+  api="$(render_deployment api)"
+  assert_env "API routes to Query" QUERY_BACKEND_URL http://observer-query:8082 "${api}"
+  init="$(sed -n '/^      initContainers:/,/^      containers:/p' <<< "${api}")"
+  assert_render_count "no API init wait for Query" 'query' 0 "${init}"
+  assert_render_count "API retains its own health probes" 'path: /health' 2 "${api}"
+
+  query="$(render_deployment query "${overrides[@]}" --set runtime.existingSecret=custom-runtime)"
+  assert_contains "Query replica count" 'replicas: 2' "${query}"
+  assert_contains "Query image override" 'ghcr.io/stanterprise/observer/query:sha-test' "${query}"
+  assert_contains "Query runtime Secret" $'name: "custom-runtime"\n              key: POSTGRES_DSN' "${query}"
+  assert_env_count "Query runtime Secret" POSTGRES_HOST 0 "${query}"
+  for key in PORT=8182 METRICS_PORT=9190 QUERY_MAX_IN_FLIGHT=7 POSTGRES_MAX_OPEN_CONNS=9 \
+    POSTGRES_MAX_IDLE_CONNS=0 POSTGRES_CONN_MAX_LIFETIME=0; do
+    assert_env "overridden Query" "${key%%=*}" "${key#*=}" "${query}"
+  done
+  assert_contains "Query HTTP container port" 'containerPort: 8182' "${query}"
+  assert_contains "Query telemetry container port" 'containerPort: 9190' "${query}"
+  assert_contains "Query scrape annotation" 'prometheus.io/port: "9190"' "${query}"
+  assert_env "Query-specific telemetry" OTEL_EXPORTER_OTLP_ENDPOINT http://query-collector:4317 "${query}"
+  assert_env_count "Query does not inherit global env" CHART_TEST_GLOBAL 0 "${query}"
+  assert_render_count "Query does not inherit global envFrom" 'envFrom:' 0 "${query}"
+  api="$(render_deployment api "${overrides[@]}")"
+  assert_env "API routes to renamed Query" QUERY_BACKEND_URL http://custom-observer-query:8182 "${api}"
+  assert_env "API retains global env" CHART_TEST_GLOBAL present "${api}"
+  assert_render_count "API retains global Secret envFrom" 'name: shared-workload-env' 1 "${api}"
+  services="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" "${overrides[@]}" \
+    --show-only templates/distributed/query/query-service.yaml \
+    --show-only templates/distributed/query/query-metrics-service.yaml \
+    --show-only templates/distributed/query/query-servicemonitor.yaml)"
+  assert_render_count "both Query Services are private" 'type: ClusterIP' 2 "${services}"
+  assert_contains "Query HTTP Service" $'port: 8182\n    targetPort: http' "${services}"
+  assert_contains "Query telemetry Service" $'port: 9190\n    targetPort: metrics' "${services}"
+  assert_contains "Query ServiceMonitor" 'kind: ServiceMonitor' "${services}"
+  assert_render_count "Query metrics ServiceMonitor selector" 'app.kubernetes.io/component: query-metrics' 2 "${services}"
+
+  query="$(render_deployment query --set postgresql.enabled=false --set postgres.host=pg.example.com)"
+  assert_contains "generated external PostgreSQL Secret" $'name: "observer-runtime-env"\n              key: POSTGRES_DSN' "${query}"
+  output="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" \
+    --set distributed.query.metrics.service.enabled=false)"
+  assert_render_count "Query HTTP Service remains" 'targetPort: http' 1 \
+    "$(sed -n '/^# Source: .*\/query\/query-service.yaml/,/^---$/p' <<< "${output}")"
+  assert_render_count "Query metrics Service can be disabled" 'name: observer-query-metrics' 0 "${output}"
+  assert_render_count "embedded PostgreSQL migration remains a post hook" \
+    'helm.sh/hook: "post-install,post-upgrade"' 1 "${output}"
+  output="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" \
+    --set postgresql.enabled=false --set postgres.host=pg.example.com \
+    --show-only templates/distributed/migration/migration-job.yaml)"
+  assert_render_count "external PostgreSQL migration runs before Query" \
+    'helm.sh/hook: "pre-install,pre-upgrade"' 1 "${output}"
+
+  for aio in values-aio.yaml values-aio-gateway.yaml; do
+    output="$(helm template observer "${CHART_INPUT}" -f "${CHART_PATH}/${aio}")"
+    assert_render_count "${aio} has no Query resources" '/templates/distributed/query/' 0 "${output}"
+    assert_env_count "${aio} has no Query backend override" QUERY_BACKEND_URL 0 "${output}"
+  done
+
+  assert_schema_rejects "Query cannot be disabled" "distributed.query" \
+    "${distributed_auth_args[@]}" --set distributed.query.enabled=false
+  assert_schema_rejects "Query cannot be exposed publicly" "distributed.query.service" \
+    "${distributed_auth_args[@]}" --set distributed.query.service.type=LoadBalancer
+  assert_schema_rejects "Query requires a positive concurrency cap" "distributed.query.maxInFlight" \
+    "${distributed_auth_args[@]}" --set distributed.query.maxInFlight=0
+  assert_render_fails "Query listener collision" "distributed.query.service.port must differ" \
+    "${distributed_auth_args[@]}" --set distributed.query.metrics.port=8082
+  assert_render_fails "Query pool limits" "distributed.query.postgres.maxIdleConns must not exceed" \
+    "${distributed_auth_args[@]}" --set distributed.query.postgres.maxIdleConns=6
+  assert_render_fails "Query listener must use structured values" "distributed.query.env.PORT is managed" \
+    "${distributed_auth_args[@]}" --set-string distributed.query.env.PORT=8182
+  assert_render_fails "Query metrics monitor requires a Service" "distributed.query.metrics.serviceMonitor.enabled=true requires" \
+    "${distributed_auth_args[@]}" --set distributed.query.metrics.service.enabled=false \
+    --set distributed.query.metrics.serviceMonitor.enabled=true
+  for key in distributed.api.env extraEnv; do
+    assert_render_fails "managed Query URL" "${key}.QUERY_BACKEND_URL is managed" \
+      "${distributed_auth_args[@]}" --set-string "${key}.QUERY_BACKEND_URL=http://elsewhere:8082"
+  done
+}
+
+test_query_postgres_secret() {
+  local query rendered mode key
+  local secret_arg=--set-string=distributed.query.postgres.existingSecret=query-db
+  local external_args=(--set postgresql.enabled=false --set postgres.host=pg.example.com)
+  local shared_arg=--set-string=runtime.existingSecret=shared-runtime
+
+  for mode in bundled external external-with-shared-secret; do
+    local args=("${secret_arg}")
+    if [[ "${mode}" != bundled ]]; then
+      args+=("${external_args[@]}")
+    fi
+    if [[ "${mode}" == external-with-shared-secret ]]; then
+      args+=("${shared_arg}")
+    fi
+    query="$(render_deployment query "${args[@]}")"
+    assert_contains "${mode} dedicated Query Secret" $'name: "query-db"\n              key: POSTGRES_DSN' "${query}"
+    assert_env_count "${mode} dedicated Query Secret" POSTGRES_DSN 1 "${query}"
+    for key in POSTGRES_HOST POSTGRES_PORT POSTGRES_USER POSTGRES_PASSWORD POSTGRES_DB POSTGRES_SSLMODE DATABASE_URL; do
+      assert_env_count "${mode} omits fallback credentials" "${key}" 0 "${query}"
+    done
+  done
+
+  rendered="$(helm template observer "${CHART_INPUT}" "${distributed_auth_args[@]}" \
+    "${secret_arg}" "${shared_arg}")"
+  assert_render_count "only Query uses the dedicated Secret" 'name: "query-db"' 1 "${rendered}"
+  assert_render_count "API, processor and migration keep the shared DSN" 'key: POSTGRES_DSN' 4 "${rendered}"
+  assert_render_count "bundled migration stays a post hook with dedicated Query credentials" \
+    'helm.sh/hook: "post-install,post-upgrade"' 1 "${rendered}"
+  assert_render_fails "duplicate Query DSN env is rejected" "distributed.query.env.POSTGRES_DSN is managed" \
+    "${distributed_auth_args[@]}" "${secret_arg}" --set-string distributed.query.env.POSTGRES_DSN=blocked
+  assert_schema_rejects "Query Secret setting must name a Secret" "distributed.query.postgres.existingSecret" \
+    "${distributed_auth_args[@]}" --set-string distributed.query.postgres.existingSecret=Not_A_Secret_Name
+}
+
 render_matrix() {
   local chart_input="$1"
   local CHART_INPUT="$chart_input"
@@ -757,6 +906,8 @@ render_matrix() {
   helm template observer "${chart_input}" --values "${CHART_PATH}/values-aio-gateway.yaml" > /dev/null
   test_nats_readiness
   test_processor_tuning
+  test_query "${expected_image_tag}"
+  test_query_postgres_secret
   local production_readiness
   production_readiness="$(helm template observer "${chart_input}" "${distributed_auth_args[@]}" \
     --values "${CHART_PATH}/values-production.yaml")"
@@ -827,18 +978,21 @@ render_matrix() {
   )
   local distributed_extensions
   local aio_extensions
+  local output expected_env_workloads expected_volume_workloads
   distributed_extensions="$(helm template observer "${chart_input}" "${distributed_auth_args[@]}" "${extension_values[@]}")"
   aio_extensions="$(helm template observer "${chart_input}" --values "${CHART_PATH}/values-aio.yaml" "${extension_values[@]}")"
   for output in "${distributed_extensions}" "${aio_extensions}"; do
     if [[ "${output}" == "${distributed_extensions}" ]]; then
-      expected_workloads=5
+      expected_env_workloads=5
+      expected_volume_workloads=6
     else
-      expected_workloads=1
+      expected_env_workloads=1
+      expected_volume_workloads=1
     fi
-    assert_render_count "global environment variable" 'name: CHART_TEST_GLOBAL' "${expected_workloads}" "${output}"
-    assert_render_count "global envFrom reference" 'name: chart-test-env' "${expected_workloads}" "${output}"
-    assert_render_count "global volume mount" 'mountPath: /chart-test' "${expected_workloads}" "${output}"
-    assert_render_count "global volume declaration and mount" 'name: chart-test-volume' "$((expected_workloads * 2))" "${output}"
+    assert_render_count "global environment variable" 'name: CHART_TEST_GLOBAL' "${expected_env_workloads}" "${output}"
+    assert_render_count "global envFrom reference" 'name: chart-test-env' "${expected_env_workloads}" "${output}"
+    assert_render_count "global volume mount" 'mountPath: /chart-test' "${expected_volume_workloads}" "${output}"
+    assert_render_count "global volume declaration and mount" 'name: chart-test-volume' "$((expected_volume_workloads * 2))" "${output}"
   done
 
   assert_render_count "MongoDB application password variables" '- name: MONGO_PASSWORD' 2 "${distributed_extensions}"

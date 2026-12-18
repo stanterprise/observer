@@ -1,0 +1,17 @@
+#!/command/with-contenv sh
+# shellcheck shell=sh
+set -eu
+
+if [ -z "${POSTGRES_DSN:-}" ]; then
+	export POSTGRES_DSN="postgres://${POSTGRES_USER:-observer}:${POSTGRES_PASSWORD:-password}@127.0.0.1:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-observer}?sslmode=disable"
+fi
+
+# The private Query listener and its telemetry are not exposed by Nginx or Docker.
+export PORT=8082
+export QUERY_BIND_HOST=127.0.0.1
+export METRICS_PORT=127.0.0.1:9093
+export QUERY_MAX_IN_FLIGHT="${QUERY_MAX_IN_FLIGHT:-5}"
+export POSTGRES_MAX_OPEN_CONNS="${QUERY_POSTGRES_MAX_OPEN_CONNS:-5}"
+export POSTGRES_MAX_IDLE_CONNS="${QUERY_POSTGRES_MAX_IDLE_CONNS:-2}"
+
+exec s6-setuidgid nobody /usr/local/bin/query

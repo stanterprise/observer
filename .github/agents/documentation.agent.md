@@ -76,14 +76,12 @@ You are an expert technical writer specializing in developer-focused documentati
     WEB_UI_TESTING.md                - Web UI testing guide
     FIX_MISSING_EVENT_TYPES.md       - Specific fix documentation
 
-  cmd/
+  components/
     ingestion/README.md              - Ingestion service documentation
     processor/README.md              - Processor service documentation
     api/README.md                    - API service documentation
-
-  web/
-    README.md                        - Web UI overview
-    README-LOCAL-DEV.md              - Web UI development guide
+    web/README.md                    - Web UI overview
+    web/README-LOCAL-DEV.md          - Web UI development guide
 
   charts/observer/
     README.md                        - Helm chart documentation
@@ -540,7 +538,8 @@ import (
     "context"
     "log"
 
-    "github.com/stanterprise/observer/pkg/publisher"
+    "github.com/stanterprise/observer/internal/publisher"
+    eventmodel "github.com/stanterprise/observer/internal/event"
 )
 
 func main() {
@@ -556,7 +555,7 @@ func main() {
 
     // Publish event
     err = pub.Publish(context.Background(),
-        publisher.EventTypeTestBegin,
+        eventmodel.EventTypeTestBegin,
         testData)
     if err != nil {
         log.Printf("Failed to publish: %v", err)
@@ -601,7 +600,7 @@ mise run infra:nats:up
 ./bin/api &
 
 # Access web UI
-cd web && npm run dev
+cd components/web && npm run dev
 ```
 
 ````
@@ -683,7 +682,7 @@ mise run infra:nats:up
 mise run test:integration:nats
 
 # Web UI tests
-cd web && npm test
+cd components/web && npm test
 ```
 
 ### Code Style

@@ -18,8 +18,8 @@ and [TP-10](10-retention-and-deletion.md).
 
 Bind a run to one authorized project and carry that trusted scope from accepted
 RPC to persistence and live delivery. The
-[ingestion handlers](../../../pkg/server/server.go#L57) publish event-supplied
-fields; the [event envelope](../../../pkg/publisher/nats.go#L134) contains type,
+[ingestion handlers](../../../internal/server/server.go#L57) publish event-supplied
+fields; the [event envelope](../../../internal/publisher/nats.go#L134) contains type,
 timestamp, and data but no trusted ownership. PostgreSQL stores a
 `project_name` field in [runs](../../../migrations/000001_init.up.sql#L1), which
 by itself is not a grant or an immutable ownership guarantee.
@@ -74,8 +74,8 @@ merely because machine submission is protected.
 
 - Add unit and repository tests for cross-project run collisions, concurrent
   creation, ownership modification, sparse lifecycle events, valid same-project
-  shards, and legacy/unscoped records. Run `go test ./pkg/server ./pkg/publisher
-  ./pkg/consumer ./internal/repository/postgres ./tests`.
+  shards, and legacy/unscoped records. Run `go test ./internal/server ./internal/publisher
+  ./components/processor/internal/consumer ./internal/repository/postgres ./tests`.
 - With an isolated PostgreSQL and JetStream deployment, test an authorized
   event end to end. Show that an ungranted reporter cannot publish and a
   conflicting project cannot persist or change another project's run, including

@@ -12,7 +12,7 @@ Shipped presets:
 
 ### Chart-Owned Responsibilities
 
-- Deployment and runtime configuration for Observer services (ingestion, processor, API, web).
+- Deployment and runtime configuration for Observer services (ingestion, processor, API, Query, web).
 - Kubernetes Services exposing stable ports and protocols.
 - PostgreSQL migrations through a dedicated Helm hook job (when `postgres.migration.enabled=true`).
 - Health probes, resource requests/limits, and security contexts.
@@ -41,7 +41,7 @@ Shipped presets:
 - Distributed ingestion requires `distributed.ingestion.auth.existingSecret` to reference an operator-managed Secret containing `INGESTION_AUTH_KEY` (at least 32 bytes). Do not put the key in Helm values, `extraEnv`, or release metadata.
 - Ingestion uses one shared bearer key per deployment. This authenticates possession only; it does not identify individual reporters or authorize project/run ownership. Do not treat it as satisfying the public-ingestion gate until machine project authorization is implemented or an authorized exception is recorded.
 - AIO/local mode does not use or generate an ingestion key.
-- `distributed.ingestion.env`, `distributed.api.env`, and `distributed.processor.env` must not set `NATS_URL`, `POSTGRES_DSN`, or `MONGODB_URI`; the chart rejects those keys at validation time.
+- `distributed.ingestion.env`, `distributed.api.env`, `distributed.processor.env`, and `distributed.query.env` must not set `NATS_URL`, `POSTGRES_DSN`, or `MONGODB_URI`; the chart rejects those keys at validation time.
 
 **External Dependencies:**
 
@@ -130,7 +130,7 @@ helm install observer observer/observer --version <chart-version>
 
 ### Distributed Mode
 
-Distributed mode is the default. It deploys separate ingestion, processor, API, and web workloads, and it can run with embedded or external PostgreSQL, MongoDB, and NATS.
+Distributed mode is the default. It deploys separate ingestion, processor, API, Query, and web workloads, and it can run with embedded or external PostgreSQL, MongoDB, and NATS. Query is mandatory in distributed mode. The API forwards search and filter requests to Query over its private Service; clients continue to call the API.
 
 ```bash
 helm install observer ./charts/observer \
@@ -145,7 +145,7 @@ Secret is configured. Reporters send it as gRPC metadata:
 request. Share this deployment-wide key only with trusted reporters; rotation
 requires updating the Secret and coordinating reporter configuration.
 
-When `postgres.migration.enabled=true`, install and upgrade runs include a dedicated migration hook job. The API and processor workloads do not run migrations themselves.
+When `postgres.migration.enabled=true`, install and upgrade runs include a dedicated migration hook job. Query needs the migrated PostgreSQL schema but never runs migrations itself. See [migration ordering](#upgrading) before using Helm wait flags.
 
 ### Dependency Startup Readiness
 
@@ -200,7 +200,9 @@ Secret/ConfigMap contents. Disable both NATS and ingestion gates with
 `distributed.natsReadiness.enabled=false` if streams are provisioned separately
 or the deployment cannot use this dependency chain.
 
-Use Helm waiting to report deployment readiness, not to order scheduling:
+Use Helm waiting to report deployment readiness, not to order scheduling. Use
+the following only when the schema is already in place or the migration runs
+before workloads are created (see [Upgrading](#upgrading)):
 
 ```bash
 helm upgrade --install observer ./charts/observer \
@@ -267,6 +269,9 @@ helm install observer ./charts/observer -f ./charts/observer/values-aio-gateway.
 | `postgres.migration.enabled`         | Run the dedicated migration hook job in distributed mode                     | `true`        |
 | `distributed.ingestion.service.type` | Service type for the distributed gRPC ingestion workload                     | `ClusterIP`   |
 | `distributed.api.service.type`       | Service type for the distributed API workload                                | `ClusterIP`   |
+| `distributed.query.service.port`    | Private Query HTTP Service and listener port (`PORT`)                        | `8082`        |
+| `distributed.query.metrics.port`    | Query telemetry listener (`METRICS_PORT`)                                    | `9090`        |
+| `distributed.query.postgres.existingSecret` | Query-only Secret containing `POSTGRES_DSN`                           | `""`          |
 | `distributed.web.service.type`       | Service type for the distributed web workload                                | `ClusterIP`   |
 | `distributed.processor.nats.partitions` | NATS partitions the processor consumes (`NATS_PARTITIONS`)                | `64`          |
 | `distributed.ingestion.nats.partitions` | NATS partitions ingestion publishes to; `0` publishes to the legacy subjects. Separate from the processor value so upgrades can be done in two steps | `64` |
@@ -276,7 +281,7 @@ helm install observer ./charts/observer -f ./charts/observer/values-aio-gateway.
 | `distributed.processor.shutdownTimeout` | Drain time on SIGTERM; `terminationGracePeriodSeconds` is this plus 15s   | `25s`         |
 | `distributed.processor.metrics.port` | Port serving `/metrics`, `/healthz` and `/readyz` (`METRICS_PORT`)           | `9090`        |
 | `distributed.ingestion.metrics.port` | Port serving `/metrics` on ingestion (`METRICS_PORT`)                        | `9090`        |
-| `distributed.*.metrics.serviceMonitor.enabled` | Render a Prometheus Operator `ServiceMonitor` for the processor / ingestion | `false` |
+| `distributed.*.metrics.serviceMonitor.enabled` | Render a Prometheus Operator `ServiceMonitor` for processor, ingestion, or Query | `false` |
 | `distributed.processor.keda.enabled` | Replace the processor HPA with a KEDA `ScaledObject` (queue-depth scaling)   | `false`       |
 | `aio.service.type`                   | Service type for the AIO service                                             | `ClusterIP`   |
 | `podAnnotations`                     | Additional annotations for workload pods and the migration job               | `{}`          |
@@ -285,6 +290,34 @@ helm install observer ./charts/observer -f ./charts/observer/values-aio-gateway.
 For shared or production environments, pin `image.tag` to an immutable image tag.
 
 Every processor and ingestion tuning value, including connection pools, timeouts, metrics, and the partition rollout, is described under [Processor And Ingestion Tuning](#processor-and-ingestion-tuning).
+
+### Query Tuning (`distributed.query.*`)
+
+| Key | Environment | Default | Notes |
+| --- | --- | --- | --- |
+| `replicaCount` | — | `1` | Size Query independently of the API. |
+| `maxInFlight` | `QUERY_MAX_IN_FLIGHT` | `5` | Per-replica request concurrency cap. |
+| `postgres.maxOpenConns` | `POSTGRES_MAX_OPEN_CONNS` | `5` | Per replica. Include all Query replicas in the database connection budget. |
+| `postgres.maxIdleConns` | `POSTGRES_MAX_IDLE_CONNS` | `2` | Must not exceed `maxOpenConns`. |
+| `postgres.connMaxLifetime` | `POSTGRES_CONN_MAX_LIFETIME` | `30m` | `0` disables the lifetime limit. |
+
+Query starts with requests of 100m CPU and 64Mi memory and limits of 500m CPU
+and 256Mi memory. Tune `resources`, replica count, and the per-replica limits
+together based on query latency, rejected requests, and database pool usage.
+
+The HTTP and telemetry ports must differ. Configure Query ports and pool
+settings under `distributed.query`, not in environment maps. Query does not
+inherit `extraEnv` or `extraEnvFrom`, so it does not receive unrelated shared
+credentials. Set optional Query-only variables such as
+`OTEL_EXPORTER_OTLP_ENDPOINT` in `distributed.query.env`; configure database
+credentials through the chart's PostgreSQL settings.
+
+Query uses `/healthz` for startup/liveness and `/readyz` to gate only the Query
+Service's endpoints. Both probes use the metrics port. The API retains its own
+health probes and does not wait for Query. If Query is unready, API requests
+that need it can fail even while the API is healthy. In AIO, Query is managed
+inside the image, with no separate Helm objects or port exposure (its internal
+metrics port defaults to `9093`).
 
 ### NATS Payload Limit
 
@@ -373,7 +406,7 @@ The distributed processor and ingestion workloads are tuned through structured v
 ### Sizing And Database Connections
 
 - The default processor resources are requests `500m` / `512Mi` and limits `2000m` / `2Gi`. Memory covers the Go runtime, `workers` events in flight, GC headroom, and transient heavy flushes of about 50-100 MB each, multiplied by `heavyFlushConcurrency`. Raise the memory limit before raising `workers` or `heavyFlushConcurrency`.
-- Total PostgreSQL connections from the processor are `replicas x postgres.maxOpenConns`, in addition to the API, the migration job, and admin sessions. Keep the total below the server's `max_connections` (100 by default on the embedded PostgreSQL), or lower `maxOpenConns`, or put a pooler such as PgBouncer in front (the driver is pgx, so check prepared-statement support of the pool mode). Keep `workers` at or below `postgres.maxOpenConns`.
+- Total PostgreSQL connections from each of the processor and Query are `replicas x postgres.maxOpenConns` for that workload. Also budget for the API, migration job, and admin sessions. Keep the total below the server's `max_connections` (100 by default on the embedded PostgreSQL), or lower `maxOpenConns`, or put a pooler such as PgBouncer in front (the driver is pgx, so check prepared-statement support of the pool mode). Keep processor `workers` at or below its `postgres.maxOpenConns`.
 - The install notes (`helm status`) print the connection budget for the current values.
 
 ### Upgrading To Partitioned Processing
@@ -410,7 +443,8 @@ Distributed mode service contract:
 - `<release>-web`: HTTP on port `80`
 - `<release>-api`: HTTP on port `8080`
 - `<release>-ingestion`: gRPC on port `50051`
-- `<release>-processor-metrics` and `<release>-ingestion-metrics`: ClusterIP Services exposing the port named `metrics` (default `9090`) for Prometheus; they are not part of the client-facing contract and can be disabled with `distributed.<processor|ingestion>.metrics.service.enabled=false`
+- `<release>-query`: private, HTTP-only `ClusterIP` on port `8082` by default. The chart sets `QUERY_BACKEND_URL` on the API using this Service's release-qualified DNS name. Do not route external traffic directly to Query. ClusterIP does not isolate in-cluster callers; use operator-managed NetworkPolicies if needed.
+- `<release>-processor-metrics`, `<release>-ingestion-metrics`, and `<release>-query-metrics`: separate ClusterIP Services exposing the port named `metrics` (default `9090`) for Prometheus; each can be disabled with its workload's `metrics.service.enabled=false`. Query supports `metrics.scrapeAnnotations` and `metrics.serviceMonitor.enabled` (requires the metrics Service and the Prometheus Operator CRDs).
 
 AIO service contract:
 
@@ -420,7 +454,24 @@ Chart-level exposure knobs are limited to Service types and ports, for example `
 
 ## Runtime Secret Contract
 
-Distributed workloads read `NATS_URL`, `POSTGRES_DSN`, and `MONGODB_URI` from a Secret.
+Distributed workloads read their required connection settings from Secrets.
+Query uses PostgreSQL only. It selects its credentials in this order:
+
+1. `distributed.query.postgres.existingSecret`: reads `POSTGRES_DSN` from the
+   named Secret, with either bundled or external PostgreSQL.
+2. `runtime.existingSecret`: reads `POSTGRES_DSN` from the shared runtime Secret.
+3. Default: uses the PostgreSQL subchart's application-user credentials with
+   embedded PostgreSQL, or `POSTGRES_DSN` from the generated runtime Secret with
+   external PostgreSQL.
+
+To use a dedicated read-only role, create a Secret with the `POSTGRES_DSN` key in
+the release namespace, then set `distributed.query.postgres.existingSecret`
+to its name (for example, `observer-query-db`). Point the DSN at the Observer
+database and grant the role read access to the migrated Query schema. The chart
+does not create the Secret, role, or grants. This setting changes only Query's
+credentials; the API, processor, and migration job still use their usual
+credentials, and an external deployment still needs its shared PostgreSQL
+settings.
 
 - Recommended production path: create `observer-runtime-env` out of band and set `runtime.existingSecret=observer-runtime-env`.
 - Generated-secret path: leave `runtime.existingSecret` empty and let the chart render the Secret for internal or testing installs.
@@ -519,7 +570,7 @@ The chart provides stable extension points for adding custom environment variabl
 
 ### Extra Environment Variables
 
-Add environment variables to all workload containers:
+Add environment variables to workload containers other than distributed Query:
 
 ```yaml
 extraEnv:
@@ -529,7 +580,8 @@ extraEnv:
 
 ### Extra Environment References
 
-Add ConfigMap or Secret references to all workload containers:
+Add ConfigMap or Secret references to workload containers other than distributed
+Query:
 
 ```yaml
 extraEnvFrom:
@@ -561,13 +613,43 @@ extraVolumeMounts:
 helm upgrade observer ./charts/observer
 ```
 
-Distributed upgrades run the migration hook job when `postgres.migration.enabled=true`.
+Distributed installs and upgrades run the migration hook job when
+`postgres.migration.enabled=true`. With **external PostgreSQL**, this is a
+pre-install/pre-upgrade hook. With **embedded PostgreSQL**, it is a
+post-install/post-upgrade hook. If the schema is not yet ready, do not use
+Helm options that wait for workload readiness before those post hooks
+(such as Helm 3 `--wait` or `--atomic`); Query readiness would wait for the
+schema and Helm could time out before running the hook. Let the hook run
+first, then check `kubectl rollout status deployment/<release>-query` and
+smoke-test search and filters through the API. If migration hooks are disabled,
+apply migrations out of band before rolling out the workloads. A dedicated
+Query Secret does not change hook ordering. With a fresh embedded database,
+the dedicated role and grants must also be provisioned once the database and
+schema are available; Query stays unready until it can read the schema.
+
+The Helm publishing workflow waits for the matching `/query` image tag to
+contain both `linux/amd64` and `linux/arm64` manifests. It does not check the
+API image or custom `image.tag` overrides. Before deploying, verify that both
+the Query image and the matching API image (with Query proxy support) exist
+for the effective tag (`image.tag` or `appVersion`) and your cluster's
+architecture. Roll out first to staging. During a rolling upgrade
+the new API may serve before Query is ready, so allow for a temporary search
+and filter interruption. Roll back the chart and image set together if
+necessary, after checking that the old images can use the migrated schema;
+Helm rollback does not revert database migrations.
+
+When upgrading from a chart without Query, pass your reviewed values with
+`--reset-values -f <values-file>` so the new Query defaults are included.
+Do not carry forward an old `image.tag` or use `--reuse-values` from a
+pre-Query chart.
 
 Upgrading an existing release to the partitioned processor is a two-step operation with a defined rollback order; follow [Upgrading To Partitioned Processing](#upgrading-to-partitioned-processing) before running `helm upgrade` with the defaults.
 
 If you use `runtime.existingSecret`, update the Secret before running `helm upgrade`.
 
-The chart rejects legacy distributed connection overrides in `distributed.*.env`, so keep runtime connection settings in `runtime.existingSecret` or canonical dependency values.
+The chart rejects legacy distributed connection overrides in
+`distributed.*.env`. Keep connection settings in the dedicated Query Secret,
+`runtime.existingSecret`, or canonical dependency values as appropriate.
 
 ## Uninstalling
 
@@ -597,11 +679,12 @@ Helm does not verify that the Secret or its key exists.
 
 `scripts/test-helm-chart.sh` renders the source chart and the packaged chart and
 asserts the defaults, the tuning values (environment variables, probes, grace
-period), the schema and validation failures, and the optional KEDA and
-ServiceMonitor resources:
+period), Query routing and private exposure, schema and validation failures,
+and optional KEDA and ServiceMonitor resources:
 
 ```bash
 bash scripts/test-helm-chart.sh
+bash scripts/validate-helm-manifests.sh
 ```
 
 ## Accessing The Application

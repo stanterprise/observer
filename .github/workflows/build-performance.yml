@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       test_image:
-        description: "Image to test (aio, ingestion, processor, api, web, or all)"
+        description: "Image to test (aio, ingestion, processor, api, query, web, or all)"
         required: false
         default: "aio"
         type: choice
@@ -19,6 +19,7 @@ on:
           - ingestion
           - processor
           - api
+          - query
           - web
           - all
 
@@ -35,7 +36,10 @@ jobs:
 
     strategy:
       matrix:
-        image: ${{ (github.event.inputs.test_image == 'all' || github.event.inputs.test_image == '') && fromJSON('["aio", "ingestion", "processor", "api", "web"]') || fromJSON(format('["{0}"]', github.event.inputs.test_image)) }}
+        image: ${{ (github.event.inputs.test_image == 'all' || github.event.inputs.test_image == '') && fromJSON('["aio", "ingestion", "processor", "api", "query", "web"]') || fromJSON(format('["{0}"]', github.event.inputs.test_image)) }}
+
+    env:
+      DOCKERFILE: ${{ fromJSON('{"aio":"docker/aio/Dockerfile","ingestion":"components/ingestion/Dockerfile","processor":"components/processor/Dockerfile","api":"components/api/Dockerfile","query":"components/query/Dockerfile","web":"components/web/Dockerfile"}')[matrix.image] }}
 
     steps:
       - name: Checkout repository
@@ -60,12 +64,12 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: ./Dockerfile.${{ matrix.image }}
+          file: ${{ env.DOCKERFILE }}
           platforms: linux/amd64,linux/arm64
           push: false
           cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.image }}:buildcache
           cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.image }}:buildcache,mode=max
-          outputs: type=docker,dest=/tmp/${{ matrix.image }}-image.tar
+          outputs: type=oci,dest=/tmp/${{ matrix.image }}-image.tar
 
       # Second build - measure warm cache performance
       - name: Build (Warm Cache)
@@ -73,7 +77,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: ./Dockerfile.${{ matrix.image }}
+          file: ${{ env.DOCKERFILE }}
           platforms: linux/amd64
           push: false
           cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.image }}:buildcache
@@ -81,15 +85,17 @@ jobs:
 
       # Make a trivial code change and rebuild
       - name: Simulate code change
+        env:
+          SOURCE_FILE: ${{ fromJSON('{"aio":"components/ingestion/main.go","ingestion":"components/ingestion/main.go","processor":"components/processor/main.go","api":"components/api/main.go","query":"components/query/main.go","web":"components/web/src/App.tsx"}')[matrix.image] }}
         run: |
-          echo "// Test change $(date)" >> cmd/ingestion/main.go || echo "// Test change $(date)" >> web/src/App.tsx || true
+          printf '\n// Test change %s\n' "$(date -u)" >> "$SOURCE_FILE"
 
       - name: Build (Code Change)
         id: build_change
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v6
         with:
           context: .
-          file: ./Dockerfile.${{ matrix.image }}
+          file: ${{ env.DOCKERFILE }}
           platforms: linux/amd64
           push: false
           cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.image }}:buildcache

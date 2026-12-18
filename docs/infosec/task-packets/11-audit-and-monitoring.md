@@ -16,7 +16,7 @@ the actual event sources from [TP-01](01-machine-identity.md),
 
 Provide useful, protected security records and actionable operational signals
 without copying credentials or test payloads into logs. The
-[NATS publisher initialization](../../../pkg/publisher/nats.go#L83) logs the
+[NATS publisher initialization](../../../internal/publisher/nats.go#L83) logs the
 configured URL, which may contain credentials. Existing gRPC request logging
 and health endpoints are not, by themselves, a centralized audit trail or
 proof that security alerts exist.
@@ -70,8 +70,8 @@ or a complete audit trail. The full package audit requirements remain applicable
   mutations, assert structured outcomes and correlation, and use synthetic
   canaries to verify that tokens, signed URLs, connection credentials, and raw
   payloads are absent. Run the same redaction checks for the early milestone.
-- Run `go test ./cmd/api ./pkg/server ./pkg/api ./pkg/publisher ./pkg/consumer
-  ./pkg/websocket`. In a non-production deployment, execute V-13 using the real
+- Run `go test ./components/api ./internal/server ./components/api/internal/api ./internal/publisher ./components/processor/internal/consumer
+  ./components/api/internal/websocket`. In a non-production deployment, execute V-13 using the real
   collector and alert route; verify access/tampering controls and retain only
   sanitized evidence. Mark human-attribution and full-audit tests pending until
   their identity and collection dependencies are actually available.
