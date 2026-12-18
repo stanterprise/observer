@@ -196,7 +196,7 @@ All events follow this structure:
 - `step.begin` - Test step started
 - `step.end` - Test step completed
 
-The WebSocket implementation is maintained alongside the service code in `components/api/internal/api/websocket/`. Connect a WebSocket client to `ws://localhost:8080/ws`; live events require `NATS_URL` to be configured.
+The WebSocket implementation is maintained alongside the service code in `components/api/internal/websocket/`. Connect a WebSocket client to `ws://localhost:8080/ws`; live events require `NATS_URL` to be configured.
 
 ## Environment Variables
 

@@ -12,7 +12,6 @@ metadata:
 # Testing Agent
 
 > **Coding Guidelines**: This agent file follows Observer's cognitive load management principles:
-> - Target size: 400-600 lines (current: ~612 lines    eventmodel "github.com/stanterprise/observer/internal/event"
 > - Target size: 400-600 lines (current: ~612 lines)
 > - Clear structure with consistent heading hierarchy
 > - 3-5 concrete examples per major topic

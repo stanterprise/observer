@@ -349,7 +349,7 @@ When reviewing PRs or existing code:
 **Request**: "WebSocket connections are not closing properly on client disconnect"
 
 **Investigation Steps**:
-1. Review `components/api/internal/websocket/hub.go` connection lifecycle
+1. Review `components/api/internal/websocket/websocket.go` connection lifecycle
 2. Check if unregister is called on connection close
 3. Verify goroutine cleanup in read/write pumps
 4. Add logging to track connection state transitions
