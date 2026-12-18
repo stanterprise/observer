@@ -136,6 +136,9 @@ jobs:
     if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
+    concurrency:
+      group: helm-publish-gh-pages
+      cancel-in-progress: false
 
     steps:
       - name: Checkout repository
@@ -145,31 +148,26 @@ jobs:
 
       - uses: jdx/mise-action@v4
 
-      - name: Checkout gh-pages branch
+      - name: Prepare gh-pages worktree
+        env:
+          HELM_REPOSITORY_DIR: ${{ runner.temp }}/helm-pages
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          # Create or checkout gh-pages branch
-          git checkout gh-pages || git checkout --orphan gh-pages
-
-          # Keep only index.yaml if it exists
-          if [ -f index.yaml ]; then
-            cp index.yaml /tmp/index.yaml.backup
+          if git show-ref --verify --quiet refs/remotes/origin/gh-pages; then
+            git worktree add --detach "$HELM_REPOSITORY_DIR" refs/remotes/origin/gh-pages
+          else
+            git worktree add --detach "$HELM_REPOSITORY_DIR" HEAD
+            git -C "$HELM_REPOSITORY_DIR" switch --orphan gh-pages
           fi
-
-          # Clean the branch
-          git rm -rf . || true
-
-          # Restore index.yaml if it existed
-          if [ -f /tmp/index.yaml.backup ]; then
-            cp /tmp/index.yaml.backup index.yaml
-          fi
+          echo "HELM_REPOSITORY_DIR=$HELM_REPOSITORY_DIR" >> "$GITHUB_ENV"
 
       - name: Download chart artifact
         uses: actions/download-artifact@v4
         with:
           name: helm-chart
+          path: ${{ env.HELM_REPOSITORY_DIR }}
 
       - name: Update Helm repository index
         env:
@@ -177,7 +175,13 @@ jobs:
         run: mise run helm:repo:index
 
       - name: Commit and push to gh-pages
+        working-directory: ${{ env.HELM_REPOSITORY_DIR }}
         run: |
-          git add .
-          git commit -m "Publish Helm chart from ${{ github.sha }}" || echo "No changes to commit"
-          git push origin gh-pages
+          git add -- index.yaml 'observer-*.tgz'
+          staged=$(git diff --cached --name-only)
+          if [[ -z "$staged" ]]; then
+            echo "No changes to publish"
+          else
+            git commit -m "Publish Helm chart from $GITHUB_SHA"
+            git push origin HEAD:refs/heads/gh-pages
+          fi
