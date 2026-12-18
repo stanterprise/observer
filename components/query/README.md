@@ -41,6 +41,41 @@ Secret containing the dedicated `POSTGRES_DSN`.
 Budget open connections across every service and replica plus migrations and
 admin reserve. Separating processes does not isolate shared PostgreSQL load.
 
+## Metrics Engine
+
+Query also hosts the Metrics Engine behind the private
+`POST /internal/metrics/evaluate` route, which only the API calls. It
+calculates Metrics against PostgreSQL and caches results in `metric_results`.
+It uses a separate small **writable** pool so that analytics never borrow Search
+connections. See [Projects and Metrics](../../docs/projects-metrics-contract.md)
+for semantics.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `METRICS_POSTGRES_DSN` | Query DSN | Dedicated cache role (see grants below) |
+| `METRICS_POSTGRES_MAX_OPEN_CONNS` | `METRICS_MAX_IN_FLIGHT + 2` | Metrics pool size per replica |
+| `METRICS_MAX_IN_FLIGHT` | `2` (max `64`) | Concurrent metric calculations per replica |
+| `METRICS_REFRESH_QUEUE` | `32` | Bounded background refresh queue; full queue drops the refresh |
+| `METRICS_HTTP_MAX_IN_FLIGHT` | `16` | Concurrent evaluation HTTP requests; excess returns `503` |
+| `METRICS_STATEMENT_TIMEOUT` | `5s` (max `9s`) | Deadline per calculation |
+| `METRICS_FRESH_TTL` | `5m` | Age at which a cached result becomes stale |
+| `METRICS_STALE_TTL` | `24h` | Maximum age a stale result is still served while refreshing |
+| `METRICS_MAX_RESULTS_PER_METRIC` | `50` | Cached results kept per Metric (least recently accessed are evicted) |
+| `METRICS_MAX_RESULTS` | `20000` | Cached results kept overall |
+| `METRICS_CLEANUP_INTERVAL` | `10m` | Bounded cleanup sweep interval (one replica at a time) |
+
+The Search pool stays read-only. If the Query DSN is a read-only role, set
+`METRICS_POSTGRES_DSN` to a role with exactly these grants (verified by
+`TestRestrictedRolePostgres`):
+
+```sql
+GRANT USAGE ON SCHEMA public TO observer_metrics;
+GRANT SELECT ON runs, run_markers, tests, test_attempts TO observer_metrics;
+GRANT SELECT, INSERT, UPDATE, DELETE ON metric_results TO observer_metrics;
+```
+
+Query never runs migrations; `metric_results` is created by migration 000007.
+
 ## Operational behavior
 
 API passes Query's normal responses and errors through. Unreachable Query

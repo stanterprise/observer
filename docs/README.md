@@ -20,6 +20,7 @@ This folder contains contributor and implementation documentation for Observer. 
 - Live-step buffer schema (MongoDB `live_steps`) and run-end barrier tables: [architecture/07-database-schema.md](architecture/07-database-schema.md)
 - Partitioning decision (ADR 0001, fixed 64 partitions): [architecture/adr-0001-fixed-64-partitions.md](architecture/adr-0001-fixed-64-partitions.md)
 - Roadmap / next steps: [architecture/10-next-steps.md](architecture/10-next-steps.md)
+- Projects, Metrics and Scorecards contract, deployment and rollback: [projects-metrics-contract.md](projects-metrics-contract.md)
 
 ## Integrations
 

@@ -33,6 +33,12 @@ func main() {
 		os.Exit(1)
 	}
 	defer queryProxy.Close()
+	metricsClient, err := api.NewQueryMetricsClient(envOr("QUERY_BACKEND_URL", "http://127.0.0.1:8082"), logger)
+	if err != nil {
+		logger.Error("invalid Query upstream configuration", "error", err)
+		os.Exit(1)
+	}
+	defer metricsClient.Close()
 
 	// Metrics and health server (/metrics, /healthz, /readyz). Not fatal when
 	// it cannot start.
@@ -86,6 +92,8 @@ func main() {
 	postgresHandler := api.NewPostgresHandler(pgRepo, logger)
 	postgresAttachmentHandler := api.NewPostgresAttachmentHandler(pgRepo, storageDriver, logger)
 	filterHandler := api.NewFilterHandler(pgRepo, logger)
+	projectHandler := api.NewProjectHandler(pgRepo, logger)
+	metricHandler := api.NewMetricHandler(pgRepo, metricsClient, logger)
 
 	// Initialize WebSocket hub
 	hub := websocket.NewHub(logger)
@@ -157,6 +165,13 @@ REST API:
   GET  /api/runs/{runId}    - Get run details with statistics
   GET  /api/filters         - List saved OQL filters (POST to create)
   GET  /api/filters/{id}    - Get a saved filter (PUT to update, DELETE to remove)
+  GET  /api/projects        - List projects (POST to create)
+  GET  /api/projects/{id}   - Get a project with children and metrics (PATCH, DELETE)
+  GET  /api/projects/{id}/metrics - List project metrics (POST to create)
+  GET  /api/metrics/types   - Metric type registry and window presets
+  GET  /api/metrics/{id}    - Get a metric (PATCH, DELETE)
+  GET  /api/metrics/{id}/thresholds - Threshold policy history (POST appends a version)
+  GET  /api/metrics/{id}/evaluation - Graded metric summary and series (POST .../evaluation/refresh)
 `); err != nil {
 			logger.Debug("failed to write API index response", "error", err)
 		}
@@ -167,6 +182,8 @@ REST API:
 	postgresAttachmentHandler.RegisterRoutes(router)
 	queryProxy.RegisterRoutes(router)
 	filterHandler.RegisterRoutes(router)
+	projectHandler.RegisterRoutes(router)
+	metricHandler.RegisterRoutes(router)
 
 	addr := ":" + *port
 

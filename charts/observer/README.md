@@ -272,6 +272,8 @@ helm install observer ./charts/observer -f ./charts/observer/values-aio-gateway.
 | `distributed.query.service.port`    | Private Query HTTP Service and listener port (`PORT`)                        | `8082`        |
 | `distributed.query.metrics.port`    | Query telemetry listener (`METRICS_PORT`)                                    | `9090`        |
 | `distributed.query.postgres.existingSecret` | Query-only Secret containing `POSTGRES_DSN`                           | `""`          |
+| `distributed.query.metricsEngine.existingSecret` | Secret containing `METRICS_POSTGRES_DSN` for the metric result cache role | `""` |
+| `distributed.query.metricsEngine.maxInFlight` | Concurrent metric calculations per Query replica (`METRICS_MAX_IN_FLIGHT`) | `2` |
 | `distributed.web.service.type`       | Service type for the distributed web workload                                | `ClusterIP`   |
 | `distributed.processor.nats.partitions` | NATS partitions the processor consumes (`NATS_PARTITIONS`)                | `64`          |
 | `distributed.ingestion.nats.partitions` | NATS partitions ingestion publishes to; `0` publishes to the legacy subjects. Separate from the processor value so upgrades can be done in two steps | `64` |
@@ -300,6 +302,8 @@ Every processor and ingestion tuning value, including connection pools, timeouts
 | `postgres.maxOpenConns` | `POSTGRES_MAX_OPEN_CONNS` | `5` | Per replica. Include all Query replicas in the database connection budget. |
 | `postgres.maxIdleConns` | `POSTGRES_MAX_IDLE_CONNS` | `2` | Must not exceed `maxOpenConns`. |
 | `postgres.connMaxLifetime` | `POSTGRES_CONN_MAX_LIFETIME` | `30m` | `0` disables the lifetime limit. |
+| `metricsEngine.existingSecret` | `METRICS_POSTGRES_DSN` | `""` | Needed when the Query DSN is read-only; the role must be able to write `metric_results`. Grants are in the [Query README](../../components/query/README.md#metrics-engine). |
+| `metricsEngine.maxInFlight` | `METRICS_MAX_IN_FLIGHT` | `2` | Separate pool of `maxInFlight + 2` connections per replica; include it in the connection budget. Other `METRICS_*` tuning goes in `env`. |
 
 Query starts with requests of 100m CPU and 64Mi memory and limits of 500m CPU
 and 256Mi memory. Tune `resources`, replica count, and the per-replica limits

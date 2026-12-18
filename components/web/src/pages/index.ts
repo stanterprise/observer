@@ -10,6 +10,12 @@ import { RawMessagesPage } from "./RawMessagesPage";
 import { RawMessagesRunsPage } from "./RawMessagesRunsPage";
 import { StyleGuidePage } from "./StyleGuidePage";
 import { ExplorePage } from "./ExplorePage";
+import {
+  MetricDetailPage,
+  ProjectDetailPage,
+  ProjectsPage,
+  ScorecardsPage,
+} from "./ProjectsPage";
 
 export {
   TestDetailPage,
@@ -24,4 +30,8 @@ export {
   RawMessagesRunsPage,
   StyleGuidePage,
   ExplorePage,
+  ProjectsPage,
+  ProjectDetailPage,
+  MetricDetailPage,
+  ScorecardsPage,
 };

@@ -81,8 +81,17 @@ spec:
               name: {{ $query.postgres.existingSecret | default (include "observer.runtimeSecretName" .) | quote }}
               key: POSTGRES_DSN
         {{- end }}
+        - name: METRICS_MAX_IN_FLIGHT
+          value: {{ $query.metricsEngine.maxInFlight | int | quote }}
+        {{- with $query.metricsEngine.existingSecret }}
+        - name: METRICS_POSTGRES_DSN
+          valueFrom:
+            secretKeyRef:
+              name: {{ . | quote }}
+              key: METRICS_POSTGRES_DSN
+        {{- end }}
         {{- /* Do not inherit global env or envFrom, which may contain unrelated credentials. */}}
-        {{- with include "observer.renderFilteredEnv" (dict "env" $query.env) | trim }}
+        {{- with include "observer.renderFilteredEnv" (dict "env" $query.env "excluded" (list "METRICS_POSTGRES_DSN" "METRICS_MAX_IN_FLIGHT")) | trim }}
         {{- . | nindent 8 }}
         {{- end }}
         startupProbe:

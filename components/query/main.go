@@ -18,6 +18,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	queryapi "github.com/stanterprise/observer/components/query/internal/api"
+	"github.com/stanterprise/observer/components/query/internal/metricsengine"
 	"github.com/stanterprise/observer/internal/database"
 	"github.com/stanterprise/observer/internal/search"
 	"github.com/stanterprise/observer/internal/telemetry"
@@ -79,9 +80,24 @@ func run(ctx context.Context, port string, logger *slog.Logger) error {
 	}
 	defer stopTelemetry(tel, logger)
 
+	engine, closeMetrics, err := startMetricsEngine(ctx, dsn, tel, logger)
+	if err != nil {
+		return err
+	}
+	defer closeMetrics()
+	metricsHTTP, err := positiveInt("METRICS_HTTP_MAX_IN_FLIGHT", envOr("METRICS_HTTP_MAX_IN_FLIGHT", "16"), 65535)
+	if err != nil {
+		return err
+	}
+
 	router := chi.NewRouter()
-	router.Use(middleware.StripSlashes, requestBudget(inFlight, duration, logger))
-	queryapi.NewSearchHandler(search.NewEngine(pg.DB), logger).RegisterRoutes(router)
+	router.Use(middleware.StripSlashes)
+	// Metrics evaluation has its own admission so slow analytics never consume Search slots.
+	router.With(requestBudget(metricsHTTP, duration, logger)).Method(http.MethodPost, metricsengine.EvaluatePath, engine.Handler())
+	router.Group(func(searchRoutes chi.Router) {
+		searchRoutes.Use(requestBudget(inFlight, duration, logger))
+		queryapi.NewSearchHandler(search.NewEngine(pg.DB), logger).RegisterRoutes(searchRoutes)
+	})
 	addr := net.JoinHostPort(os.Getenv("QUERY_BIND_HOST"), port)
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
