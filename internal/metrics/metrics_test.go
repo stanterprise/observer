@@ -201,7 +201,8 @@ func TestIdentityExcludesPolicyAndCosmeticFields(t *testing.T) {
 	base := Identity{MetricID: "m", CalculationRevision: 1, Type: TypePassRate, AlgorithmVersion: 1, PopulationDigest: "d", Resolution: ResolutionDay}
 	changed := base
 	changed.CalculationRevision = 2
-	if base.Key() == changed.Key() || base.Key() != base.Key() {
+	again := base
+	if base.Key() == changed.Key() || base.Key() != again.Key() {
 		t.Fatal("identity key is not deterministic or ignores revision")
 	}
 }

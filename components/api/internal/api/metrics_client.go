@@ -98,7 +98,7 @@ func (c *QueryMetricsClient) Evaluate(ctx context.Context, request metrics.Evalu
 	if err != nil {
 		return MetricsEvaluation{}, err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	payload, err := io.ReadAll(io.LimitReader(response.Body, maximumMetricsResponseBytes+1))
 	if err != nil {
 		return MetricsEvaluation{}, err

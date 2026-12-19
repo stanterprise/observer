@@ -66,7 +66,7 @@ func aggregateSQL(definition metrics.TypeDefinition, predicate string) string {
 // calculate runs the aggregation inside tx and returns sufficient statistics for the window
 // and every bucket (empty buckets are zero-filled).
 func calculate(ctx context.Context, tx *gorm.DB, definition metrics.TypeDefinition, population search.Population, window metrics.Window) (metrics.Result, error) {
-	predicate, predicateArgs, err := search.CompilePredicate(population.Query, tx.Dialector.Name())
+	predicate, predicateArgs, err := search.CompilePredicate(population.Query, tx.Name())
 	if err != nil {
 		return metrics.Result{}, fmt.Errorf("compile population: %w", err)
 	}
@@ -77,7 +77,7 @@ func calculate(ctx context.Context, tx *gorm.DB, definition metrics.TypeDefiniti
 	if err != nil {
 		return metrics.Result{}, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	result := metrics.Result{}
 	byStart := map[int64]metrics.Stats{}

@@ -76,7 +76,7 @@ func normalizeProject(project *m.Project) {
 }
 
 func lockProjectHierarchy(tx *gorm.DB) error {
-	if tx.Dialector.Name() != "postgres" {
+	if tx.Name() != "postgres" {
 		return nil
 	}
 	return tx.Exec("SELECT pg_advisory_xact_lock(?)", projectHierarchyLockKey).Error
@@ -329,7 +329,7 @@ func (r *PostgresRepository) DeleteProject(ctx context.Context, id string) error
 // mutually consistent.
 func (r *PostgresRepository) readTransaction(ctx context.Context, fn func(tx *gorm.DB) error) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if tx.Dialector.Name() == "postgres" {
+		if tx.Name() == "postgres" {
 			if err := tx.Exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").Error; err != nil {
 				return err
 			}
