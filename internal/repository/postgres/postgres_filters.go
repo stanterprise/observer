@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	m "github.com/stanterprise/observer/internal/models"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ErrSavedFilterNotFound is returned when a saved filter ID does not exist.
@@ -67,8 +68,33 @@ func (r *PostgresRepository) CreateSavedFilter(ctx context.Context, input SavedF
 }
 
 func (r *PostgresRepository) UpdateSavedFilter(ctx context.Context, id string, input SavedFilterInput) (*m.SavedFilter, error) {
+	return r.UpdateSavedFilterGuarded(ctx, id, input, nil)
+}
+
+// UpdateSavedFilterGuarded updates a filter after locking it against concurrent Metric binding.
+// When Metrics reference the filter, guard can reject the new definition (for example an
+// unsupported scope or LIMIT) with an error naming the dependents.
+func (r *PostgresRepository) UpdateSavedFilterGuarded(ctx context.Context, id string, input SavedFilterInput, guard func(dependents []MetricDependency) error) (*m.SavedFilter, error) {
 	var filter *m.SavedFilter
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var ids []string
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Model(&m.SavedFilter{}).Where("id = ?", id).Pluck("id", &ids).Error; err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			return ErrSavedFilterNotFound
+		}
+		if guard != nil {
+			dependents, err := filterDependents(tx, id)
+			if err != nil {
+				return err
+			}
+			if len(dependents) > 0 {
+				if err := guard(dependents); err != nil {
+					return err
+				}
+			}
+		}
 		result := tx.Model(&m.SavedFilter{}).Where("id = ?", id).Updates(map[string]any{
 			"name":       input.Name,
 			"scope":      input.Scope,
@@ -77,9 +103,6 @@ func (r *PostgresRepository) UpdateSavedFilter(ctx context.Context, id string, i
 		})
 		if result.Error != nil {
 			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return ErrSavedFilterNotFound
 		}
 		var updated m.SavedFilter
 		if err := tx.Where("id = ?", id).Take(&updated).Error; err != nil {
@@ -95,13 +118,24 @@ func (r *PostgresRepository) UpdateSavedFilter(ctx context.Context, id string, i
 	return filter, nil
 }
 
+// DeleteSavedFilter deletes an unreferenced filter. A filter referenced by Metrics is kept and a
+// *FilterInUseError lists the dependents.
 func (r *PostgresRepository) DeleteSavedFilter(ctx context.Context, id string) error {
-	result := r.db.WithContext(ctx).Where("id = ?", id).Delete(&m.SavedFilter{})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return ErrSavedFilterNotFound
-	}
-	return nil
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var ids []string
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Model(&m.SavedFilter{}).Where("id = ?", id).Pluck("id", &ids).Error; err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			return ErrSavedFilterNotFound
+		}
+		dependents, err := filterDependents(tx, id)
+		if err != nil {
+			return err
+		}
+		if len(dependents) > 0 {
+			return &FilterInUseError{Dependents: dependents}
+		}
+		return tx.Where("id = ?", id).Delete(&m.SavedFilter{}).Error
+	})
 }

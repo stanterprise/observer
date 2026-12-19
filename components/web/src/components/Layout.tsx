@@ -67,6 +67,28 @@ export function Layout() {
                 <span className="sm:hidden">Home</span>
               </Link>
               <Link
+                to="/scorecards"
+                className={cn(
+                  "px-3 py-2 rounded-md text-sm font-medium transition-colors",
+                  isActive("/scorecards")
+                    ? "bg-(--stitch-primary-soft) text-(--stitch-primary)"
+                    : "text-(--stitch-on-surface-muted) hover:text-(--stitch-on-surface) hover:bg-(--stitch-surface-low)",
+                )}
+              >
+                Scorecards
+              </Link>
+              <Link
+                to="/projects"
+                className={cn(
+                  "px-3 py-2 rounded-md text-sm font-medium transition-colors",
+                  isActive("/projects") || isActive("/metrics")
+                    ? "bg-(--stitch-primary-soft) text-(--stitch-primary)"
+                    : "text-(--stitch-on-surface-muted) hover:text-(--stitch-on-surface) hover:bg-(--stitch-surface-low)",
+                )}
+              >
+                Projects
+              </Link>
+              <Link
                 to="/filters"
                 className={cn(
                   "px-3 py-2 rounded-md text-sm font-medium transition-colors",

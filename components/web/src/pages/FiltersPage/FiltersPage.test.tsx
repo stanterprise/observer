@@ -126,3 +126,39 @@ it("shows OQL diagnostics when saving fails and deletes after confirmation", asy
   });
   expect(screen.getByText("No saved filters yet.")).toBeInTheDocument();
 });
+
+it("names the metrics that block deleting a filter", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") {
+        return new Response(
+          JSON.stringify({
+            error: "filter is used by 1 metric; reassign or delete them first",
+            code: "filter_in_use",
+            dependents: [
+              {
+                metricId: "metric-1",
+                metricName: "Nightly pass rate",
+                projectId: "project-1",
+                projectName: "Web",
+              },
+            ],
+          }),
+          { status: 409 },
+        );
+      }
+      return new Response(JSON.stringify({ filters: [nightly] }));
+    }),
+  );
+  renderPage();
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Delete Nightly" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  expect(
+    await screen.findByText(/Used by “Nightly pass rate” in Web/),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Nightly" })).toBeInTheDocument();
+});

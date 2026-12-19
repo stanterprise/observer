@@ -84,6 +84,21 @@ GraphQL (`/api/graphql`, `/api/playground`) and authentication/OIDC are not curr
 | `/api/runs/{runId}/tests/{testId}/attachments` | GET | List test attachment metadata |
 | `/api/runs/{runId}/tests/{testId}/attachments/{attachmentId}/content` | GET | Retrieve one test attachment |
 | `/api/attachments/{storageKey}`    | GET    | Retrieve an attachment or redirect to its signed storage URL |
+| `/api/projects`                    | GET, POST | List or create Projects (nested via `parentId`) |
+| `/api/projects/{projectId}`        | GET, PATCH, DELETE | Project with ancestors, children and Metrics; delete returns `409 project_not_empty` while it has children or Metrics |
+| `/api/projects/{projectId}/metrics` | GET, POST | List or create Metrics in a Project |
+| `/api/metrics/types`               | GET    | Metric Type registry and window presets |
+| `/api/metrics/{metricId}`          | GET, PATCH, DELETE | Metric definition; PATCH can move it with `projectId` |
+| `/api/metrics/{metricId}/thresholds` | GET, POST | Threshold version history; POST appends an immutable version |
+| `/api/metrics/{metricId}/evaluation` | GET  | Graded summary and series (`preset`, `anchor`); `202`/`503` with `Retry-After` while pending or busy |
+| `/api/metrics/{metricId}/evaluation/refresh` | POST | Request recalculation of a result at least one minute old |
+
+Metric evaluations are calculated by the Query service (`QUERY_BACKEND_URL`);
+API resolves the saved Metric, Filter and threshold history and admits at most
+16 concurrent evaluations per replica with a 10-second deadline. Filters used by
+Metrics cannot be deleted or changed to an incompatible query (`409
+filter_in_use` with `dependents`). See
+[Projects and Metrics](../../docs/projects-metrics-contract.md).
 
 Test and run detail responses omit attachment bodies. Fetch attachment
 metadata from the test attachments endpoint; each item includes a `content_url`

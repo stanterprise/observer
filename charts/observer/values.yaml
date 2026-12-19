@@ -397,6 +397,16 @@ distributed:
       maxOpenConns: 5
       maxIdleConns: 2
       connMaxLifetime: 30m
+    # Projects/Metrics engine (derived result cache in metric_results).
+    metricsEngine:
+      # Optional Secret containing METRICS_POSTGRES_DSN for a role that can read operational
+      # data and write only metric_results. When empty, the Query DSN above is used and must
+      # be able to write metric_results. See docs/projects-metrics-contract.md.
+      existingSecret: ""
+      # METRICS_MAX_IN_FLIGHT: concurrent metric aggregate queries per replica (max 64).
+      maxInFlight: 2
+      # Further tuning (METRICS_FRESH_TTL, METRICS_STALE_TTL, METRICS_STATEMENT_TIMEOUT, ...)
+      # can be set in distributed.query.env.
     metrics:
       # METRICS_PORT: /metrics, /healthz, /readyz.
       port: 9090

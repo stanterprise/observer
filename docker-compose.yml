@@ -199,6 +199,8 @@ services:
       POSTGRES_DSN: postgres://${POSTGRES_USER:-observer}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-observer}?sslmode=disable
       POSTGRES_MAX_OPEN_CONNS: ${QUERY_POSTGRES_MAX_OPEN_CONNS:-5}
       POSTGRES_MAX_IDLE_CONNS: ${QUERY_POSTGRES_MAX_IDLE_CONNS:-2}
+      METRICS_MAX_IN_FLIGHT: ${METRICS_MAX_IN_FLIGHT:-2}
+      METRICS_FRESH_TTL: ${METRICS_FRESH_TTL:-5m}
     depends_on:
       migrate:
         condition: service_completed_successfully

@@ -81,7 +81,9 @@ func (h *FilterHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	filter, err := h.repo.UpdateSavedFilter(r.Context(), chi.URLParam(r, "filterId"), input)
+	filter, err := h.repo.UpdateSavedFilterGuarded(r.Context(), chi.URLParam(r, "filterId"), input, func(dependents []postgres.MetricDependency) error {
+		return validateReferencedFilter(input, dependents)
+	})
 	if err != nil {
 		h.writeRepositoryError(w, "update", err)
 		return
@@ -155,6 +157,9 @@ func (h *FilterHandler) decodeInput(w http.ResponseWriter, r *http.Request) (pos
 func (h *FilterHandler) writeRepositoryError(w http.ResponseWriter, operation string, err error) {
 	if errors.Is(err, postgres.ErrSavedFilterNotFound) {
 		searchhttp.WriteError(w, http.StatusNotFound, "filter not found", nil)
+		return
+	}
+	if writeFilterDependencyError(w, err) {
 		return
 	}
 	h.logger.Error("saved filter operation failed", "operation", operation, "error", err)

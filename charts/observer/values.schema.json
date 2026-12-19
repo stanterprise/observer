@@ -442,6 +442,19 @@
             "connMaxLifetime": { "$ref": "#/definitions/postgresPoolConfig/properties/connMaxLifetime" }
           }
         },
+        "metricsEngine": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": {
+              "description": "Optional same-namespace Secret containing METRICS_POSTGRES_DSN for the metric result cache role",
+              "type": "string",
+              "maxLength": 253,
+              "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$"
+            },
+            "maxInFlight": { "type": "integer", "minimum": 1, "maximum": 64 }
+          }
+        },
         "metrics": { "$ref": "#/definitions/metricsConfig" },
         "env": { "type": "object", "additionalProperties": { "type": ["string", "number", "boolean"] } }
       }
