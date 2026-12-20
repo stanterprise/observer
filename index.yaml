@@ -2,8 +2,43 @@ apiVersion: v1
 entries:
   observer:
   - apiVersion: v2
+    appVersion: v0.20.0
+    created: "2026-12-20T22:09:42.407432921Z"
+    dependencies:
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: https://charts.bitnami.com/bitnami
+      version: ~16.7.0
+    - condition: mongodb.enabled
+      name: mongodb
+      repository: https://charts.bitnami.com/bitnami
+      version: ~16.3.0
+    - condition: nats.enabled
+      name: nats
+      repository: https://nats-io.github.io/k8s/helm/charts/
+      version: ~1.2.0
+    description: A Helm chart for Observer - Test Observability System
+    digest: 0b4dbb2f4470f2a786a726fcbb81736dfb3ed10a7af1b60872948b72b5cda3c1
+    home: https://github.com/stanterprise/observer
+    icon: https://raw.githubusercontent.com/stanterprise/observer/master/components/web/public/favicon.svg
+    keywords:
+    - testing
+    - observability
+    - grpc
+    - nats
+    maintainers:
+    - name: Stanterprise Team
+      url: https://github.com/stanterprise
+    name: observer
+    sources:
+    - https://github.com/stanterprise/observer
+    type: application
+    urls:
+    - https://stanterprise.github.io/observer/observer-0.20.0.tgz
+    version: 0.20.0
+  - apiVersion: v2
     appVersion: sha-fad698b
-    created: "2026-12-20T22:09:21.943976489Z"
+    created: "2026-12-20T22:09:42.393478952Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -38,7 +73,7 @@ entries:
     version: 0.20.0-fad698b
   - apiVersion: v2
     appVersion: sha-ac2c628
-    created: "2026-12-20T22:09:21.930184399Z"
+    created: "2026-12-20T22:09:42.379591911Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -73,7 +108,7 @@ entries:
     version: 0.19.0-ac2c628
   - apiVersion: v2
     appVersion: sha-31bb4ab
-    created: "2026-12-20T22:09:21.915556675Z"
+    created: "2026-12-20T22:09:42.36519461Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -108,7 +143,7 @@ entries:
     version: 0.19.0-31bb4ab
   - apiVersion: v2
     appVersion: sha-2e46d14
-    created: "2026-12-20T22:09:21.901198764Z"
+    created: "2026-12-20T22:09:42.35092671Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -141,4 +176,4 @@ entries:
     urls:
     - https://stanterprise.github.io/observer/observer-0.18.0-mise-rc-2e46d14.tgz
     version: 0.18.0-mise-rc-2e46d14
-generated: "2026-12-20T22:09:21.886672558Z"
+generated: "2026-12-20T22:09:42.335347039Z"
