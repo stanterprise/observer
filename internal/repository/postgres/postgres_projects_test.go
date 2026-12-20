@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	m "github.com/stanterprise/observer/internal/models"
 )
@@ -108,5 +109,23 @@ func TestThresholdVersionsConcurrentAppends(t *testing.T) {
 	stale := 1
 	if _, err := repo.AppendThresholdVersion(ctx, metric.ID, ThresholdVersionInput{Disabled: true, ExpectedSequence: &stale}, func(m.Metric) error { return nil }); !errors.Is(err, ErrThresholdSequenceConflict) {
 		t.Fatalf("stale expected sequence: %v", err)
+	}
+
+	latest := versions[len(versions)-1].EffectiveFrom
+	appendAt := func(at *time.Time) (*m.MetricThresholdVersion, error) {
+		return repo.AppendThresholdVersion(ctx, metric.ID, ThresholdVersionInput{Disabled: true, EffectiveFrom: at}, func(m.Metric) error { return nil })
+	}
+	tooEarly := latest
+	var effectiveErr *ThresholdEffectiveError
+	if _, err := appendAt(&tooEarly); !errors.As(err, &effectiveErr) || !effectiveErr.Latest.Equal(latest) {
+		t.Fatalf("effective at latest: %v", err)
+	}
+	scheduled := time.Now().UTC().Add(48 * time.Hour).Truncate(time.Microsecond)
+	version, err := appendAt(&scheduled)
+	if err != nil || !version.EffectiveFrom.Equal(scheduled) {
+		t.Fatalf("scheduled version = %+v, %v", version, err)
+	}
+	if _, err := appendAt(nil); !errors.Is(err, ErrThresholdEffectiveConflict) {
+		t.Fatalf("undated append after a scheduled version: %v", err)
 	}
 }

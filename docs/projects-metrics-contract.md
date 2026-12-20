@@ -90,7 +90,7 @@ Threshold edits never change it. Results are fresh for 5 minutes and served as `
 
 ### Grades
 
-Each version is one-sided (`higher` or `lower`) with cutoffs A/B/C. A disabled version appends an unrated period. Summaries and buckets are graded by the policy effective strictly before their cutoff or end. Responses return policy segments overlapping the window, and the UI draws step bands at their exact times. There is no composite Project grade. Historical values are recalculated against the current Metric and Filter definition, not as-observed snapshots.
+Each version is one-sided (`higher` or `lower`) with cutoffs A/B/C. A disabled version appends an unrated period. Versions are never edited. A new version takes effect now, or at an optional `effectiveFrom` that must be after the latest version (`409 threshold_effective_conflict` with `latestEffectiveFrom` otherwise). That time may be in the future to schedule a change; while one is scheduled, an undated append is rejected rather than reordered. `DELETE /api/metrics/{id}/thresholds/{versionId}` removes a version, and the previous version then covers its period; deleting the latest version re-opens earlier dates for new versions. Cached results hold raw values only, so threshold changes regrade without recalculation. Summaries and buckets are graded by the policy effective strictly before their cutoff or end. Responses return policy segments overlapping the window, and the UI draws step bands at their exact times. There is no composite Project grade. Historical values are recalculated against the current Metric and Filter definition, not as-observed snapshots.
 
 ### Web UI
 

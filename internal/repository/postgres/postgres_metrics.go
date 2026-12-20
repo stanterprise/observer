@@ -13,8 +13,10 @@ import (
 )
 
 var (
-	ErrMetricNotFound            = errors.New("metric not found")
-	ErrThresholdSequenceConflict = errors.New("threshold policy changed concurrently; reload and retry")
+	ErrMetricNotFound             = errors.New("metric not found")
+	ErrThresholdSequenceConflict  = errors.New("threshold policy changed concurrently; reload and retry")
+	ErrThresholdEffectiveConflict = errors.New("threshold effective time must be after the latest version")
+	ErrThresholdVersionNotFound   = errors.New("threshold version not found")
 )
 
 // FilterInUseError reports the Metrics that depend on a saved Filter.
@@ -291,10 +293,29 @@ type ThresholdVersionInput struct {
 	Direction        *string
 	A, B, C          *float64
 	ExpectedSequence *int
+	// EffectiveFrom overrides the default effective time (now).
+	EffectiveFrom *time.Time
 }
 
-// AppendThresholdVersion appends an immutable policy effective from the server's current time.
-// Effective times are strictly monotonic per Metric even if the clock moves backwards.
+// ThresholdEffectiveError rejects an effective time at or before the latest version's.
+type ThresholdEffectiveError struct {
+	Latest time.Time
+}
+
+func (e *ThresholdEffectiveError) Error() string {
+	return fmt.Sprintf("threshold effective time must be after the latest version (%s)", e.Latest.UTC().Format(time.RFC3339Nano))
+}
+
+func (e *ThresholdEffectiveError) Unwrap() error { return ErrThresholdEffectiveConflict }
+
+// thresholdClockSkew is how far ahead of now the latest version may be before an undated
+// append is rejected as conflicting with a scheduled version rather than nudged past it.
+const thresholdClockSkew = time.Minute
+
+// AppendThresholdVersion appends an immutable policy effective from input.EffectiveFrom, or the
+// server's current time when unset. Effective times are strictly monotonic per Metric: an explicit
+// time must follow the latest version, and an undated append is nudged past a latest version that
+// is only ahead because of clock skew but rejected when a later version is scheduled.
 // validate receives the locked Metric so it can check the policy against the Metric Type.
 func (r *PostgresRepository) AppendThresholdVersion(ctx context.Context, metricID string, input ThresholdVersionInput, validate func(m.Metric) error) (*m.MetricThresholdVersion, error) {
 	var version m.MetricThresholdVersion
@@ -324,7 +345,15 @@ func (r *PostgresRepository) AppendThresholdVersion(ctx context.Context, metricI
 		}
 		now := time.Now().UTC().Truncate(time.Microsecond)
 		effective := now
-		if hasLast && !effective.After(last.EffectiveFrom) {
+		switch {
+		case input.EffectiveFrom != nil:
+			effective = input.EffectiveFrom.UTC().Truncate(time.Microsecond)
+			if hasLast && !effective.After(last.EffectiveFrom) {
+				return &ThresholdEffectiveError{Latest: last.EffectiveFrom}
+			}
+		case hasLast && last.EffectiveFrom.After(now.Add(thresholdClockSkew)):
+			return &ThresholdEffectiveError{Latest: last.EffectiveFrom}
+		case hasLast && !effective.After(last.EffectiveFrom):
 			effective = last.EffectiveFrom.UTC().Add(time.Microsecond)
 		}
 		version = m.MetricThresholdVersion{
@@ -337,6 +366,29 @@ func (r *PostgresRepository) AppendThresholdVersion(ctx context.Context, metricI
 		return nil, err
 	}
 	return &version, nil
+}
+
+// DeleteThresholdVersion removes one policy version. The preceding version then applies until the
+// next one; deleting the first leaves earlier periods unrated. Cached results hold raw values only,
+// so no cache invalidation is needed.
+func (r *PostgresRepository) DeleteThresholdVersion(ctx context.Context, metricID, versionID string) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var metric m.Metric
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", metricID).Take(&metric).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrMetricNotFound
+			}
+			return err
+		}
+		result := tx.Where("metric_id = ? AND id = ?", metricID, versionID).Delete(&m.MetricThresholdVersion{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrThresholdVersionNotFound
+		}
+		return nil
+	})
 }
 
 // MetricEvaluationSnapshot reads a Metric, its Filter and threshold history from one snapshot.

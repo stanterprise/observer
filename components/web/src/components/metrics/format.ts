@@ -15,6 +15,25 @@ export function formatTime(value: string) {
   });
 }
 
+/** Formats an ISO time for a `datetime-local` input in the browser's zone. */
+export function toLocalInput(value: string) {
+  const date = new Date(value);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** Index of the version in effect at `now`, or -1; versions are ordered by sequence. */
+export function activeVersionIndex(
+  versions: Pick<ThresholdVersion, "effectiveFrom">[],
+  now = Date.now(),
+) {
+  let active = -1;
+  versions.forEach((version, index) => {
+    if (Date.parse(version.effectiveFrom) <= now) active = index;
+  });
+  return active;
+}
+
 /** Short timestamp: time only for today, no year for the current year. */
 export function formatCompactTime(value: string, now = new Date()) {
   const date = new Date(value);

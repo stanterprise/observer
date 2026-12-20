@@ -79,16 +79,20 @@ export type ThresholdVersion = {
   createdAt: string;
 };
 
-export type ThresholdInput =
-  | { disabled: true; expectedSequence: number }
+export type ThresholdInput = (
+  | { disabled: true }
   | {
       disabled: false;
       direction: "higher" | "lower";
       a: number;
       b: number;
       c: number;
-      expectedSequence: number;
-    };
+    }
+) & {
+  expectedSequence: number;
+  /** RFC 3339; omitted means now. Must be after the latest version. */
+  effectiveFrom?: string;
+};
 
 export type ThresholdSegment = {
   from: string;
@@ -317,6 +321,15 @@ export function appendThreshold(
   return request<ThresholdVersion>(`/metrics/${id(metricId)}/thresholds`, {
     method: "POST",
     body: JSON.stringify(input),
+  });
+}
+
+export function deleteThreshold(
+  metricId: string,
+  versionId: string,
+): Promise<void> {
+  return request<void>(`/metrics/${id(metricId)}/thresholds/${id(versionId)}`, {
+    method: "DELETE",
   });
 }
 

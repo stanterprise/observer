@@ -89,7 +89,8 @@ GraphQL (`/api/graphql`, `/api/playground`) and authentication/OIDC are not curr
 | `/api/projects/{projectId}/metrics` | GET, POST | List or create Metrics in a Project |
 | `/api/metrics/types`               | GET    | Metric Type registry and window presets |
 | `/api/metrics/{metricId}`          | GET, PATCH, DELETE | Metric definition; PATCH can move it with `projectId` |
-| `/api/metrics/{metricId}/thresholds` | GET, POST | Threshold version history; POST appends an immutable version |
+| `/api/metrics/{metricId}/thresholds` | GET, POST | Threshold version history; POST appends a version effective now or at an optional `effectiveFrom` after the latest version (future dates schedule it) |
+| `/api/metrics/{metricId}/thresholds/{versionId}` | DELETE | Delete a threshold version; the previous version covers its period |
 | `/api/metrics/{metricId}/evaluation` | GET  | Graded summary and series (`preset`, `anchor`); `202`/`503` with `Retry-After` while pending or busy |
 | `/api/metrics/{metricId}/evaluation/refresh` | POST | Request recalculation of a result at least one minute old |
 

@@ -317,7 +317,41 @@ func TestThresholdVersionsAreAppendOnly(t *testing.T) {
 	if len(listed.Versions) != 3 || *listed.Versions[0].A != 99 || listed.Versions[2].Direction != metrics.DirectionHigher {
 		t.Fatalf("listed = %#v", listed.Versions)
 	}
+	appendThreshold(t, router, metric.ID, `{"disabled":true,"effectiveFrom":"yesterday"}`, http.StatusBadRequest)
+	backdated := appendThreshold(t, router, metric.ID, `{"disabled":true,"effectiveFrom":"2020-01-01T00:00:00Z"}`, http.StatusConflict)
+	if !strings.Contains(backdated.Body.String(), `"code":"threshold_effective_conflict"`) {
+		t.Fatalf("backdated body = %s", backdated.Body)
+	}
+	scheduledAt := third.EffectiveFrom.Add(time.Hour).Truncate(time.Second)
+	scheduled := mustDecode[metrics.ThresholdVersion](t, appendThreshold(t, router, metric.ID,
+		`{"disabled":true,"effectiveFrom":"`+scheduledAt.Format(time.RFC3339)+`"}`, http.StatusCreated), http.StatusCreated)
+	if scheduled.Sequence != 4 || !scheduled.EffectiveFrom.Equal(scheduledAt) {
+		t.Fatalf("scheduled = %#v", scheduled)
+	}
 	appendThreshold(t, router, "missing", `{"direction":"higher","a":99,"b":95,"c":90}`, http.StatusNotFound)
+
+	versionURL := func(metricID, versionID string) string {
+		return "/api/metrics/" + metricID + "/thresholds/" + versionID
+	}
+	for _, path := range []string{versionURL(metric.ID, "missing"), versionURL(count.ID, second.ID), versionURL("missing", second.ID)} {
+		if response := serveSearchRequest(router, http.MethodDelete, path, ""); response.Code != http.StatusNotFound {
+			t.Fatalf("DELETE %s status = %d", path, response.Code)
+		}
+	}
+	for _, id := range []string{scheduled.ID, second.ID} {
+		if response := serveSearchRequest(router, http.MethodDelete, versionURL(metric.ID, id), ""); response.Code != http.StatusNoContent {
+			t.Fatalf("DELETE %s status = %d, body=%s", id, response.Code, response.Body)
+		}
+	}
+	remaining := mustDecode[struct {
+		Versions []metrics.ThresholdVersion `json:"versions"`
+	}](t, serveSearchRequest(router, http.MethodGet, "/api/metrics/"+metric.ID+"/thresholds", ""), http.StatusOK)
+	if len(remaining.Versions) != 2 || remaining.Versions[0].ID != first.ID || remaining.Versions[1].ID != third.ID {
+		t.Fatalf("remaining = %#v", remaining.Versions)
+	}
+	// With the scheduled version gone, a backdated policy may again follow the latest one.
+	backfill := third.EffectiveFrom.Add(time.Millisecond).Format(time.RFC3339Nano)
+	appendThreshold(t, router, metric.ID, `{"disabled":true,"effectiveFrom":"`+backfill+`"}`, http.StatusCreated)
 }
 
 func TestMetricEvaluationDelegatesResolvedSnapshotToQuery(t *testing.T) {

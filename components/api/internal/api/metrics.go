@@ -43,6 +43,7 @@ func (h *MetricHandler) RegisterRoutes(r chi.Router) {
 	r.Delete("/api/metrics/{metricId}", h.handleDelete)
 	r.Get("/api/metrics/{metricId}/thresholds", h.handleListThresholds)
 	r.Post("/api/metrics/{metricId}/thresholds", h.handleAppendThreshold)
+	r.Delete("/api/metrics/{metricId}/thresholds/{versionId}", h.handleDeleteThreshold)
 	r.Get("/api/metrics/{metricId}/evaluation", h.handleEvaluate(false))
 	r.Post("/api/metrics/{metricId}/evaluation/refresh", h.handleEvaluate(true))
 }
@@ -234,7 +235,7 @@ func (h *MetricHandler) handleAppendThreshold(w http.ResponseWriter, r *http.Req
 		searchhttp.WriteError(w, http.StatusBadRequest, "invalid threshold request", nil)
 		return
 	}
-	stored := postgres.ThresholdVersionInput{Disabled: input.Disabled, A: input.A, B: input.B, C: input.C, ExpectedSequence: input.ExpectedSequence}
+	stored := postgres.ThresholdVersionInput{Disabled: input.Disabled, A: input.A, B: input.B, C: input.C, ExpectedSequence: input.ExpectedSequence, EffectiveFrom: input.EffectiveFrom}
 	if input.Direction != "" {
 		direction := input.Direction
 		stored.Direction = &direction
@@ -251,6 +252,14 @@ func (h *MetricHandler) handleAppendThreshold(w http.ResponseWriter, r *http.Req
 		return
 	}
 	searchhttp.WriteJSON(w, http.StatusCreated, thresholdDTO(*version))
+}
+
+func (h *MetricHandler) handleDeleteThreshold(w http.ResponseWriter, r *http.Request) {
+	if err := h.repo.DeleteThresholdVersion(r.Context(), chi.URLParam(r, "metricId"), chi.URLParam(r, "versionId")); err != nil {
+		h.writeError(w, "delete threshold", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // parseWindow reads preset, start, end, resolution and anchor query parameters.
@@ -347,15 +356,22 @@ func (h *MetricHandler) handleEvaluate(refresh bool) http.HandlerFunc {
 func (h *MetricHandler) writeError(w http.ResponseWriter, operation string, err error) {
 	var filterErr *MetricFilterError
 	var validation *metrics.ValidationError
+	var effectiveErr *postgres.ThresholdEffectiveError
 	switch {
 	case errors.Is(err, postgres.ErrMetricNotFound):
 		searchhttp.WriteError(w, http.StatusNotFound, "metric not found", nil)
+	case errors.Is(err, postgres.ErrThresholdVersionNotFound):
+		searchhttp.WriteError(w, http.StatusNotFound, "threshold version not found", nil)
 	case errors.Is(err, postgres.ErrProjectNotFound):
 		searchhttp.WriteError(w, http.StatusNotFound, "project not found", nil)
 	case errors.Is(err, postgres.ErrSavedFilterNotFound):
 		searchhttp.WriteError(w, http.StatusBadRequest, "filter not found", nil)
 	case errors.Is(err, postgres.ErrThresholdSequenceConflict):
 		searchhttp.WriteError(w, http.StatusConflict, err.Error(), nil)
+	case errors.As(err, &effectiveErr):
+		searchhttp.WriteJSON(w, http.StatusConflict, map[string]any{
+			"error": err.Error(), "code": "threshold_effective_conflict", "latestEffectiveFrom": effectiveErr.Latest.UTC(),
+		})
 	case errors.As(err, &filterErr):
 		status := http.StatusBadRequest
 		if operation == "evaluate" {

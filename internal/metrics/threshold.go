@@ -43,6 +43,9 @@ type ThresholdInput struct {
 	C         *float64 `json:"c,omitempty"`
 	// ExpectedSequence, when set, must equal the current latest sequence (0 for none).
 	ExpectedSequence *int `json:"expectedSequence,omitempty"`
+	// EffectiveFrom, when set, is when the policy takes effect instead of now. It may be in the
+	// future but must be after the latest version's effective time.
+	EffectiveFrom *time.Time `json:"effectiveFrom,omitempty"`
 }
 
 // ValidateThreshold checks direction, ordering and unit domain of input for definition.

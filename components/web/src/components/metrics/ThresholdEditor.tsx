@@ -1,10 +1,17 @@
 import { useState } from "react";
-import { History, ShieldCheck } from "lucide-react";
+import { History, ShieldCheck, Trash2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/Card";
 import { ErrorPanel, Field } from "./ConfigDialogs";
-import { describeThreshold, fieldClass, formatTime } from "./format";
+import {
+  activeVersionIndex,
+  describeThreshold,
+  fieldClass,
+  formatTime,
+  toLocalInput,
+} from "./format";
 import {
   appendThreshold,
+  deleteThreshold,
   type MetricTypeDefinition,
   type ThresholdVersion,
 } from "@/lib/projects";
@@ -36,39 +43,72 @@ export function ThresholdEditor({
   const [c, setC] = useState(active?.c?.toString() ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [effective, setEffective] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const activeIndex = activeVersionIndex(versions);
+  const current = activeIndex >= 0 ? versions[activeIndex] : undefined;
 
-  const submit = async (disabled: boolean) => {
+  const effectiveDate = effective ? new Date(effective) : null;
+  const effectiveError =
+    effectiveDate && Number.isNaN(effectiveDate.getTime())
+      ? "Enter a valid date and time."
+      : effectiveDate &&
+          latest &&
+          effectiveDate.getTime() <= Date.parse(latest.effectiveFrom)
+        ? `Must be after the latest version (${formatTime(latest.effectiveFrom)}).`
+        : null;
+
+  const run = async (action: () => Promise<string>) => {
     setSaving(true);
     setError(null);
     setNotice(null);
     try {
-      const expectedSequence = latest?.sequence ?? 0;
+      setNotice(await action());
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setSaving(false);
+      setConfirmDelete(null);
+      await onChanged();
+    }
+  };
+
+  const submit = (disabled: boolean) =>
+    run(async () => {
+      const common = {
+        expectedSequence: latest?.sequence ?? 0,
+        ...(effectiveDate
+          ? { effectiveFrom: effectiveDate.toISOString() }
+          : {}),
+      };
       await appendThreshold(
         metricId,
         disabled
-          ? { disabled: true, expectedSequence }
+          ? { disabled: true, ...common }
           : {
               disabled: false,
               direction,
               a: Number(a),
               b: Number(b),
               c: Number(c),
-              expectedSequence,
+              ...common,
             },
       );
-      setNotice(
-        disabled
-          ? "Grading disabled from now on. Earlier grades keep their policies."
-          : "New policy saved. It applies from now on; earlier periods keep their policies.",
-      );
-    } catch (failure) {
-      setError(failure);
-    } finally {
-      setSaving(false);
-      await onChanged();
-    }
-  };
+      const when = effectiveDate
+        ? `from ${formatTime(effectiveDate.toISOString())}`
+        : "from now on";
+      setEffective("");
+      return disabled
+        ? `Grading disabled ${when}. Earlier periods keep their policies.`
+        : `New policy saved. It applies ${when}; earlier periods keep their policies.`;
+    });
+
+  const remove = (version: ThresholdVersion) =>
+    run(async () => {
+      await deleteThreshold(metricId, version.id);
+      return `Deleted v${version.sequence}. The previous version now covers its period.`;
+    });
 
   const numbersValid = [a, b, c].every(
     (value) => value.trim() !== "" && Number.isFinite(Number(value)),
@@ -86,16 +126,18 @@ export function ThresholdEditor({
           Thresholds
         </CardTitle>
         <p className="text-sm text-(--stitch-on-surface-muted)">
-          Each change creates a new version effective from now. Historical
-          points keep the policy that was active at their end.
+          Each change creates a new version, effective from now or from a date
+          you choose after the latest version. Historical points keep the policy
+          that was active at their end. Deleting a version extends the previous
+          one over its period.
         </p>
       </CardHeader>
       <CardContent className="space-y-4">
         <p className="text-sm text-(--stitch-on-surface)">
           <span className="font-medium">Current: </span>
-          {latest
-            ? describeThreshold(latest, type.unit)
-            : "Unrated — no policy configured"}
+          {current
+            ? describeThreshold(current, type.unit)
+            : "Unrated — no policy in effect"}
         </p>
         <div className="grid gap-3 sm:grid-cols-4">
           <Field label="Direction">
@@ -134,10 +176,36 @@ export function ThresholdEditor({
           ))}
         </div>
         <p className="text-xs text-(--stitch-on-surface-subtle)">{orderHint}</p>
+        <div className="max-w-xs">
+          <Field
+            label="Effective from (optional)"
+            hint={
+              effectiveError ? (
+                <span role="alert" className="text-(--status-failure)">
+                  {effectiveError}
+                </span>
+              ) : (
+                "Leave empty to apply now. A future date schedules the change."
+              )
+            }
+          >
+            {(id) => (
+              <input
+                id={id}
+                type="datetime-local"
+                className={fieldClass}
+                value={effective}
+                min={latest ? toLocalInput(latest.effectiveFrom) : undefined}
+                aria-invalid={effectiveError ? true : undefined}
+                onChange={(event) => setEffective(event.target.value)}
+              />
+            )}
+          </Field>
+        </div>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            disabled={saving || !numbersValid}
+            disabled={saving || !numbersValid || Boolean(effectiveError)}
             onClick={() => void submit(false)}
             className="inline-flex items-center gap-2 rounded-md bg-(--stitch-primary) px-4 py-2 text-sm font-medium text-(--stitch-on-primary) transition-all hover:brightness-105 disabled:opacity-60"
           >
@@ -146,7 +214,7 @@ export function ThresholdEditor({
           {active && (
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || Boolean(effectiveError)}
               onClick={() => void submit(true)}
               className="inline-flex items-center gap-2 rounded-md border border-(--stitch-outline) px-4 py-2 text-sm font-medium text-(--stitch-on-surface) hover:bg-(--stitch-surface-highest) disabled:opacity-60"
             >
@@ -167,20 +235,63 @@ export function ThresholdEditor({
               Version history
             </h3>
             <ol className="divide-y divide-(--stitch-outline) rounded-md border border-(--stitch-outline) text-sm">
-              {[...versions].reverse().map((version) => (
-                <li
-                  key={version.id}
-                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
-                >
-                  <span className="text-(--stitch-on-surface)">
-                    v{version.sequence} ·{" "}
-                    {describeThreshold(version, type.unit)}
-                  </span>
-                  <span className="text-xs text-(--stitch-on-surface-subtle)">
-                    effective {formatTime(version.effectiveFrom)}
-                  </span>
-                </li>
-              ))}
+              {versions
+                .map((version, index) => ({ version, index }))
+                .reverse()
+                .map(({ version, index }) => (
+                  <li
+                    key={version.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                  >
+                    <span className="flex items-center gap-2 text-(--stitch-on-surface)">
+                      v{version.sequence} ·{" "}
+                      {describeThreshold(version, type.unit)}
+                      {index === activeIndex && (
+                        <span className="rounded-full bg-(--status-success-soft) px-2 py-0.5 text-xs text-(--status-success)">
+                          current
+                        </span>
+                      )}
+                      {index > activeIndex && (
+                        <span className="rounded-full bg-(--status-running-soft) px-2 py-0.5 text-xs text-(--status-running)">
+                          scheduled
+                        </span>
+                      )}
+                    </span>
+                    <span className="flex items-center gap-2 text-xs text-(--stitch-on-surface-subtle)">
+                      effective {formatTime(version.effectiveFrom)}
+                      {confirmDelete === version.id ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => void remove(version)}
+                            className="rounded-md bg-(--status-failure) px-2 py-1 font-medium text-white disabled:opacity-60"
+                          >
+                            Delete v{version.sequence}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDelete(null)}
+                            className="rounded-md px-2 py-1 text-(--stitch-on-surface) hover:bg-(--stitch-surface-highest)"
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => setConfirmDelete(version.id)}
+                          aria-label={`Delete threshold version ${version.sequence}`}
+                          title="Delete this version"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-(--stitch-surface-highest) hover:text-(--status-failure) disabled:opacity-60"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </span>
+                  </li>
+                ))}
             </ol>
           </div>
         )}
