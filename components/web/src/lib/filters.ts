@@ -36,8 +36,13 @@ export class FilterRequestError extends Error {
     diagnostics: FilterDiagnostic[] = [],
     code?: string,
     dependents: FilterDependent[] = [],
+    totalDependents = dependents.length,
   ) {
-    super(dependents.length ? withDependents(message, dependents) : message);
+    super(
+      dependents.length
+        ? withDependents(message, dependents, totalDependents)
+        : message,
+    );
     this.name = "FilterRequestError";
     this.diagnostics = diagnostics;
     this.code = code;
@@ -45,16 +50,17 @@ export class FilterRequestError extends Error {
   }
 }
 
-function withDependents(message: string, dependents: FilterDependent[]) {
+function withDependents(
+  message: string,
+  dependents: FilterDependent[],
+  total: number,
+) {
   const shown = dependents
     .slice(0, 5)
     .map(
       (dependent) => `“${dependent.metricName}” in ${dependent.projectName}`,
     );
-  const more =
-    dependents.length > shown.length
-      ? ` and ${dependents.length - shown.length} more`
-      : "";
+  const more = total > shown.length ? ` and ${total - shown.length} more` : "";
   return `${message.replace(/\.$/, "")}. Used by ${shown.join(", ")}${more}.`;
 }
 
@@ -69,12 +75,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       code?: string;
       diagnostics?: FilterDiagnostic[];
       dependents?: FilterDependent[];
+      totalDependents?: number;
     } | null;
     throw new FilterRequestError(
       failure?.error ?? `Filter request failed (${response.status})`,
       failure?.diagnostics ?? [],
       failure?.code,
       failure?.dependents ?? [],
+      failure?.totalDependents,
     );
   }
   if (response.status === 204) return undefined as T;

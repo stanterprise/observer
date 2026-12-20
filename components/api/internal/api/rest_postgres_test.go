@@ -340,7 +340,7 @@ func TestPostgresHandleRunsStatusAndUpdatedSinceFilters(t *testing.T) {
 		m.TestRun{ID: "done", Status: "PASSED", CreatedAt: now, UpdatedAt: now},
 	)
 	seedRunStats(t, db,
-		m.RunStat{RunID: "active", Total: 1, Running: 1, CreatedAt: now, UpdatedAt: now},
+		m.RunStat{RunID: "active", CreatedAt: now, UpdatedAt: now},
 		m.RunStat{RunID: "abandoned", Total: 1, Running: 1, CreatedAt: now.Add(-72 * time.Hour), UpdatedAt: now.Add(-72 * time.Hour)},
 		m.RunStat{RunID: "done", Total: 1, Passed: 1, CreatedAt: now, UpdatedAt: now},
 	)
@@ -354,7 +354,8 @@ func TestPostgresHandleRunsStatusAndUpdatedSinceFilters(t *testing.T) {
 		}
 		var response struct {
 			Runs []struct {
-				ID string `json:"id"`
+				ID     string `json:"id"`
+				Status string `json:"status"`
 			} `json:"runs"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
@@ -362,6 +363,9 @@ func TestPostgresHandleRunsStatusAndUpdatedSinceFilters(t *testing.T) {
 		}
 		ids := []string{}
 		for _, run := range response.Runs {
+			if run.Status != "RUNNING" {
+				t.Errorf("run %s: status = %q, want RUNNING", run.ID, run.Status)
+			}
 			ids = append(ids, run.ID)
 		}
 		return ids

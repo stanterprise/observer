@@ -16,11 +16,15 @@ import { useScorecardControls } from "@/lib/useMetricEvaluation";
 export function ScorecardsPage() {
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
+  const [truncated, setTruncated] = useState(false);
   const controls = useScorecardControls();
 
   useEffect(() => {
-    listProjects()
-      .then((list) => setProjects(list.projects))
+    listProjects("scorecards")
+      .then((list) => {
+        setProjects(list.projects);
+        setTruncated(list.truncated);
+      })
       .catch((failure) =>
         setListError(errorMessage(failure, "Failed to load projects")),
       );
@@ -28,7 +32,6 @@ export function ScorecardsPage() {
 
   const ordered = useMemo(() => flattenProjectTree(projects ?? []), [projects]);
   const withMetrics = ordered.filter(({ project }) => project.metricCount > 0);
-  const hidden = ordered.length - withMetrics.length;
 
   return (
     <div className="space-y-6">
@@ -63,6 +66,11 @@ export function ScorecardsPage() {
           {listError ?? controls.catalogError}
         </p>
       )}
+      {truncated && (
+        <p role="status" className="text-sm text-(--status-warning)">
+          Only the first 2,000 projects with metrics are shown.
+        </p>
+      )}
 
       {projects === null && !listError ? (
         <div className="flex items-center gap-2 text-sm text-(--stitch-on-surface-muted)">
@@ -94,12 +102,6 @@ export function ScorecardsPage() {
               types={controls.types}
             />
           ))}
-          {hidden > 0 && (
-            <p className="text-xs text-(--stitch-on-surface-subtle)">
-              {hidden} project{hidden === 1 ? "" : "s"} without metrics{" "}
-              {hidden === 1 ? "is" : "are"} not shown.
-            </p>
-          )}
         </div>
       )}
     </div>

@@ -214,8 +214,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 const id = encodeURIComponent;
 
-export async function listProjects(): Promise<ProjectList> {
-  const data = await request<Partial<ProjectList>>("/projects");
+export async function listProjects(
+  view?: "favorites" | "scorecards",
+): Promise<ProjectList> {
+  const data = await request<Partial<ProjectList>>(
+    view ? `/projects?view=${view}` : "/projects",
+  );
   return {
     projects: data.projects ?? [],
     truncated: data.truncated ?? false,
@@ -407,10 +411,12 @@ export function formatMetricValue(
 
 export function formatDuration(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)} ms`;
-  const seconds = ms / 1000;
-  if (seconds < 60) return `${seconds.toFixed(seconds < 10 ? 2 : 1)} s`;
+  const fractionalSeconds = ms / 1000;
+  if (fractionalSeconds < 60)
+    return `${fractionalSeconds.toFixed(fractionalSeconds < 10 ? 2 : 1)} s`;
+  const seconds = Math.round(fractionalSeconds);
   const minutes = Math.floor(seconds / 60);
-  const rest = Math.round(seconds - minutes * 60);
+  const rest = seconds % 60;
   if (minutes < 60) return `${minutes}m ${rest}s`;
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
@@ -419,7 +425,7 @@ export function projectTree(projects: ProjectSummary[]) {
   const byParent = new Map<string | null, ProjectSummary[]>();
   const ids = new Set(projects.map((project) => project.id));
   for (const project of projects) {
-    // A parent outside a truncated list is shown as a root rather than hidden.
+    // A project whose parent is outside the filtered or truncated list is shown as a root.
     const parent =
       project.parentId && ids.has(project.parentId) ? project.parentId : null;
     const siblings = byParent.get(parent) ?? [];

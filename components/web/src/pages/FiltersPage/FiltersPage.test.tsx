@@ -136,6 +136,7 @@ it("names the metrics that block deleting a filter", async () => {
           JSON.stringify({
             error: "filter is used by 1 metric; reassign or delete them first",
             code: "filter_in_use",
+            totalDependents: 103,
             dependents: [
               {
                 metricId: "metric-1",
@@ -158,7 +159,7 @@ it("names the metrics that block deleting a filter", async () => {
   );
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   expect(
-    await screen.findByText(/Used by “Nightly pass rate” in Web/),
+    await screen.findByText(/Used by “Nightly pass rate” in Web.*102 more/),
   ).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Nightly" })).toBeInTheDocument();
 });

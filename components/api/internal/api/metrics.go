@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -230,8 +231,8 @@ func (h *MetricHandler) handleAppendThreshold(w http.ResponseWriter, r *http.Req
 	r.Body = http.MaxBytesReader(w, r.Body, searchhttp.MaximumRequestBytes)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
-	var input metrics.ThresholdInput
-	if err := decoder.Decode(&input); err != nil {
+	var input *metrics.ThresholdInput
+	if err := decoder.Decode(&input); err != nil || input == nil || decoder.Decode(new(any)) != io.EOF {
 		searchhttp.WriteError(w, http.StatusBadRequest, "invalid threshold request", nil)
 		return
 	}
@@ -245,7 +246,7 @@ func (h *MetricHandler) handleAppendThreshold(w http.ResponseWriter, r *http.Req
 		if !ok {
 			return &metrics.ValidationError{Code: "invalid_metric", Message: "metric has an unknown type " + metric.Type}
 		}
-		return metrics.ValidateThreshold(definition, input)
+		return metrics.ValidateThreshold(definition, *input)
 	})
 	if err != nil {
 		h.writeError(w, "append threshold", err)
@@ -368,6 +369,8 @@ func (h *MetricHandler) writeError(w http.ResponseWriter, operation string, err 
 		searchhttp.WriteError(w, http.StatusBadRequest, "filter not found", nil)
 	case errors.Is(err, postgres.ErrThresholdSequenceConflict):
 		searchhttp.WriteError(w, http.StatusConflict, err.Error(), nil)
+	case errors.Is(err, postgres.ErrThresholdVersionLimit):
+		searchhttp.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "threshold_version_limit"})
 	case errors.As(err, &effectiveErr):
 		searchhttp.WriteJSON(w, http.StatusConflict, map[string]any{
 			"error": err.Error(), "code": "threshold_effective_conflict", "latestEffectiveFrom": effectiveErr.Latest.UTC(),

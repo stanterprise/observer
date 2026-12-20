@@ -12,20 +12,25 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// MaxThresholdVersions bounds both retained policy history and the evaluation snapshot.
+const MaxThresholdVersions = 1000
+
 var (
 	ErrMetricNotFound             = errors.New("metric not found")
 	ErrThresholdSequenceConflict  = errors.New("threshold policy changed concurrently; reload and retry")
 	ErrThresholdEffectiveConflict = errors.New("threshold effective time must be after the latest version")
 	ErrThresholdVersionNotFound   = errors.New("threshold version not found")
+	ErrThresholdVersionLimit      = fmt.Errorf("a metric can have at most %d threshold versions; delete a version before adding another", MaxThresholdVersions)
 )
 
 // FilterInUseError reports the Metrics that depend on a saved Filter.
 type FilterInUseError struct {
 	Dependents []MetricDependency
+	Total      int
 }
 
 func (e *FilterInUseError) Error() string {
-	return fmt.Sprintf("filter is used by %d metrics; reassign or delete them first", len(e.Dependents))
+	return fmt.Sprintf("filter is used by %d metrics; reassign or delete them first", e.Total)
 }
 
 // MetricDependency identifies a Metric (and its Project) that references a Filter.
@@ -246,15 +251,25 @@ func (r *PostgresRepository) DeleteMetric(ctx context.Context, id string) error 
 	})
 }
 
-func filterDependents(tx *gorm.DB, filterID string) ([]MetricDependency, error) {
-	dependents := []MetricDependency{}
+func filterDependents(tx *gorm.DB, filterID string) ([]MetricDependency, int, error) {
+	var rows []struct {
+		MetricDependency `gorm:"embedded"`
+		Total            int
+	}
 	err := tx.Table("metrics").
-		Select("metrics.id AS metric_id, metrics.name AS metric_name, projects.id AS project_id, projects.name AS project_name").
+		Select("metrics.id AS metric_id, metrics.name AS metric_name, projects.id AS project_id, projects.name AS project_name, COUNT(*) OVER () AS total").
 		Joins("JOIN projects ON projects.id = metrics.project_id").
 		Where("metrics.filter_id = ?", filterID).
 		Order("projects.name, metrics.name, metrics.id").Limit(100).
-		Scan(&dependents).Error
-	return dependents, err
+		Scan(&rows).Error
+	if err != nil || len(rows) == 0 {
+		return nil, 0, err
+	}
+	dependents := make([]MetricDependency, len(rows))
+	for i, row := range rows {
+		dependents[i] = row.MetricDependency
+	}
+	return dependents, rows[0].Total, nil
 }
 
 // ListThresholdVersions returns a Metric's threshold history ordered by sequence.
@@ -352,6 +367,15 @@ func (r *PostgresRepository) AppendThresholdVersion(ctx context.Context, metricI
 		}
 		if input.ExpectedSequence != nil && *input.ExpectedSequence != last.Sequence {
 			return ErrThresholdSequenceConflict
+		}
+		if last.Sequence >= MaxThresholdVersions {
+			var count int64
+			if err := tx.Model(&m.MetricThresholdVersion{}).Where("metric_id = ?", metricID).Count(&count).Error; err != nil {
+				return err
+			}
+			if count >= MaxThresholdVersions {
+				return ErrThresholdVersionLimit
+			}
 		}
 		now, err := thresholdNow(tx)
 		if err != nil {

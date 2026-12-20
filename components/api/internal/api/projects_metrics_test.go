@@ -192,6 +192,67 @@ func TestProjectDepthLimit(t *testing.T) {
 	}
 }
 
+func TestProjectViewsFilterBeforeLimit(t *testing.T) {
+	router, db := setupMetricsRouter(t, nil)
+	emptyProjects := make([]m.Project, pgRepo.MaxListedProjects)
+	for i := range emptyProjects {
+		emptyProjects[i] = m.Project{ID: fmt.Sprintf("empty-%d", i), Name: fmt.Sprintf("Empty %d", i)}
+	}
+	if err := db.CreateInBatches(emptyProjects, 100).Error; err != nil {
+		t.Fatal(err)
+	}
+	favorite := createProject(t, router, `{"name":"Z favorite"}`)
+	mustDecode[m.Project](t, serveSearchRequest(router, http.MethodPatch, "/api/projects/"+favorite.ID, `{"favorite":true}`), http.StatusOK)
+	scored := createProject(t, router, `{"name":"Z scored"}`)
+	filter := createFilter(t, router, "SELECT runs")
+	createMetric(t, router, scored.ID, filter.ID, metrics.TypePassRate)
+
+	type list struct {
+		Projects  []pgRepo.ProjectSummary `json:"projects"`
+		Truncated bool                    `json:"truncated"`
+	}
+	all := mustDecode[list](t, serveSearchRequest(router, http.MethodGet, "/api/projects", ""), http.StatusOK)
+	if !all.Truncated || len(all.Projects) != pgRepo.MaxListedProjects {
+		t.Fatalf("unfiltered projects = %d, truncated = %v", len(all.Projects), all.Truncated)
+	}
+	for view, want := range map[string]string{"favorites": favorite.ID, "scorecards": scored.ID} {
+		got := mustDecode[list](t, serveSearchRequest(router, http.MethodGet, "/api/projects?view="+view, ""), http.StatusOK)
+		if got.Truncated || len(got.Projects) != 1 || got.Projects[0].ID != want {
+			t.Fatalf("%s: got %+v, want only project %s", view, got, want)
+		}
+	}
+}
+
+func TestFilterDependencyCountExceedsPreview(t *testing.T) {
+	router, db := setupMetricsRouter(t, nil)
+	project := createProject(t, router, `{"name":"Checkout"}`)
+	filter := createFilter(t, router, "SELECT runs")
+	dependents := make([]m.Metric, 103)
+	for i := range dependents {
+		dependents[i] = m.Metric{ID: fmt.Sprintf("metric-%d", i), Name: fmt.Sprintf("Metric %d", i),
+			ProjectID: project.ID, FilterID: filter.ID, Type: metrics.TypePassRate}
+	}
+	if err := db.CreateInBatches(dependents, 100).Error; err != nil {
+		t.Fatal(err)
+	}
+	type conflict struct {
+		Code            string                    `json:"code"`
+		Dependents      []pgRepo.MetricDependency `json:"dependents"`
+		TotalDependents int                       `json:"totalDependents"`
+	}
+	path := "/api/filters/" + filter.ID
+	deletion := serveSearchRequest(router, http.MethodDelete, path, "")
+	edit := serveSearchRequest(router, http.MethodPut, path, `{"name":"Limited","oql":"SELECT runs LIMIT 5"}`)
+	for code, response := range map[string]*httptest.ResponseRecorder{
+		"filter_in_use": deletion, "filter_incompatible_with_metrics": edit,
+	} {
+		got := mustDecode[conflict](t, response, http.StatusConflict)
+		if got.Code != code || got.TotalDependents != 103 || len(got.Dependents) != 100 || got.Dependents[0].ProjectID != project.ID {
+			t.Fatalf("%s: code = %q, total = %d, preview = %d", code, got.Code, got.TotalDependents, len(got.Dependents))
+		}
+	}
+}
+
 func TestMetricLifecycleAndFilterDependencies(t *testing.T) {
 	router, db := setupMetricsRouter(t, nil)
 	project := createProject(t, router, `{"name":"Checkout"}`)
@@ -284,6 +345,39 @@ func appendThreshold(t *testing.T, router http.Handler, metricID, body string, w
 	return response
 }
 
+func TestThresholdVersionLimitCountsRemainingHistory(t *testing.T) {
+	router, db := setupMetricsRouter(t, nil)
+	project := createProject(t, router, `{"name":"Checkout"}`)
+	filter := createFilter(t, router, "SELECT runs")
+	metric := createMetric(t, router, project.ID, filter.ID, metrics.TypePassRate)
+	versions := make([]m.MetricThresholdVersion, pgRepo.MaxThresholdVersions)
+	start := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := range versions {
+		versions[i] = m.MetricThresholdVersion{ID: fmt.Sprintf("version-%d", i+1), MetricID: metric.ID,
+			Sequence: i + 1, EffectiveFrom: start.Add(time.Duration(i) * time.Second), Disabled: true}
+	}
+	if err := db.CreateInBatches(versions, 100).Error; err != nil {
+		t.Fatal(err)
+	}
+	body := `{"disabled":true}`
+	assertAtLimit := func() {
+		t.Helper()
+		response := appendThreshold(t, router, metric.ID, body, http.StatusConflict)
+		if !strings.Contains(response.Body.String(), `"code":"threshold_version_limit"`) {
+			t.Fatalf("limit response: %s", response.Body)
+		}
+	}
+	assertAtLimit()
+	if response := serveSearchRequest(router, http.MethodDelete, "/api/metrics/"+metric.ID+"/thresholds/version-1", ""); response.Code != http.StatusNoContent {
+		t.Fatalf("delete older version = %d, body = %s", response.Code, response.Body)
+	}
+	added := mustDecode[metrics.ThresholdVersion](t, appendThreshold(t, router, metric.ID, body, http.StatusCreated), http.StatusCreated)
+	if added.Sequence != pgRepo.MaxThresholdVersions+1 {
+		t.Fatalf("appended sequence = %d", added.Sequence)
+	}
+	assertAtLimit()
+}
+
 func TestThresholdVersionsAreAppendOnly(t *testing.T) {
 	router, _ := setupMetricsRouter(t, nil)
 	project := createProject(t, router, `{"name":"Checkout"}`)
@@ -298,9 +392,13 @@ func TestThresholdVersionsAreAppendOnly(t *testing.T) {
 		`{"disabled":true,"a":1}`,
 		`{"direction":"higher","a":99,"b":95}`,
 		`{"direction":"higher","a":99,"b":95,"c":90,"script":"x"}`,
+		`{"disabled":true} {}`,
+		`{"disabled":true} garbage`,
+		`null`,
 	} {
 		appendThreshold(t, router, metric.ID, body, http.StatusBadRequest)
 	}
+
 	appendThreshold(t, router, count.ID, `{"direction":"higher","a":10.5,"b":5,"c":1}`, http.StatusBadRequest)
 
 	first := mustDecode[metrics.ThresholdVersion](t, appendThreshold(t, router, metric.ID, `{"direction":"higher","a":99,"b":95,"c":90,"expectedSequence":0}`, http.StatusCreated), http.StatusCreated)

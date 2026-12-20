@@ -130,9 +130,9 @@ func (h *PostgresHandler) handleRuns(w http.ResponseWriter, r *http.Request) {
 		runIDs = append(runIDs, stat.RunID)
 	}
 
-	metadataByRunID, err := h.repo.GetRunMetadataByIDs(r.Context(), runIDs)
+	runFields, err := h.repo.GetRunListFieldsByIDs(r.Context(), runIDs)
 	if err != nil {
-		h.logger.Error("failed to fetch run metadata from postgres", "error", err)
+		h.logger.Error("failed to fetch run list fields from postgres", "error", err)
 		h.internalError(w)
 		return
 	}
@@ -145,29 +145,14 @@ func (h *PostgresHandler) handleRuns(w http.ResponseWriter, r *http.Request) {
 
 	runs := make([]map[string]interface{}, 0, len(stats))
 	for _, stat := range stats {
-		runStatus := "NOT_RUN"
-		if stat.Total == 0 {
-			runStatus = "NOT_RUN"
-		}
-		if stat.NotRun == stat.Total {
-			runStatus = "NOT_RUN"
-		}
-		if stat.Passed+stat.Flaky+stat.Skipped == stat.Total {
-			runStatus = "PASSED"
-		}
-		if stat.NotRun == 0 {
-			if stat.Failed > 0 || stat.Broken > 0 || stat.TimedOut > 0 || stat.Interrupted > 0 {
-				runStatus = "FAILED"
-			} else if stat.Running > 0 {
-				runStatus = "RUNNING"
-			}
-		} else {
-			runStatus = "RUNNING"
+		run, ok := runFields[stat.RunID]
+		if !ok || (filter.Status != "" && run.Status != filter.Status) {
+			continue
 		}
 
-		metadata := map[string]interface{}{}
-		if m, ok := metadataByRunID[stat.RunID]; ok && m != nil {
-			metadata = m
+		metadata := run.Metadata
+		if metadata == nil {
+			metadata = map[string]interface{}{}
 		}
 
 		runs = append(runs, map[string]interface{}{
@@ -176,7 +161,7 @@ func (h *PostgresHandler) handleRuns(w http.ResponseWriter, r *http.Request) {
 			"createdAt":  stat.CreatedAt,
 			"updatedAt":  stat.UpdatedAt,
 			"totalTests": stat.Total,
-			"status":     runStatus,
+			"status":     run.Status,
 			"metadata":   metadata,
 			"markers":    markersByRunID[stat.RunID],
 			"statistics": stat,

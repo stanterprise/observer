@@ -20,7 +20,7 @@ QUERY_BIND_HOST=127.0.0.1 METRICS_PORT=127.0.0.1:9093 ./bin/query
 In another terminal, run API with `QUERY_BACKEND_URL=http://127.0.0.1:8082`
 (also its default). `GET /healthz`, `GET /readyz`, and `GET /metrics` are on
 the **metrics** listener. Liveness does not depend on PostgreSQL. Readiness
-checks that Query can access the migrated run and marker schema.
+checks that Query can access the migrated run, marker, and run statistics schema.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -34,8 +34,9 @@ checks that Query can access the migrated run and marker schema.
 | `QUERY_MAX_IN_FLIGHT` | `5` | Maximum concurrent Query requests; no waiting queue |
 
 Query configures read-only transactions by default. In production, use a
-dedicated PostgreSQL role with only the required read grants on `runs` and
-`run_markers`; a shared deployment credential is not a read-only role.
+dedicated PostgreSQL role with `SELECT` on `runs`, `run_markers`, and
+`run_stats`; a shared deployment credential is not a read-only role. Grant
+`SELECT ON run_stats` to an existing Search role before upgrading.
 In distributed Helm, set `distributed.query.postgres.existingSecret` to a
 Secret containing the dedicated `POSTGRES_DSN`.
 Budget open connections across every service and replica plus migrations and

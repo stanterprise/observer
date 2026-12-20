@@ -81,8 +81,8 @@ func (h *FilterHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	filter, err := h.repo.UpdateSavedFilterGuarded(r.Context(), chi.URLParam(r, "filterId"), input, func(dependents []postgres.MetricDependency) error {
-		return validateReferencedFilter(input, dependents)
+	filter, err := h.repo.UpdateSavedFilterGuarded(r.Context(), chi.URLParam(r, "filterId"), input, func(dependents []postgres.MetricDependency, total int) error {
+		return validateReferencedFilter(input, dependents, total)
 	})
 	if err != nil {
 		h.writeRepositoryError(w, "update", err)

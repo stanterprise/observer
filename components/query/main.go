@@ -136,8 +136,10 @@ func run(ctx context.Context, port string, logger *slog.Logger) error {
 }
 
 func checkSchema(ctx context.Context, db *sql.DB) error {
-	_, err := db.ExecContext(ctx, `SELECT runs.id, name, started_at, created_at, updated_at, run_id, key, value
-		FROM runs CROSS JOIN run_markers WHERE FALSE`)
+	_, err := db.ExecContext(ctx, `SELECT runs.id, runs.name, runs.status, runs.started_at, runs.created_at, runs.updated_at,
+		run_markers.run_id, key, value, run_stats.run_id, total, passed, failed, flaky, skipped, broken,
+		timedout, interrupted, unknown, not_run, running, run_stats.duration
+		FROM runs CROSS JOIN run_markers CROSS JOIN run_stats WHERE FALSE`)
 	if err != nil {
 		return errors.New("PostgreSQL or the migrated search schema is unavailable")
 	}

@@ -132,12 +132,18 @@ func projectSummaries(tx *gorm.DB, where string, args ...any) ([]ProjectSummary,
 }
 
 // ListProjects returns up to MaxListedProjects projects as a flat list ordered by name and ID.
-func (r *PostgresRepository) ListProjects(ctx context.Context) ([]ProjectSummary, bool, error) {
+func (r *PostgresRepository) ListProjects(ctx context.Context, favoritesOnly, withMetricsOnly bool) ([]ProjectSummary, bool, error) {
 	rows := []ProjectSummary{}
-	err := r.db.WithContext(ctx).Table("projects").Select(`projects.*,
+	query := r.db.WithContext(ctx).Table("projects").Select(`projects.*,
 		(SELECT COUNT(*) FROM projects c WHERE c.parent_id = projects.id) AS child_count,
-		(SELECT COUNT(*) FROM metrics mt WHERE mt.project_id = projects.id) AS metric_count`).
-		Order("projects.name ASC").Order("projects.id ASC").Limit(MaxListedProjects + 1).Scan(&rows).Error
+		(SELECT COUNT(*) FROM metrics mt WHERE mt.project_id = projects.id) AS metric_count`)
+	if favoritesOnly {
+		query = query.Where("projects.favorite")
+	}
+	if withMetricsOnly {
+		query = query.Where("EXISTS (SELECT 1 FROM metrics WHERE metrics.project_id = projects.id)")
+	}
+	err := query.Order("projects.name ASC").Order("projects.id ASC").Limit(MaxListedProjects + 1).Scan(&rows).Error
 	if err != nil {
 		return nil, false, err
 	}

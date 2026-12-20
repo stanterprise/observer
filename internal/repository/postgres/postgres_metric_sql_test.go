@@ -50,7 +50,7 @@ func TestCanonicalTestStatusSQLMatchesReadPath(t *testing.T) {
 	}
 
 	var loaded []m.Test
-	if err := db.Preload("Attempts", func(q *gorm.DB) *gorm.DB { return q.Order("attempt_index asc, execution_id asc") }).
+	if err := db.Preload("Attempts", func(q *gorm.DB) *gorm.DB { return q.Order("attempt_index desc, execution_id desc") }).
 		Where("run_id = ?", "run-canonical").Order("id").Find(&loaded).Error; err != nil {
 		t.Fatal(err)
 	}

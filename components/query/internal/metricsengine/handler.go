@@ -10,15 +10,16 @@ import (
 	"time"
 
 	"github.com/stanterprise/observer/internal/metrics"
+	"github.com/stanterprise/observer/internal/repository/postgres"
 )
 
 // EvaluatePath is the internal route the API calls; it is not exposed through public ingress.
 const EvaluatePath = "/internal/metrics/evaluate"
 
 const (
-	maxRequestBytes  = 128 << 10
+	// Leave room for a full policy history plus the maximum supported OQL input.
+	maxRequestBytes  = 512 << 10
 	maxResponseBytes = 1 << 20
-	maxThresholds    = 1000
 )
 
 // Handler serves EvaluatePath.
@@ -54,7 +55,7 @@ func (h handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"code": "invalid_request", "error": "evaluation request must contain one JSON object"})
 		return
 	}
-	if len(request.Thresholds) > maxThresholds {
+	if len(request.Thresholds) > postgres.MaxThresholdVersions {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"code": "invalid_request", "error": "too many threshold versions"})
 		return
 	}

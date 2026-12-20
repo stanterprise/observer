@@ -74,7 +74,7 @@ func (r *PostgresRepository) UpdateSavedFilter(ctx context.Context, id string, i
 // UpdateSavedFilterGuarded updates a filter after locking it against concurrent Metric binding.
 // When Metrics reference the filter, guard can reject the new definition (for example an
 // unsupported scope or LIMIT) with an error naming the dependents.
-func (r *PostgresRepository) UpdateSavedFilterGuarded(ctx context.Context, id string, input SavedFilterInput, guard func(dependents []MetricDependency) error) (*m.SavedFilter, error) {
+func (r *PostgresRepository) UpdateSavedFilterGuarded(ctx context.Context, id string, input SavedFilterInput, guard func(dependents []MetricDependency, total int) error) (*m.SavedFilter, error) {
 	var filter *m.SavedFilter
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var ids []string
@@ -85,12 +85,12 @@ func (r *PostgresRepository) UpdateSavedFilterGuarded(ctx context.Context, id st
 			return ErrSavedFilterNotFound
 		}
 		if guard != nil {
-			dependents, err := filterDependents(tx, id)
+			dependents, total, err := filterDependents(tx, id)
 			if err != nil {
 				return err
 			}
 			if len(dependents) > 0 {
-				if err := guard(dependents); err != nil {
+				if err := guard(dependents, total); err != nil {
 					return err
 				}
 			}
@@ -129,12 +129,12 @@ func (r *PostgresRepository) DeleteSavedFilter(ctx context.Context, id string) e
 		if len(ids) == 0 {
 			return ErrSavedFilterNotFound
 		}
-		dependents, err := filterDependents(tx, id)
+		dependents, total, err := filterDependents(tx, id)
 		if err != nil {
 			return err
 		}
 		if len(dependents) > 0 {
-			return &FilterInUseError{Dependents: dependents}
+			return &FilterInUseError{Dependents: dependents, Total: total}
 		}
 		return tx.Where("id = ?", id).Delete(&m.SavedFilter{}).Error
 	})

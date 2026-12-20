@@ -1,6 +1,9 @@
 package metricsengine
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -8,6 +11,7 @@ import (
 	"time"
 
 	"github.com/stanterprise/observer/internal/metrics"
+	"github.com/stanterprise/observer/internal/repository/postgres"
 )
 
 func TestHandlerValidatesAndRelaysRetryAfter(t *testing.T) {
@@ -36,6 +40,37 @@ func TestHandlerValidatesAndRelaysRetryAfter(t *testing.T) {
 	got := serve(http.MethodPost, `{"metric":{"id":"m","type":"pass_rate","calculationRevision":1},"filter":{"scope":"runs","oql":"SELECT runs"},"window":{"preset":"7d"}}`)
 	if got.Code != http.StatusAccepted || got.Header().Get("Retry-After") != "2" || !strings.Contains(got.Body.String(), `"state":"pending"`) || received.Metric.ID != "m" {
 		t.Fatalf("pending = %d %q %s", got.Code, got.Header().Get("Retry-After"), got.Body)
+	}
+}
+
+func TestHandlerAcceptsFullThresholdHistory(t *testing.T) {
+	now := time.Date(2025, 1, 1, 0, 0, 0, 123456000, time.UTC)
+	a, b, c := 99.123456789, 95.123456789, 90.123456789
+	request := metrics.EvaluationRequest{
+		Metric: metrics.MetricSnapshot{ID: "m", Type: metrics.TypePassRate, CalculationRevision: 1},
+		Filter: metrics.FilterSnapshot{Scope: "runs", OQL: "SELECT runs"},
+	}
+	for i := range postgres.MaxThresholdVersions {
+		at := now.Add(time.Duration(i) * time.Second)
+		request.Thresholds = append(request.Thresholds, metrics.ThresholdVersion{
+			ID: fmt.Sprintf("00000000-0000-4000-8000-%012d", i), Sequence: i + 1,
+			EffectiveFrom: at, CreatedAt: at, Direction: metrics.DirectionHigher, A: &a, B: &b, C: &c,
+		})
+	}
+	body, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := handler{evaluate: func(_ *http.Request, got metrics.EvaluationRequest) Outcome {
+		if len(got.Thresholds) != postgres.MaxThresholdVersions {
+			t.Fatalf("received %d threshold versions", len(got.Thresholds))
+		}
+		return Outcome{Status: http.StatusAccepted, Response: &metrics.EvaluationResponse{}}
+	}}
+	response := httptest.NewRecorder()
+	h.ServeHTTP(response, httptest.NewRequest(http.MethodPost, EvaluatePath, bytes.NewReader(body)))
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("full history (%d bytes) returned %d: %s", len(body), response.Code, response.Body)
 	}
 }
 

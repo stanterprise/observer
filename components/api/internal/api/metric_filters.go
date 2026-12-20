@@ -25,6 +25,7 @@ func (e *MetricFilterError) Error() string { return e.Message }
 type FilterIncompatibleError struct {
 	MetricFilterError
 	Dependents []postgres.MetricDependency
+	Total      int
 }
 
 // validateMetricFilter checks that filter defines a population for metricType: the scope must
@@ -53,13 +54,13 @@ func validatePopulation(definition metrics.TypeDefinition, scope, oql string) er
 
 // validateReferencedFilter rejects a new definition for a Filter that Metrics depend on when it
 // is incompatible with any of their types.
-func validateReferencedFilter(input postgres.SavedFilterInput, dependents []postgres.MetricDependency) error {
+func validateReferencedFilter(input postgres.SavedFilterInput, dependents []postgres.MetricDependency, total int) error {
 	for _, definition := range metrics.Types() {
 		if err := validatePopulation(definition, input.Scope, input.OQL); err != nil {
 			var filterErr *MetricFilterError
 			if errors.As(err, &filterErr) {
 				filterErr.Message = "filter is used by metrics and this change would invalidate them: " + filterErr.Message
-				return &FilterIncompatibleError{MetricFilterError: *filterErr, Dependents: dependents}
+				return &FilterIncompatibleError{MetricFilterError: *filterErr, Dependents: dependents, Total: total}
 			}
 			return err
 		}
@@ -72,20 +73,21 @@ type dependencyErrorResponse struct {
 	Code        string                      `json:"code"`
 	Diagnostics []search.Diagnostic         `json:"diagnostics,omitempty"`
 	Dependents  []postgres.MetricDependency `json:"dependents"`
+	Total       int                         `json:"totalDependents"`
 }
 
 // writeFilterDependencyError writes 409 responses for Filter edits or deletes blocked by Metrics.
 func writeFilterDependencyError(w http.ResponseWriter, err error) bool {
 	var inUse *postgres.FilterInUseError
 	if errors.As(err, &inUse) {
-		searchhttp.WriteJSON(w, http.StatusConflict, dependencyErrorResponse{Error: inUse.Error(), Code: "filter_in_use", Dependents: inUse.Dependents})
+		searchhttp.WriteJSON(w, http.StatusConflict, dependencyErrorResponse{Error: inUse.Error(), Code: "filter_in_use", Dependents: inUse.Dependents, Total: inUse.Total})
 		return true
 	}
 	var incompatible *FilterIncompatibleError
 	if errors.As(err, &incompatible) {
 		searchhttp.WriteJSON(w, http.StatusConflict, dependencyErrorResponse{
 			Error: incompatible.Message, Code: "filter_incompatible_with_metrics",
-			Diagnostics: incompatible.Diagnostics, Dependents: incompatible.Dependents,
+			Diagnostics: incompatible.Diagnostics, Dependents: incompatible.Dependents, Total: incompatible.Total,
 		})
 		return true
 	}

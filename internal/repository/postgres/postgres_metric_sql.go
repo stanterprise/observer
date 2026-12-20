@@ -10,7 +10,7 @@ func CanonicalTestStatusSQL(test string) string {
 	attempts := "test_attempts ca WHERE ca.run_id = " + test + ".run_id AND ca.test_id = " + test + ".id"
 	latestExecution := "(SELECT ce.execution_id FROM test_attempts ce WHERE ce.run_id = " + test + ".run_id AND ce.test_id = " + test + ".id" +
 		" GROUP BY ce.execution_id" +
-		" ORDER BY max(COALESCE(ce.updated_at, ce.finished_at, ce.started_at, ce.created_at)) DESC NULLS LAST, min(ce.attempt_index), ce.execution_id LIMIT 1)"
+		` ORDER BY max(COALESCE(ce.updated_at, ce.finished_at, ce.started_at, ce.created_at)) DESC NULLS LAST, min(ce.attempt_index), ce.execution_id COLLATE "C" LIMIT 1)`
 	selected := "(SELECT ca.status, ca.outcome, ca.created_at, ca.attempt_index FROM " + attempts +
 		" AND ca.execution_id = " + latestExecution + ")"
 	return "(CASE WHEN EXISTS (SELECT 1 FROM " + attempts + ") THEN " + sqlAttemptAggregate(selected) +

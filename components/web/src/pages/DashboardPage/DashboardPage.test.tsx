@@ -41,12 +41,10 @@ it("shows favorite projects and runs in progress", async () => {
         metrics: [],
       });
     }
-    if (url.includes("/projects")) {
+    if (url.includes("/projects?view=favorites")) {
       return json({
-        projects: [
-          project("p-fav", "Checkout", true),
-          project("p-other", "Search", false),
-        ],
+        projects: [project("p-fav", "Checkout", true)],
+        truncated: true,
       });
     }
     if (url.includes("/runs?")) {
@@ -83,6 +81,9 @@ it("shows favorite projects and runs in progress", async () => {
     await screen.findByRole("link", { name: "Checkout" }),
   ).toBeInTheDocument();
   expect(screen.queryByText("Search")).not.toBeInTheDocument();
+  expect(
+    screen.getByText("Only the first 2,000 favorite projects are shown."),
+  ).toBeInTheDocument();
   expect(await screen.findByText("Nightly e2e")).toBeInTheDocument();
   expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "4");
   const runsUrl = fetchMock.mock.calls

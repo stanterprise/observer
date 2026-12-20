@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   ApiError,
   eligibleParents,
+  formatDuration,
   type MetricEvaluation,
   type ProjectSummary,
 } from "@/lib/projects";
@@ -12,6 +13,11 @@ import { segmentBands } from "./format";
 import { LiveMetricCard } from "./MetricStatus";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("carries rounded seconds into the next minute and hour", () => {
+  expect(formatDuration(119_600)).toBe("2m 0s");
+  expect(formatDuration(3_599_600)).toBe("1h 0m");
+});
 
 const metric = {
   id: "metric-1",

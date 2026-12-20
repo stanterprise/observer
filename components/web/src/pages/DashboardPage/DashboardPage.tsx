@@ -17,11 +17,15 @@ import { ActiveRuns } from "./ActiveRuns";
 export function DashboardPage() {
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
+  const [truncated, setTruncated] = useState(false);
   const controls = useScorecardControls();
 
   useEffect(() => {
-    listProjects()
-      .then((list) => setProjects(list.projects))
+    listProjects("favorites")
+      .then((list) => {
+        setProjects(list.projects);
+        setTruncated(list.truncated);
+      })
       .catch((failure) =>
         setListError(errorMessage(failure, "Failed to load projects")),
       );
@@ -76,6 +80,11 @@ export function DashboardPage() {
         {(listError || controls.catalogError) && (
           <p role="alert" className="text-sm text-(--status-failure)">
             {listError ?? controls.catalogError}
+          </p>
+        )}
+        {truncated && (
+          <p role="status" className="text-sm text-(--status-warning)">
+            Only the first 2,000 favorite projects are shown.
           </p>
         )}
 

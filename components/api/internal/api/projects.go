@@ -123,7 +123,12 @@ func optionalDescription(value *string) (*string, error) {
 }
 
 func (h *ProjectHandler) handleList(w http.ResponseWriter, r *http.Request) {
-	projects, truncated, err := h.repo.ListProjects(r.Context())
+	view := r.URL.Query().Get("view")
+	if view != "" && view != "favorites" && view != "scorecards" {
+		searchhttp.WriteError(w, http.StatusBadRequest, "view must be favorites or scorecards", nil)
+		return
+	}
+	projects, truncated, err := h.repo.ListProjects(r.Context(), view == "favorites", view == "scorecards")
 	if err != nil {
 		h.writeError(w, "list", err)
 		return
