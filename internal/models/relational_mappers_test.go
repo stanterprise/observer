@@ -18,6 +18,7 @@ func TestRunStartEventToRunExecution(t *testing.T) {
 		ExecutionId: "exec-123",
 		Name:        "Composite Run",
 		TotalTests:  7,
+		StartTime:   timestamppb.New(time.Date(2026, 4, 18, 9, 0, 0, 0, time.UTC)),
 		Metadata: map[string]string{
 			"worker": "a",
 		},
@@ -36,6 +37,23 @@ func TestRunStartEventToRunExecution(t *testing.T) {
 	if execution.Status != "RUNNING" {
 		t.Fatalf("Status = %q, want RUNNING", execution.Status)
 	}
+	if execution.StartTime == nil || !execution.StartTime.Equal(req.StartTime.AsTime()) {
+		t.Fatalf("StartTime = %v, want event time %v", execution.StartTime, req.StartTime.AsTime())
+	}
+	run := runStartEventToTestRun(req)
+	if run.StartTime == nil || !run.StartTime.Equal(req.StartTime.AsTime()) {
+		t.Fatalf("run StartTime = %v, want event time %v", run.StartTime, req.StartTime.AsTime())
+	}
+}
+
+func TestRunStartEventToEntitiesDoesNotUseProcessorTime(t *testing.T) {
+	req := &events.ReportRunStartEventRequest{RunId: "run-123", ExecutionId: "exec-123"}
+	run := runStartEventToTestRun(req)
+	execution := runStartEventToRunExecution(req)
+	if run.StartTime != nil || execution.StartTime != nil {
+		t.Fatalf("start times without event values = run %v, execution %v; want nil",
+			run.StartTime, execution.StartTime)
+	}
 }
 
 func TestRunEndEventToRunExecution(t *testing.T) {
@@ -46,6 +64,10 @@ func TestRunEndEventToRunExecution(t *testing.T) {
 		FinalStatus: common.TestStatus_FAILED,
 		StartTime:   timestamppb.New(start),
 		Duration:    durationpb.New(5 * time.Second),
+		Metadata: map[string]string{
+			"shard.current": "2",
+			"shard.total":   "4",
+		},
 	}
 
 	execution := RunEndEventToRunExecution(req)
@@ -64,8 +86,25 @@ func TestRunEndEventToRunExecution(t *testing.T) {
 	if execution.Duration == nil || *execution.Duration != int64((5*time.Second).Nanoseconds()) {
 		t.Fatalf("Duration = %v, want %d", execution.Duration, int64((5 * time.Second).Nanoseconds()))
 	}
-	if execution.EndTime == nil {
-		t.Fatal("expected EndTime to be set")
+	if execution.EndTime == nil || !execution.EndTime.Equal(start.Add(5*time.Second)) {
+		t.Fatalf("EndTime = %v, want event start + duration %v", execution.EndTime, start.Add(5*time.Second))
+	}
+	if !execution.IsShard || execution.ShardIndex == nil || *execution.ShardIndex != 2 ||
+		execution.ShardCountExpected == nil || *execution.ShardCountExpected != 4 {
+		t.Fatalf("shard metadata = %+v, want shard 2 of 4", execution)
+	}
+}
+
+func TestRunEndEventToRunExecutionDoesNotUseProcessorTime(t *testing.T) {
+	execution := RunEndEventToRunExecution(&events.TestRunEndEventRequest{
+		RunId: "run-123", ExecutionId: "exec-123", FinalStatus: common.TestStatus_PASSED,
+	})
+	if execution == nil {
+		t.Fatal("expected run execution")
+	}
+	if execution.StartTime != nil || execution.EndTime != nil || execution.Duration != nil {
+		t.Fatalf("times without event values = start %v end %v duration %v, want nil",
+			execution.StartTime, execution.EndTime, execution.Duration)
 	}
 }
 

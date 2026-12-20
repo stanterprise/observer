@@ -110,18 +110,23 @@ func (r *PostgresRepository) collectRunStats(ctx context.Context, tx *gorm.DB, r
 	record := generateRunStatWithStatusCounts(runID, grouped)
 	record.Name = stored.Name
 	record.CreatedAt = stored.CreatedAt
+	var run m.TestRun
+	if err := tx.WithContext(ctx).Select("started_at", "status", "finished_at").Where("id = ?", runID).Take(&run).Error; err != nil {
+		return nil, fmt.Errorf("fetching run times for run_id %q: %w", runID, err)
+	}
+	if run.StartTime != nil {
+		record.CreatedAt = *run.StartTime
+	}
 
 	now := time.Now()
 	record.UpdatedAt = now
-	if !stored.CreatedAt.IsZero() {
+	if !record.CreatedAt.IsZero() {
 		end := now
 		// Same rule as recomputeRunStatsSQL: a terminal run keeps its duration frozen at finished_at.
-		var run m.TestRun
-		if err := tx.WithContext(ctx).Select("status", "finished_at").Where("id = ?", runID).Take(&run).Error; err == nil &&
-			run.EndTime != nil && run.Status != "" && run.Status != "RUNNING" && run.Status != runPlaceholderStatus {
+		if run.EndTime != nil && run.Status != "" && run.Status != "RUNNING" && run.Status != runPlaceholderStatus {
 			end = *run.EndTime
 		}
-		record.Duration = end.Sub(stored.CreatedAt).Milliseconds()
+		record.Duration = end.Sub(record.CreatedAt).Milliseconds()
 	}
 
 	update := tx.WithContext(ctx).Save(record)

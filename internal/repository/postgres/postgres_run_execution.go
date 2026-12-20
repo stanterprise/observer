@@ -100,9 +100,6 @@ func upsertRunExecutionEnd(tx *gorm.DB, execution *m.RunExecution, now time.Time
 			CreatedAt:          now,
 			UpdatedAt:          now,
 		}
-		if create.EndTime == nil {
-			create.EndTime = &now
-		}
 		if err := tx.Create(&create).Error; err != nil {
 			return fmt.Errorf("create finalized run execution: %w", err)
 		}
@@ -130,13 +127,10 @@ func upsertRunExecutionEnd(tx *gorm.DB, execution *m.RunExecution, now time.Time
 	if execution.StartTime != nil && (stored.StartTime == nil || execution.StartTime.Before(*stored.StartTime)) {
 		stored.StartTime = cloneTimePtr(execution.StartTime)
 	}
-	// The earliest end wins: run.end stamps its own processing time, so a redelivery (or a second
-	// marker) must not move the recorded end of an execution that already ended later.
+	// The earliest end wins so a redelivery cannot change the event-derived completion time.
 	switch {
 	case execution.EndTime != nil && (stored.EndTime == nil || execution.EndTime.Before(*stored.EndTime)):
 		stored.EndTime = cloneTimePtr(execution.EndTime)
-	case stored.EndTime == nil:
-		stored.EndTime = &now
 	}
 	if execution.Duration != nil {
 		stored.Duration = cloneInt64Ptr(execution.Duration)
@@ -202,6 +196,11 @@ func buildAggregatedRunFromExecutions(runID string, executions []m.RunExecution,
 			finishedAt = &t
 		}
 	}
+	shardsComplete := allExpectedShardsEnded(executions)
+	if !shardsComplete {
+		status = "RUNNING"
+		finishedAt = nil
+	}
 
 	var duration *int64
 	if startedAt != nil && finishedAt != nil {
@@ -218,6 +217,32 @@ func buildAggregatedRunFromExecutions(runID string, executions []m.RunExecution,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}, true
+}
+
+func allExpectedShardsEnded(executions []m.RunExecution) bool {
+	expected := int32(0)
+	for _, execution := range executions {
+		if !execution.IsShard {
+			continue
+		}
+		if execution.ShardCountExpected != nil && *execution.ShardCountExpected > expected {
+			expected = *execution.ShardCountExpected
+		}
+	}
+	if expected == 0 {
+		return true
+	}
+
+	ended := make(map[int32]struct{})
+	for _, execution := range executions {
+		if !execution.IsShard || execution.EndTime == nil || execution.ShardIndex == nil {
+			continue
+		}
+		if *execution.ShardIndex >= 1 && *execution.ShardIndex <= expected {
+			ended[*execution.ShardIndex] = struct{}{}
+		}
+	}
+	return int32(len(ended)) >= expected
 }
 
 func aggregateRunExecutionStatuses(executions []m.RunExecution) string {

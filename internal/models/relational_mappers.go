@@ -33,7 +33,9 @@ func getShardInfoFromMetadata(metadata map[string]string) (total, current int32,
 	}
 	totalInt, errTotal := strconv.Atoi(totalVal)
 	currentInt, errCurrent := strconv.Atoi(currentVal)
-	if errTotal != nil || errCurrent != nil {
+	if errTotal != nil || errCurrent != nil ||
+		totalInt < 1 || currentInt < 1 || currentInt > totalInt ||
+		int64(int32(totalInt)) != int64(totalInt) || int64(int32(currentInt)) != int64(currentInt) {
 		return 0, 0, false
 	}
 	return int32(totalInt), int32(currentInt), true
@@ -47,13 +49,18 @@ func runStartEventToTestRun(req *events.ReportRunStartEventRequest) *TestRun {
 	}
 
 	now := time.Now()
+	var start *time.Time
+	if req.StartTime != nil {
+		t := req.StartTime.AsTime()
+		start = &t
+	}
 
 	md := stringMapToInterfaceMap(req.Metadata)
 
 	return &TestRun{
 		ID:        req.RunId,
 		Name:      req.Name,
-		StartTime: &now,
+		StartTime: start,
 		Status:    "RUNNING",
 		Metadata:  md,
 		CreatedAt: now,
@@ -73,6 +80,11 @@ func runStartEventToRunExecution(req *events.ReportRunStartEventRequest) *RunExe
 	}
 
 	now := time.Now()
+	var start *time.Time
+	if req.StartTime != nil {
+		t := req.StartTime.AsTime()
+		start = &t
+	}
 	total, current, ok := getShardInfoFromMetadata(req.Metadata)
 	var shardIndex *int32
 	var shardCountExpected *int32
@@ -87,7 +99,7 @@ func runStartEventToRunExecution(req *events.ReportRunStartEventRequest) *RunExe
 		IsShard:            ok,
 		ShardIndex:         shardIndex,
 		ShardCountExpected: shardCountExpected,
-		StartTime:          &now,
+		StartTime:          start,
 		Name:               req.Name,
 		Status:             "RUNNING",
 		Metadata:           stringMapToInterfaceMap(req.Metadata),
@@ -148,6 +160,13 @@ func RunEndEventToRunExecution(req *events.TestRunEndEventRequest) *RunExecution
 		UpdatedAt: now,
 	}
 
+	total, current, isShard := getShardInfoFromMetadata(req.Metadata)
+	if isShard {
+		execution.IsShard = true
+		execution.ShardIndex = &current
+		execution.ShardCountExpected = &total
+	}
+
 	if req.StartTime != nil {
 		t := req.StartTime.AsTime()
 		execution.StartTime = &t
@@ -156,8 +175,13 @@ func RunEndEventToRunExecution(req *events.TestRunEndEventRequest) *RunExecution
 		d := req.Duration.AsDuration().Nanoseconds()
 		execution.Duration = &d
 	}
-	end := now
-	execution.EndTime = &end
+	if req.EndTime != nil {
+		end := req.EndTime.AsTime()
+		execution.EndTime = &end
+	} else if req.StartTime != nil && req.Duration != nil {
+		end := req.StartTime.AsTime().Add(req.Duration.AsDuration())
+		execution.EndTime = &end
+	}
 
 	return execution
 }

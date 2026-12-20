@@ -63,7 +63,7 @@ func TestRecomputeRunStatsMatchesTheGoOracle(t *testing.T) {
 		existing     func(runID string) *m.RunStat
 		wantName     string
 		wantCounters string
-		// wantDuration is the expected duration in milliseconds (the age of the stats row).
+		// wantDuration is the expected duration in milliseconds (run end/start, not stats-row age).
 		wantDuration time.Duration
 	}{
 		{
@@ -81,17 +81,17 @@ func TestRecomputeRunStatsMatchesTheGoOracle(t *testing.T) {
 			},
 			wantName:     "Named run",
 			wantCounters: wantStatsOracleCounters,
-			wantDuration: 2 * time.Hour,
+			wantDuration: time.Hour,
 		},
 		{
 			name:     "stats row with another name keeps it",
 			statuses: statsOracleStatuses,
 			existing: func(runID string) *m.RunStat {
-				return &m.RunStat{RunID: runID, Name: "Custom name", CreatedAt: statsCreatedAt, UpdatedAt: statsCreatedAt}
+				return &m.RunStat{RunID: runID, Name: "Custom name", CreatedAt: startedAt.Add(30 * time.Minute), UpdatedAt: statsCreatedAt}
 			},
 			wantName:     "Custom name",
 			wantCounters: wantStatsOracleCounters,
-			wantDuration: 2 * time.Hour,
+			wantDuration: time.Hour,
 		},
 		{
 			name:     "stale counters are replaced",
@@ -101,7 +101,7 @@ func TestRecomputeRunStatsMatchesTheGoOracle(t *testing.T) {
 			},
 			wantName:     "Named run",
 			wantCounters: wantStatsOracleCounters,
-			wantDuration: 2 * time.Hour,
+			wantDuration: time.Hour,
 		},
 		{
 			name:         "a run without tests has all-zero counters",
@@ -156,7 +156,7 @@ func TestRecomputeRunStatsMatchesTheGoOracle(t *testing.T) {
 			if d := got.CreatedAt.Sub(want.CreatedAt).Abs(); d > time.Millisecond {
 				t.Errorf("created_at: sql=%s oracle=%s", got.CreatedAt, want.CreatedAt)
 			}
-			// Both durations are the age of the stats row, measured a few milliseconds apart.
+			// Both durations are measured from the run's earliest known start.
 			for label, stats := range map[string]m.RunStat{"sql": got, "oracle": want} {
 				age := time.Duration(stats.Duration) * time.Millisecond
 				if age < sc.wantDuration || age > sc.wantDuration+time.Minute {

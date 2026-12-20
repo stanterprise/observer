@@ -56,7 +56,11 @@ ON CONFLICT (run_id) DO UPDATE SET
     skipped = EXCLUDED.skipped, broken = EXCLUDED.broken, timedout = EXCLUDED.timedout,
     interrupted = EXCLUDED.interrupted, unknown = EXCLUDED.unknown, not_run = EXCLUDED.not_run,
     running = EXCLUDED.running,
-    duration = trunc(extract(epoch FROM (COALESCE((SELECT terminal_at FROM r), EXCLUDED.updated_at) - s.created_at)) * 1000)::bigint,
+    duration = trunc(extract(epoch FROM (
+        COALESCE((SELECT terminal_at FROM r), EXCLUDED.updated_at) -
+        COALESCE((SELECT started_at FROM r), s.created_at)
+    )) * 1000)::bigint,
+    created_at = COALESCE((SELECT started_at FROM r), s.created_at),
     updated_at = EXCLUDED.updated_at`
 
 // RecomputeRunStats rebuilds the run_stats row of runID from the tests rows of the run.

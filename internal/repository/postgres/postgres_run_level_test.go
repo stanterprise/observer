@@ -69,8 +69,7 @@ func TestRunEndBeforeRunStart(t *testing.T) {
 		t.Errorf("stats name before run.start = %q (%v), want the run id", stats.Name, err)
 	}
 
-	// Redelivered run.end: still one finished execution and the same run. (The end time is the
-	// processing time of the last delivery, the event carries none, so it is not compared here.)
+	// Redelivered run.end: still one finished execution and the same event-derived end time.
 	applyEvents(t, fx.repo, l.runEnd(common.TestStatus_PASSED))
 	executions = loadRunExecutions(t, fx, l.runID)
 	if len(executions) != 1 || executions[0].Status != "PASSED" || executions[0].EndTime == nil {

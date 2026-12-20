@@ -16,13 +16,23 @@ import (
 	"github.com/stanterprise/proto-go/testsystem/v1/common"
 	"github.com/stanterprise/proto-go/testsystem/v1/events"
 	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 	pg "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
 
 func barrierRunEnd(runID, execID string, status common.TestStatus) *events.TestRunEndEventRequest {
-	return &events.TestRunEndEventRequest{RunId: runID, ExecutionId: execID, FinalStatus: status, Duration: durationpb.New(90 * time.Second)}
+	endTime := time.Now()
+	duration := 90 * time.Second
+	return &events.TestRunEndEventRequest{
+		RunId:       runID,
+		ExecutionId: execID,
+		FinalStatus: status,
+		StartTime:   timestamppb.New(endTime.Add(-duration)),
+		Duration:    durationpb.New(duration),
+		EndTime:     timestamppb.New(endTime),
+	}
 }
 
 // seedBarrierRun starts run/execution and finishes one test per status.
@@ -387,6 +397,9 @@ func TestRunEndBarrierSweeperFinalizesPartialBarrier(t *testing.T) {
 	seedBarrierRun(t, fx.repo, "run-sweep", "exec-1", barrierMix...)
 	// The stored payload (first marker) is the one the sweeper finalizes with.
 	ev := barrierRunEnd("run-sweep", "exec-1", common.TestStatus_TIMEDOUT)
+	eventStart := time.Date(2026, 4, 18, 10, 0, 0, 0, time.UTC)
+	ev.StartTime = timestamppb.New(eventStart)
+	ev.EndTime = timestamppb.New(eventStart.Add(90 * time.Second))
 	for p := 0; p < arrived; p++ {
 		if fin, err := fx.repo.HandleRunEndMarker(ctx, ev, p, parts); fin || err != nil {
 			t.Fatalf("marker %d: %v %v", p, fin, err)
@@ -427,6 +440,21 @@ func TestRunEndBarrierSweeperFinalizesPartialBarrier(t *testing.T) {
 	snap := snapshotRun(t, fx.db, "run-sweep")
 	if snap.runStatus != "TIMEDOUT" || snap.stats.Total != int32(len(barrierMix)) {
 		t.Fatalf("state after sweep = %+v", snap)
+	}
+	var execution m.RunExecution
+	if err := fx.db.Where("run_id = ? AND id = ?", "run-sweep", "exec-1").First(&execution).Error; err != nil {
+		t.Fatalf("load swept execution: %v", err)
+	}
+	wantEnd := eventStart.Add(90 * time.Second)
+	if execution.EndTime == nil || !execution.EndTime.Equal(wantEnd) {
+		t.Fatalf("swept execution finished_at = %v, want event time %v", execution.EndTime, wantEnd)
+	}
+	var storedRun m.TestRun
+	if err := fx.db.Where("id = ?", "run-sweep").First(&storedRun).Error; err != nil {
+		t.Fatalf("load swept run: %v", err)
+	}
+	if storedRun.EndTime == nil || !storedRun.EndTime.Equal(wantEnd) {
+		t.Fatalf("swept run finished_at = %v, want event time %v", storedRun.EndTime, wantEnd)
 	}
 	if n, err := fx.repo.FinalizeStaleRunEndBarriers(ctx, time.Minute); err != nil || n != 0 {
 		t.Fatalf("second sweep: n=%d err=%v", n, err)

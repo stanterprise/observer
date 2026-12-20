@@ -215,6 +215,10 @@ func ensureRunStats(tx *gorm.DB, run *m.TestRun, now time.Time) error {
 		}
 		shouldSave = true
 	}
+	if run.StartTime != nil && !stats.CreatedAt.Equal(*run.StartTime) {
+		stats.CreatedAt = *run.StartTime
+		shouldSave = true
+	}
 	if shouldSave {
 		stats.UpdatedAt = now
 		if err := tx.Save(&stats).Error; err != nil {

@@ -168,6 +168,15 @@ const formatStepLocation = (location?: string) => {
   return lastSlash >= 0 ? normalized.slice(lastSlash + 1) : normalized;
 };
 
+// Older reporters sent absolute paths; strip a GitHub Actions checkout prefix
+// (.../work/<repo>/<repo>/ or .../_work/<repo>/<repo>/) so the path opens in VS Code.
+const formatTestLocation = (location?: string) => {
+  if (!location) return undefined;
+  const normalized = location.replace(/\\/g, "/");
+  const match = normalized.match(/\/_?work\/([^/]+)\/\1\/(.+)$/);
+  return match ? match[2] : normalized;
+};
+
 const parseTimestampMs = (timestamp?: string) => {
   if (!timestamp) return undefined;
   const parsed = Date.parse(timestamp);
@@ -207,6 +216,7 @@ export {
   countNestedSteps,
   formatCompactDuration,
   formatStepLocation,
+  formatTestLocation,
   formatDuration,
   formatBytes,
   getDurationFromRangeNs,

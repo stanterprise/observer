@@ -126,7 +126,13 @@ func (l lifecycle) runStartPlanned(status common.TestStatus) pgEvent {
 
 func (l lifecycle) runEnd(status common.TestStatus) pgEvent {
 	return pgEvent{"run.end", func(ctx context.Context, repo *PostgresRepository) error {
-		return repo.HandleRunEnd(ctx, &events.TestRunEndEventRequest{RunId: l.runID, ExecutionId: l.executionID, FinalStatus: status})
+		start := timestamppb.New(l.t0)
+		duration := durationpb.New(time.Minute)
+		end := timestamppb.New(l.t0.Add(time.Minute))
+		return repo.HandleRunEnd(ctx, &events.TestRunEndEventRequest{
+			RunId: l.runID, ExecutionId: l.executionID, FinalStatus: status,
+			StartTime: start, Duration: duration, EndTime: end,
+		})
 	}}
 }
 

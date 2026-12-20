@@ -1,10 +1,12 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { Check, Copy } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/Card";
 import { Badge } from "@/components/Badge";
 import { TagList } from "@/components/TagList";
 import type { TestStatus } from "@/types/common";
 import type { Attempt, Test, Step } from "@/types/testCase";
-import { countNestedSteps, formatDuration } from "./utils";
+import { countNestedSteps, formatDuration, formatTestLocation } from "./utils";
 
 type SummaryCardProps = {
   test: Test;
@@ -48,6 +50,24 @@ export default function SummaryCard({
     latestAttempt?.status === "FAILED" &&
     latestAttempt.expectedStatus === "failed" &&
     latestAttempt.outcome === "expected";
+  const location = formatTestLocation(test.location);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  const copyLocation = async () => {
+    if (!location) return;
+    try {
+      await navigator.clipboard.writeText(location);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
 
   return (
     <Card>
@@ -57,9 +77,33 @@ export default function SummaryCard({
             <CardTitle className="text-xl mb-2 wrap-break-word">
               {test.title || test.id}
             </CardTitle>
-            <p className="text-sm text-(--stitch-on-surface-subtle) font-mono">
-              {test.id}
-            </p>
+            {location ? (
+              <div className="flex items-center gap-1.5 min-w-0">
+                <p
+                  className="text-sm text-(--stitch-on-surface-subtle) font-mono break-all"
+                  title={test.location}
+                >
+                  {location}
+                </p>
+                <button
+                  type="button"
+                  onClick={copyLocation}
+                  aria-label={copied ? "Location copied" : "Copy location"}
+                  title={copied ? "Copied" : "Copy location"}
+                  className="shrink-0 rounded p-1 text-(--stitch-on-surface-subtle) hover:text-(--stitch-primary) hover:bg-(--stitch-surface-low) focus:outline-none focus:ring-2 focus:ring-(--stitch-primary)"
+                >
+                  {copied ? (
+                    <Check className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            ) : (
+              <p className="text-sm text-(--stitch-on-surface-subtle) font-mono">
+                {test.id}
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-2 shrink-0 ml-4">
             <Badge status={testStatus} className="text-lg px-4 py-2" />
