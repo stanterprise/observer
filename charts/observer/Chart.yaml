@@ -2,8 +2,8 @@ apiVersion: v2
 name: observer
 description: A Helm chart for Observer - Test Observability System
 type: application
-version: 0.19.0
-appVersion: "v0.19.0"
+version: 0.20.0
+appVersion: "v0.20.0"
 icon: https://raw.githubusercontent.com/stanterprise/observer/master/components/web/public/favicon.svg
 keywords:
   - testing
