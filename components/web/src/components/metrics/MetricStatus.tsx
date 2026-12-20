@@ -321,15 +321,15 @@ export function MetricCard({
             </div>
           )}
         </div>
-        <div className="grid h-36 grid-cols-[2fr_7fr] gap-3">
+        <div className="grid h-36 grid-cols-[7fr_2fr] gap-3">
+          <div className="min-w-0 rounded-md bg-(--stitch-surface-low)">
+            {shown && <MetricSparkline evaluation={shown} />}
+          </div>
           <GradeBlock
             evaluation={shown}
             unit={type?.unit ?? shown?.unit ?? "count"}
             loading={state.loading}
           />
-          <div className="min-w-0 rounded-md bg-(--stitch-surface-low)">
-            {shown && <MetricSparkline evaluation={shown} />}
-          </div>
         </div>
         <EvaluationNotices state={state} onRetry={onRetry} />
       </CardContent>
