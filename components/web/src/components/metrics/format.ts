@@ -15,6 +15,21 @@ export function formatTime(value: string) {
   });
 }
 
+/** Short timestamp: time only for today, no year for the current year. */
+export function formatCompactTime(value: string, now = new Date()) {
+  const date = new Date(value);
+  if (date.toDateString() === now.toDateString()) {
+    return date.toLocaleTimeString(undefined, { timeStyle: "short" });
+  }
+  return date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 export const bandColors = {
   A: "var(--status-success)",
   B: "var(--status-running)",

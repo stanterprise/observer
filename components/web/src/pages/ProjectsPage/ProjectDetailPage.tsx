@@ -32,6 +32,7 @@ import {
   type ProjectDetail,
 } from "@/lib/projects";
 import { useMetricCatalog, useSharedAnchor } from "@/lib/useMetricEvaluation";
+import { FavoriteToggle } from "@/components/metrics/FavoriteToggle";
 import {
   deleteProjectMessage,
   iconButton,
@@ -151,6 +152,14 @@ export function ProjectDetailPage() {
             <h1 className="truncate text-3xl font-bold text-(--stitch-on-surface)">
               {project.name}
             </h1>
+            <FavoriteToggle
+              projectId={project.id}
+              projectName={project.name}
+              favorite={project.favorite}
+              onChange={(favorite) =>
+                setProject((current) => current && { ...current, favorite })
+              }
+            />
           </div>
           {project.description && (
             <p className="text-(--stitch-on-surface-muted)">

@@ -85,6 +85,18 @@ func stringField(fields map[string]json.RawMessage, key string) (value *string, 
 	return &decoded, true, nil
 }
 
+func boolField(fields map[string]json.RawMessage, key string) (*bool, error) {
+	raw, ok := fields[key]
+	if !ok {
+		return nil, nil
+	}
+	var value bool
+	if string(raw) == "null" || json.Unmarshal(raw, &value) != nil {
+		return nil, errors.New(key + " must be a boolean")
+	}
+	return &value, nil
+}
+
 func requiredName(value *string, label string) (string, error) {
 	if value == nil || strings.TrimSpace(*value) == "" {
 		return "", errors.New(label + " name is required")
@@ -169,7 +181,7 @@ func (h *ProjectHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *ProjectHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
-	fields, ok := decodeObject(w, r, "name", "description", "parentId")
+	fields, ok := decodeObject(w, r, "name", "description", "parentId", "favorite")
 	if !ok {
 		return
 	}
@@ -189,6 +201,9 @@ func (h *ProjectHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil {
 		patch.ParentID, patch.SetParent, err = stringField(fields, "parentId")
+	}
+	if err == nil {
+		patch.Favorite, err = boolField(fields, "favorite")
 	}
 	if err != nil {
 		searchhttp.WriteError(w, http.StatusBadRequest, err.Error(), nil)

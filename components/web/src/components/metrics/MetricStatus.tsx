@@ -2,7 +2,8 @@ import { Link } from "react-router-dom";
 import { AlertCircle, Clock, LoaderCircle, RefreshCw } from "lucide-react";
 import { Card, CardContent } from "@/components/Card";
 import { cn } from "@/lib/utils";
-import { formatTime } from "./format";
+import { formatCompactTime, formatTime } from "./format";
+import { MetricSparkline } from "./MetricChart";
 import {
   formatMetricValue,
   type Evaluation,
@@ -67,41 +68,74 @@ export function GradeBadge({
   );
 }
 
-/** Freshness, calculation and cutoff details; each state is rendered distinctly. */
-export function CalculationStatus({
-  evaluation,
-}: {
-  evaluation: MetricEvaluation;
-}) {
+/** Full cutoff and calculation times, for tooltips. */
+function calculationDetail(evaluation: MetricEvaluation) {
   const { calculation, window } = evaluation;
-  const parts = [`Data cutoff ${formatTime(window.cutoff)}`];
+  const parts = [`Data up to ${formatTime(window.cutoff)}`];
   if (calculation.calculatedAt) {
     parts.push(`calculated ${formatTime(calculation.calculatedAt)}`);
   }
+  return parts.join(" · ");
+}
+
+/** Stale, refreshing and failed-refresh markers; renders nothing for a fresh result. */
+function FreshnessMarkers({
+  evaluation,
+  iconOnly = false,
+}: {
+  evaluation: MetricEvaluation;
+  iconOnly?: boolean;
+}) {
+  const { calculation } = evaluation;
+  const marker = (text: string) =>
+    iconOnly ? <span className="sr-only">{text}</span> : text;
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-(--stitch-on-surface-subtle)">
+    <>
       {calculation.freshness === "stale" && (
-        <span className="inline-flex items-center gap-1 font-medium text-(--status-warning)">
+        <span
+          className="inline-flex items-center gap-1 font-medium text-(--status-warning)"
+          title={`Stale · ${calculationDetail(evaluation)}`}
+        >
           <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-          Stale
+          {marker("Stale")}
         </span>
       )}
       {calculation.state === "refreshing" && (
-        <span className="inline-flex items-center gap-1 text-(--stitch-primary)">
+        <span
+          className="inline-flex items-center gap-1 text-(--stitch-primary)"
+          title="Refreshing in the background"
+        >
           <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-          Refreshing
+          {marker("Refreshing")}
         </span>
       )}
       {calculation.state === "error" && (
         <span
           className="inline-flex items-center gap-1 font-medium text-(--status-failure)"
-          title={calculation.error}
+          title={calculation.error ?? "Last refresh failed"}
         >
           <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
-          Last refresh failed
+          {marker("Last refresh failed")}
         </span>
       )}
-      <span>{parts.join(" · ")}</span>
+    </>
+  );
+}
+
+/** Compact freshness line: state markers plus one short "updated" time; details on hover. */
+export function CalculationStatus({
+  evaluation,
+}: {
+  evaluation: MetricEvaluation;
+}) {
+  const updated =
+    evaluation.calculation.calculatedAt ?? evaluation.window.cutoff;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-(--stitch-on-surface-subtle)">
+      <FreshnessMarkers evaluation={evaluation} />
+      <span title={calculationDetail(evaluation)}>
+        Updated {formatCompactTime(updated)}
+      </span>
     </div>
   );
 }
@@ -147,9 +181,9 @@ export function EvaluationNotices({
     <>
       {!state.evaluation && state.previous && (
         <p className="text-xs text-(--status-warning)">
-          Showing the previous window (cutoff{" "}
-          {formatTime(state.previous.window.cutoff)}) while the current one
-          loads.
+          Showing the previous result (as of{" "}
+          {formatCompactTime(state.previous.window.cutoff)}) while the current
+          one loads.
         </p>
       )}
       {state.loading && (
@@ -186,6 +220,73 @@ export function EvaluationNotices({
   );
 }
 
+/** Large grade letter (3 parts) over the current value (1 part). */
+function GradeBlock({
+  evaluation,
+  unit,
+  loading,
+}: {
+  evaluation?: MetricEvaluation;
+  unit: MetricTypeDefinition["unit"];
+  loading: boolean;
+}) {
+  const summary = evaluation?.summary;
+  const grade = summary?.evaluation;
+  const graded = Boolean(grade?.grade);
+  const label = grade
+    ? graded
+      ? `Grade ${grade.grade}: ${stateLabels[grade.state]}`
+      : stateLabels[grade.state]
+    : "Not calculated yet";
+  const title = [
+    label,
+    summary?.status === "ok" &&
+      `${summary.matchedRunCount.toLocaleString()} runs`,
+    evaluation && calculationDetail(evaluation),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <div
+      title={title}
+      className={cn(
+        "flex h-full min-w-0 flex-col overflow-hidden rounded-md border",
+        graded && grade
+          ? gradeStyles[grade.state]
+          : "border-(--status-neutral-border) bg-(--status-neutral-soft) text-(--status-neutral)",
+      )}
+    >
+      <div
+        className="flex flex-3 items-center justify-center"
+        aria-label={label}
+        role="img"
+      >
+        {!evaluation && loading ? (
+          <LoaderCircle className="h-6 w-6 animate-spin" aria-hidden="true" />
+        ) : graded ? (
+          <span className="text-6xl leading-none font-bold" aria-hidden="true">
+            {grade?.grade}
+          </span>
+        ) : (
+          <span
+            className="text-[11px] font-semibold uppercase tracking-wide"
+            aria-hidden="true"
+          >
+            {grade ? stateLabels[grade.state] : "—"}
+          </span>
+        )}
+      </div>
+      <div className="flex flex-1 items-center justify-center border-t border-current/20 bg-(--stitch-surface-card)/60 px-1">
+        <MetricValue
+          evaluation={evaluation}
+          unit={unit}
+          className="truncate text-sm"
+        />
+      </div>
+    </div>
+  );
+}
+
 export function MetricCard({
   metric,
   type,
@@ -198,7 +299,6 @@ export function MetricCard({
   onRetry?: () => void;
 }) {
   const shown = state.evaluation ?? state.previous;
-  const summary = shown?.summary;
   return (
     <Card className="h-full">
       <CardContent className="flex h-full flex-col gap-3 py-4">
@@ -215,24 +315,23 @@ export function MetricCard({
               {metric.filterName?.trim() || "Untitled filter"}
             </p>
           </div>
-          <GradeBadge evaluation={summary?.evaluation} />
-        </div>
-        <div className="flex items-baseline gap-2">
-          <MetricValue
-            evaluation={shown}
-            unit={type?.unit ?? shown?.unit ?? "count"}
-            className="text-3xl"
-          />
-          {summary?.status === "ok" && (
-            <span className="text-xs text-(--stitch-on-surface-subtle)">
-              {summary.matchedRunCount.toLocaleString()} runs
-            </span>
+          {shown && (
+            <div className="flex shrink-0 items-center gap-2 text-xs">
+              <FreshnessMarkers evaluation={shown} iconOnly />
+            </div>
           )}
         </div>
-        <div className="mt-auto space-y-1">
-          <EvaluationNotices state={state} onRetry={onRetry} />
-          {shown && <CalculationStatus evaluation={shown} />}
+        <div className="grid h-36 grid-cols-[2fr_7fr] gap-3">
+          <GradeBlock
+            evaluation={shown}
+            unit={type?.unit ?? shown?.unit ?? "count"}
+            loading={state.loading}
+          />
+          <div className="min-w-0 rounded-md bg-(--stitch-surface-low)">
+            {shown && <MetricSparkline evaluation={shown} />}
+          </div>
         </div>
+        <EvaluationNotices state={state} onRetry={onRetry} />
       </CardContent>
     </Card>
   );
@@ -293,15 +392,15 @@ export function WindowControls({
       </select>
       <span
         className="text-xs text-(--stitch-on-surface-subtle)"
-        title="All metrics on this page share one data cutoff (UTC, 5-minute slots)."
+        title={`All metrics on this page include data up to ${formatTime(anchor)} (5-minute slots).`}
       >
-        Cutoff {formatTime(anchor)}
+        as of {formatCompactTime(anchor)}
       </span>
       <button
         type="button"
         onClick={onAdvance}
         className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-(--stitch-primary) hover:bg-(--stitch-primary-soft)"
-        title="Move the cutoff to now"
+        title="Include data up to now"
       >
         <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
         Update

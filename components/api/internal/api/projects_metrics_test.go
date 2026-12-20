@@ -136,6 +136,36 @@ func TestProjectHierarchyLifecycle(t *testing.T) {
 	}
 }
 
+func TestProjectFavoriteToggle(t *testing.T) {
+	router, _ := setupMetricsRouter(t, nil)
+	project := createProject(t, router, `{"name":"Checkout","description":"kept"}`)
+	if project.Favorite {
+		t.Fatalf("new project is favorite: %#v", project)
+	}
+	starred := mustDecode[m.Project](t, serveSearchRequest(router, http.MethodPatch, "/api/projects/"+project.ID, `{"favorite":true}`), http.StatusOK)
+	if !starred.Favorite || starred.Name != "Checkout" || starred.Description == nil || *starred.Description != "kept" {
+		t.Fatalf("starred = %#v", starred)
+	}
+	if !starred.UpdatedAt.Equal(project.UpdatedAt) {
+		t.Fatalf("favorite toggle changed updatedAt: %s -> %s", project.UpdatedAt, starred.UpdatedAt)
+	}
+	listed := mustDecode[struct {
+		Projects []pgRepo.ProjectSummary `json:"projects"`
+	}](t, serveSearchRequest(router, http.MethodGet, "/api/projects", ""), http.StatusOK)
+	if len(listed.Projects) != 1 || !listed.Projects[0].Favorite {
+		t.Fatalf("listed = %#v", listed.Projects)
+	}
+	for _, body := range []string{`{"favorite":"yes"}`, `{"favorite":null}`} {
+		if response := serveSearchRequest(router, http.MethodPatch, "/api/projects/"+project.ID, body); response.Code != http.StatusBadRequest {
+			t.Fatalf("%s status = %d", body, response.Code)
+		}
+	}
+	unstarred := mustDecode[m.Project](t, serveSearchRequest(router, http.MethodPatch, "/api/projects/"+project.ID, `{"favorite":false}`), http.StatusOK)
+	if unstarred.Favorite {
+		t.Fatalf("unstarred = %#v", unstarred)
+	}
+}
+
 func TestProjectDepthLimit(t *testing.T) {
 	router, _ := setupMetricsRouter(t, nil)
 	parent := createProject(t, router, `{"name":"level 1"}`)

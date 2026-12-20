@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   currentAnchor,
   errorMessage,
@@ -176,4 +176,26 @@ export function useMetricCatalog() {
     };
   }, []);
   return { catalog, error };
+}
+
+/** Catalog, window preset and shared anchor for a page of metric cards. */
+export function useScorecardControls() {
+  const { catalog, error } = useMetricCatalog();
+  const [preset, setPreset] = useState<string | null>(null);
+  const { anchor, advance } = useSharedAnchor(
+    catalog?.anchorGranularitySeconds,
+  );
+  const types = useMemo(
+    () => new Map((catalog?.types ?? []).map((type) => [type.id, type])),
+    [catalog],
+  );
+  return {
+    catalog,
+    catalogError: error,
+    preset: preset ?? catalog?.defaultWindow ?? "30d",
+    setPreset,
+    anchor,
+    advance,
+    types,
+  };
 }

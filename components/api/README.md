@@ -77,7 +77,7 @@ GraphQL (`/api/graphql`, `/api/playground`) and authentication/OIDC are not curr
 | `/api/search`                      | POST   | Search run summaries with a structured query or OQL |
 | `/api/search/complete`             | POST   | Suggest OQL completions and diagnostics at a cursor |
 | `/api/search/scopes/{scope}`       | GET    | Describe searchable fields and operators |
-| `/api/runs`                        | GET    | List runs                                |
+| `/api/runs`                        | GET    | List runs; optional `status` (e.g. `RUNNING`) and `updatedSince` (RFC 3339) filters |
 | `/api/runs/stats`                  | GET    | List run statistics                      |
 | `/api/runs/{runId}`                | GET    | Get run statistics and tests             |
 | `/api/runs/{runId}/tests/{testId}` | GET    | Get test data without attachment bodies  |
@@ -85,7 +85,7 @@ GraphQL (`/api/graphql`, `/api/playground`) and authentication/OIDC are not curr
 | `/api/runs/{runId}/tests/{testId}/attachments/{attachmentId}/content` | GET | Retrieve one test attachment |
 | `/api/attachments/{storageKey}`    | GET    | Retrieve an attachment or redirect to its signed storage URL |
 | `/api/projects`                    | GET, POST | List or create Projects (nested via `parentId`) |
-| `/api/projects/{projectId}`        | GET, PATCH, DELETE | Project with ancestors, children and Metrics; delete returns `409 project_not_empty` while it has children or Metrics |
+| `/api/projects/{projectId}`        | GET, PATCH, DELETE | Project with ancestors, children and Metrics; PATCH accepts `name`, `description`, `parentId` and `favorite`; delete returns `409 project_not_empty` while it has children or Metrics |
 | `/api/projects/{projectId}/metrics` | GET, POST | List or create Metrics in a Project |
 | `/api/metrics/types`               | GET    | Metric Type registry and window presets |
 | `/api/metrics/{metricId}`          | GET, PATCH, DELETE | Metric definition; PATCH can move it with `projectId` |

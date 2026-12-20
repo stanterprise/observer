@@ -5,6 +5,7 @@ export type Project = {
   parentId: string | null;
   name: string;
   description: string | null;
+  favorite: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -237,7 +238,7 @@ export function createProject(input: ProjectInput): Promise<Project> {
 
 export function updateProject(
   projectId: string,
-  patch: Partial<ProjectInput>,
+  patch: Partial<ProjectInput> & { favorite?: boolean },
 ): Promise<Project> {
   return request<Project>(`/projects/${id(projectId)}`, {
     method: "PATCH",
@@ -449,24 +450,19 @@ export function projectPath(
   return names.join(" / ");
 }
 
-const DASHBOARD_STORAGE_KEY = "observer.scorecards.projects";
-
-export function loadDashboardSelection(): string[] {
-  try {
-    const parsed: unknown = JSON.parse(
-      window.localStorage.getItem(DASHBOARD_STORAGE_KEY) ?? "[]",
-    );
-    return Array.isArray(parsed)
-      ? parsed.filter((value): value is string => typeof value === "string")
-      : [];
-  } catch {
-    return [];
-  }
-}
-
-export function saveDashboardSelection(projectIds: string[]) {
-  window.localStorage.setItem(
-    DASHBOARD_STORAGE_KEY,
-    JSON.stringify(projectIds),
-  );
+/** Projects in depth-first tree order (siblings by name) with their full paths. */
+export function flattenProjectTree(
+  projects: ProjectSummary[],
+): { project: ProjectSummary; path: string }[] {
+  const tree = projectTree(projects);
+  const ordered: { project: ProjectSummary; path: string }[] = [];
+  const visit = (parentId: string | null, prefix: string) => {
+    for (const project of tree.get(parentId) ?? []) {
+      const path = prefix ? `${prefix} / ${project.name}` : project.name;
+      ordered.push({ project, path });
+      visit(project.id, path);
+    }
+  };
+  visit(null, "");
+  return ordered;
 }

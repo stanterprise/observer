@@ -299,6 +299,7 @@ type Project struct {
 	ParentID    *string   `gorm:"column:parent_id;type:text;index:idx_projects_parent,priority:1" json:"parentId"`
 	Name        string    `gorm:"column:name;type:text;not null;index:idx_projects_parent,priority:2" json:"name"`
 	Description *string   `gorm:"column:description;type:text" json:"description"`
+	Favorite    bool      `gorm:"column:favorite;not null;default:false" json:"favorite"`
 	CreatedAt   time.Time `gorm:"column:created_at;not null" json:"createdAt"`
 	UpdatedAt   time.Time `gorm:"column:updated_at;not null" json:"updatedAt"`
 }

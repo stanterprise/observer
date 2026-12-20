@@ -53,6 +53,8 @@ type ProjectPatch struct {
 	SetDescription bool
 	ParentID       *string
 	SetParent      bool
+	// Favorite is a shared display preference; changing only it does not bump updated_at.
+	Favorite *bool
 }
 
 // ProjectSummary is a project with its direct content counts.
@@ -246,7 +248,13 @@ func (r *PostgresRepository) UpdateProject(ctx context.Context, id string, patch
 			}
 			return err
 		}
-		updates := map[string]any{"updated_at": time.Now().UTC().Truncate(time.Microsecond)}
+		updates := map[string]any{}
+		if patch.Name != nil || patch.SetDescription || patch.SetParent {
+			updates["updated_at"] = time.Now().UTC().Truncate(time.Microsecond)
+		}
+		if patch.Favorite != nil {
+			updates["favorite"] = *patch.Favorite
+		}
 		if patch.Name != nil {
 			updates["name"] = *patch.Name
 		}
@@ -283,8 +291,11 @@ func (r *PostgresRepository) UpdateProject(ctx context.Context, id string, patch
 			}
 			updates["parent_id"] = patch.ParentID
 		}
-		if err := tx.Model(&m.Project{}).Where("id = ?", id).Updates(updates).Error; err != nil {
-			return err
+		if len(updates) > 0 {
+			// UpdateColumns: updated_at is managed explicitly above, not by GORM.
+			if err := tx.Model(&m.Project{}).Where("id = ?", id).UpdateColumns(updates).Error; err != nil {
+				return err
+			}
 		}
 		if err := tx.Where("id = ?", id).Take(&updated).Error; err != nil {
 			return err

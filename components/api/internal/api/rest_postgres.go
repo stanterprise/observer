@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/stanterprise/observer/internal/markers"
@@ -97,7 +98,10 @@ func (h *PostgresHandler) handleRuns(w http.ResponseWriter, r *http.Request) {
 	}
 
 	limit, offset := parseLimitOffset(r, 50)
-	filter := pgRepo.ListRunsFilter{MarkerKey: r.URL.Query().Get("markerKey")}
+	filter := pgRepo.ListRunsFilter{
+		MarkerKey: r.URL.Query().Get("markerKey"),
+		Status:    strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("status"))),
+	}
 	if r.URL.Query().Has("markerValue") {
 		value := r.URL.Query().Get("markerValue")
 		filter.MarkerValue = &value
@@ -105,6 +109,14 @@ func (h *PostgresHandler) handleRuns(w http.ResponseWriter, r *http.Request) {
 	if filter.MarkerValue != nil && filter.MarkerKey == "" {
 		h.badRequest(w, "markerKey is required with markerValue")
 		return
+	}
+	if raw := r.URL.Query().Get("updatedSince"); raw != "" {
+		since, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			h.badRequest(w, "updatedSince must be an RFC 3339 timestamp")
+			return
+		}
+		filter.UpdatedSince = &since
 	}
 	stats, err := h.repo.GetFilteredRunStats(r.Context(), filter, limit, offset)
 	if err != nil {

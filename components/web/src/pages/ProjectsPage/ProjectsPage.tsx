@@ -14,6 +14,7 @@ import { Card, CardContent } from "@/components/Card";
 import Dialog from "@/components/Dialog";
 import { PageTitle } from "@/components/PageTitle";
 import { ProjectDialog } from "@/components/metrics/ConfigDialogs";
+import { FavoriteToggle } from "@/components/metrics/FavoriteToggle";
 import {
   createProject,
   deleteProject,
@@ -114,6 +115,18 @@ export function ProjectsPage() {
             ) : (
               <span className="inline-block h-6 w-6" />
             )}
+            <FavoriteToggle
+              projectId={project.id}
+              projectName={project.name}
+              favorite={project.favorite}
+              onChange={(favorite) =>
+                setProjects((current) =>
+                  current.map((item) =>
+                    item.id === project.id ? { ...item, favorite } : item,
+                  ),
+                )
+              }
+            />
             <div className="min-w-0 flex-1">
               <Link
                 to={`/projects/${encodeURIComponent(project.id)}`}

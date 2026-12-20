@@ -160,6 +160,7 @@ it("excludes a project and its descendants from eligible parents", () => {
     createdAt: "",
     updatedAt: "",
     description: null,
+    favorite: false,
     metricCount: 0,
     childCount: 0,
     parentId: null,

@@ -18,6 +18,7 @@ import {
   ProjectDetailPage,
   MetricDetailPage,
   ScorecardsPage,
+  DashboardPage,
 } from "./pages";
 
 function App() {
@@ -25,7 +26,7 @@ function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<Layout />}>
-          <Route index element={<TestRunsPage />} />
+          <Route index element={<DashboardPage />} />
           <Route path="explore" element={<ExplorePage />} />
           <Route path="runs">
             <Route index element={<TestRunsPage />} />
