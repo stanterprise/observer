@@ -128,4 +128,15 @@ func TestThresholdVersionsConcurrentAppends(t *testing.T) {
 	if _, err := appendAt(nil); !errors.Is(err, ErrThresholdEffectiveConflict) {
 		t.Fatalf("undated append after a scheduled version: %v", err)
 	}
+	if err := repo.DeleteThresholdVersion(ctx, metric.ID, version.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Even a version due within seconds counts as scheduled: an undated append never lands after it.
+	soon := time.Now().UTC().Add(5 * time.Second).Truncate(time.Microsecond)
+	if _, err := appendAt(&soon); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := appendAt(nil); !errors.Is(err, ErrThresholdEffectiveConflict) {
+		t.Fatalf("undated append before a version due in seconds: %v", err)
+	}
 }

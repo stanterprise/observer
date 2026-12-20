@@ -57,7 +57,9 @@ export function ThresholdEditor({
           latest &&
           effectiveDate.getTime() <= Date.parse(latest.effectiveFrom)
         ? `Must be after the latest version (${formatTime(latest.effectiveFrom)}).`
-        : null;
+        : !effectiveDate && latest && activeIndex < versions.length - 1
+          ? `v${latest.sequence} is scheduled for ${formatTime(latest.effectiveFrom)}. Choose a date after it, or delete it to apply a change now.`
+          : null;
 
   const run = async (action: () => Promise<string>) => {
     setSaving(true);

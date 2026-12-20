@@ -68,6 +68,8 @@ it("sends a chosen effective date and rejects one before the latest version", as
   }
   const input = screen.getByLabelText("Effective from (optional)");
   const save = screen.getByRole("button", { name: "Save new version" });
+  expect(screen.getByRole("alert")).toHaveTextContent("v2 is scheduled");
+  expect(save).toBeDisabled();
   fireEvent.change(input, { target: { value: "2998-06-01T10:00" } });
   expect(screen.getByRole("alert")).toHaveTextContent(
     "Must be after the latest version",

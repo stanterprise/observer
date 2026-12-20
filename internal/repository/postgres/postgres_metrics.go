@@ -308,14 +308,24 @@ func (e *ThresholdEffectiveError) Error() string {
 
 func (e *ThresholdEffectiveError) Unwrap() error { return ErrThresholdEffectiveConflict }
 
-// thresholdClockSkew is how far ahead of now the latest version may be before an undated
-// append is rejected as conflicting with a scheduled version rather than nudged past it.
-const thresholdClockSkew = time.Minute
+// thresholdNow reads the database clock so every API replica orders threshold versions against
+// the same time; other dialects (unit tests) fall back to the local clock.
+func thresholdNow(tx *gorm.DB) (time.Time, error) {
+	if tx.Name() != "postgres" {
+		return time.Now().UTC().Truncate(time.Microsecond), nil
+	}
+	var now time.Time
+	if err := tx.Raw("SELECT clock_timestamp()").Scan(&now).Error; err != nil {
+		return time.Time{}, err
+	}
+	return now.UTC().Truncate(time.Microsecond), nil
+}
 
 // AppendThresholdVersion appends an immutable policy effective from input.EffectiveFrom, or the
-// server's current time when unset. Effective times are strictly monotonic per Metric: an explicit
-// time must follow the latest version, and an undated append is nudged past a latest version that
-// is only ahead because of clock skew but rejected when a later version is scheduled.
+// database's current time when unset. Effective times are strictly monotonic per Metric: an
+// explicit time must follow the latest version, and an undated append is rejected while the latest
+// version is still in the future (scheduled). Only an exact tie with the latest version, from two
+// appends within the same microsecond, moves an undated append one microsecond later.
 // validate receives the locked Metric so it can check the policy against the Metric Type.
 func (r *PostgresRepository) AppendThresholdVersion(ctx context.Context, metricID string, input ThresholdVersionInput, validate func(m.Metric) error) (*m.MetricThresholdVersion, error) {
 	var version m.MetricThresholdVersion
@@ -343,7 +353,10 @@ func (r *PostgresRepository) AppendThresholdVersion(ctx context.Context, metricI
 		if input.ExpectedSequence != nil && *input.ExpectedSequence != last.Sequence {
 			return ErrThresholdSequenceConflict
 		}
-		now := time.Now().UTC().Truncate(time.Microsecond)
+		now, err := thresholdNow(tx)
+		if err != nil {
+			return err
+		}
 		effective := now
 		switch {
 		case input.EffectiveFrom != nil:
@@ -351,10 +364,10 @@ func (r *PostgresRepository) AppendThresholdVersion(ctx context.Context, metricI
 			if hasLast && !effective.After(last.EffectiveFrom) {
 				return &ThresholdEffectiveError{Latest: last.EffectiveFrom}
 			}
-		case hasLast && last.EffectiveFrom.After(now.Add(thresholdClockSkew)):
+		case hasLast && last.EffectiveFrom.After(now):
 			return &ThresholdEffectiveError{Latest: last.EffectiveFrom}
-		case hasLast && !effective.After(last.EffectiveFrom):
-			effective = last.EffectiveFrom.UTC().Add(time.Microsecond)
+		case hasLast && last.EffectiveFrom.Equal(now):
+			effective = now.Add(time.Microsecond)
 		}
 		version = m.MetricThresholdVersion{
 			ID: uuid.NewString(), MetricID: metricID, Sequence: last.Sequence + 1, EffectiveFrom: effective,
