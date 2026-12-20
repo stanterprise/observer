@@ -6,6 +6,7 @@ Modern web interface for the Observer test observability system, built with Reac
 
 - **Real-time Updates**: WebSocket integration for live test execution monitoring
 - **Test Run Listing**: View all test runs with status, timing, and metadata
+- **Test Details**: Show the reported source location under the test title and copy it to the clipboard when available
 - **Responsive Design**: Mobile-friendly interface with Tailwind CSS
 - **Configurable Endpoints**: Environment-based API and WebSocket URL configuration
 

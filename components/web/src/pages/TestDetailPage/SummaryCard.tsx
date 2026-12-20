@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
+import { Check, Copy } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/Card";
 import { Badge } from "@/components/Badge";
 import { TagList } from "@/components/TagList";
@@ -21,6 +23,18 @@ export default function SummaryCard({
   attempts,
   legacySteps,
 }: SummaryCardProps) {
+  const [copyStatus, setCopyStatus] = useState<"copied" | "failed">();
+  const location = test.location?.trim();
+
+  const copyLocation = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopyStatus("copied");
+    } catch {
+      setCopyStatus("failed");
+    }
+  };
+
   const totalSteps = hasAttempts
     ? attempts.reduce(
         (sum, attempt) => sum + countNestedSteps(attempt.steps || []),
@@ -57,9 +71,40 @@ export default function SummaryCard({
             <CardTitle className="text-xl mb-2 wrap-break-word">
               {test.title || test.id}
             </CardTitle>
-            <p className="text-sm text-(--stitch-on-surface-subtle) font-mono">
-              {test.id}
-            </p>
+            {location && (
+              <>
+                <div className="flex items-start gap-2">
+                  <p className="min-w-0 wrap-break-word font-mono text-sm text-(--stitch-on-surface-muted)">
+                    {location}
+                  </p>
+                  <button
+                    type="button"
+                    aria-label="Copy test location"
+                    title="Copy test location"
+                    onClick={() => void copyLocation(location)}
+                    className="shrink-0 rounded p-1 text-(--stitch-on-surface-muted) hover:bg-(--stitch-surface-low) hover:text-(--stitch-on-surface) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--stitch-primary)"
+                  >
+                    {copyStatus === "copied" ? (
+                      <Check className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+                <p
+                  role="status"
+                  className={
+                    copyStatus === "failed"
+                      ? "mt-1 text-sm text-(--status-failure)"
+                      : "sr-only"
+                  }
+                >
+                  {copyStatus === "copied" && "Test location copied."}
+                  {copyStatus === "failed" &&
+                    "Could not copy the test location. Select the path to copy it manually."}
+                </p>
+              </>
+            )}
           </div>
           <div className="flex items-center gap-2 shrink-0 ml-4">
             <Badge status={testStatus} className="text-lg px-4 py-2" />
