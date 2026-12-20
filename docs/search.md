@@ -1,13 +1,18 @@
 # Run Search
 
-Observer's Explore page is available at `/explore`. It is a server-driven run
-search experience; it does not replace the existing Test Runs page at `/` or
-`/runs`. Explore takes OQL as its only input and stores the submitted query in
-the `q` URL parameter, so links can be bookmarked or shared and browser
-back/forward restores the query. A blank query lists every run, newest first.
-Explore does not auto-refresh. Marker editing and run deletion are available
-for selected results on the current page only. Selection is cleared when the
-query or page changes.
+Observer's Explore page at `/explore` is the run list and server-driven search
+experience. `/runs` redirects to it; run detail routes under `/runs/{runId}`
+remain unchanged. Explore takes OQL as its only input and stores the submitted
+query in the `q` URL parameter, so links can be bookmarked or shared and
+browser back/forward restores the query. A blank query lists every run, newest
+first. Results include run lifecycle status and optional `statistics` alongside
+the existing name, markers and start time. `statistics` contains test outcome
+counts and a `duration` in milliseconds; the Query service loads statistics
+for the current page in one batch. The table shows a run's lifecycle status
+(running, pending, or complete) separately from its test breakdown, so there is
+no redundant result column. Explore does not auto-refresh. Marker editing and
+run deletion are available for selected results on the current page only.
+Selection is cleared when the query or page changes.
 
 Search keeps the same public API origin and paths. API forwards only the three
 search routes to the private [Query component](../components/query/README.md).

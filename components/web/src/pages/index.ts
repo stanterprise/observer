@@ -1,5 +1,4 @@
 import TestDetailPage from "./TestDetailPage";
-import TestRunsPage from "./TestRunsPage";
 import TestRunDetailPage from "./TestRunDetailPage";
 import TestRunTimelinePage from "./TestRunTimelinePage";
 import TestTrendsPage from "./TestTrendsPage";
@@ -10,10 +9,16 @@ import { RawMessagesPage } from "./RawMessagesPage";
 import { RawMessagesRunsPage } from "./RawMessagesRunsPage";
 import { StyleGuidePage } from "./StyleGuidePage";
 import { ExplorePage } from "./ExplorePage";
+import { DashboardPage } from "./DashboardPage";
+import {
+  MetricDetailPage,
+  ProjectDetailPage,
+  ProjectsPage,
+  ScorecardsPage,
+} from "./ProjectsPage";
 
 export {
   TestDetailPage,
-  TestRunsPage,
   TestRunDetailPage,
   TestRunTimelinePage,
   TestTrendsPage,
@@ -24,4 +29,9 @@ export {
   RawMessagesRunsPage,
   StyleGuidePage,
   ExplorePage,
+  ProjectsPage,
+  ProjectDetailPage,
+  MetricDetailPage,
+  ScorecardsPage,
+  DashboardPage,
 };

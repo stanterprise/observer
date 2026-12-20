@@ -9,6 +9,7 @@ A test observability system for automated test execution. Observer currently int
 
 > 💡 **Quick Start with Codespaces:** Click the badge above to launch a fully configured development environment in seconds! See [CODESPACES.md](CODESPACES.md) for details.
 
+
 ## Use Observer
 
 The [Observer documentation website](https://observer.stanterprise.com/) is the canonical source for end-user guidance:
@@ -191,51 +192,51 @@ Complete per-service tables (defaults, ranges, deprecated flags) are in [`compon
 
 ### Ingestion Service
 
-| Variable              | Default           | Description                                               |
-| --------------------- | ----------------- | --------------------------------------------------------- |
-| `PORT`                | `50051`           | gRPC listening port                                       |
-| `NATS_URL`            | -                 | NATS server URL (e.g., `nats://localhost:4222`)           |
-| `NATS_STREAM`         | `tests_events`    | JetStream stream name                                     |
-| `NATS_SUBJECT_PREFIX` | `tests.events.v1` | Subject prefix for events                                 |
-| `NATS_PARTITIONS`     | `64`              | Partition subjects (`0`-`1024`); `0` = legacy subjects (rollout/rollback only). Must match the processor |
-| `METRICS_PORT`        | `9090`            | `/metrics`, `/healthz`, `/readyz` (`off` disables)        |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | -         | OTLP metrics endpoint (optional); `OTEL_EXPORTER_OTLP_INSECURE` for plain-text `host:port` |
+| Variable                      | Default           | Description                                                                                              |
+| ----------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------- |
+| `PORT`                        | `50051`           | gRPC listening port                                                                                      |
+| `NATS_URL`                    | -                 | NATS server URL (e.g., `nats://localhost:4222`)                                                          |
+| `NATS_STREAM`                 | `tests_events`    | JetStream stream name                                                                                    |
+| `NATS_SUBJECT_PREFIX`         | `tests.events.v1` | Subject prefix for events                                                                                |
+| `NATS_PARTITIONS`             | `64`              | Partition subjects (`0`-`1024`); `0` = legacy subjects (rollout/rollback only). Must match the processor |
+| `METRICS_PORT`                | `9090`            | `/metrics`, `/healthz`, `/readyz` (`off` disables)                                                       |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | -                 | OTLP metrics endpoint (optional); `OTEL_EXPORTER_OTLP_INSECURE` for plain-text `host:port`               |
 
 ### Processor Service
 
-| Variable                     | Default                 | Description                                        |
-| ---------------------------- | ----------------------- | -------------------------------------------------- |
-| `POSTGRES_DSN`               | -                       | PostgreSQL connection string for relational writes |
-| `MONGODB_URI`                | -                       | MongoDB connection string for live step buffering  |
-| `NATS_URL`                   | `nats://localhost:4222` | NATS server URL                                    |
-| `NATS_STREAM`                | `tests_events`          | JetStream stream name                              |
-| `NATS_CONSUMER`              | `processor`             | Durable name prefix (`<name>-pNN` per partition)   |
-| `NATS_PARTITIONS`            | `64`                    | Partition count (`1`-`1024`), fixed per stream     |
-| `PROCESSOR_WORKERS`          | `8`                     | Concurrent handlers per replica                    |
-| `PROCESSOR_HANDLER_TIMEOUT`  | `1m`                    | Per-event handler timeout                          |
-| `NATS_ACK_WAIT`              | `15s`                   | Redelivery timeout                                 |
-| `NATS_NAK_SCHEDULE`          | `250ms,1s,5s,15s`       | Retry delays for failed events                     |
-| `NATS_LEGACY_DRAIN`          | `true`                  | Also drain the pre-partition consumer; `false` after migration |
-| `PROCESSOR_SHUTDOWN_TIMEOUT` | `25s`                   | Drain time after SIGTERM                           |
-| `STATS_DEBOUNCE`             | `1s`                    | `run_stats` recompute interval                     |
-| `RUN_END_BARRIER_TIMEOUT`    | `2m`                    | Partial finalization of run-end barriers           |
-| `HEAVY_FLUSH_CONCURRENCY`    | `2`                     | Concurrent large live-step flushes                 |
-| `MONGO_STEP_BUFFER_TTL`      | `15m`                   | Expiry backstop of `live_steps` documents          |
-| `POSTGRES_MAX_OPEN_CONNS` / `POSTGRES_MAX_IDLE_CONNS` / `POSTGRES_CONN_MAX_LIFETIME` | `25` / `5` / `30m` | PostgreSQL pool per replica |
-| `MONGODB_MAX_POOL_SIZE` / `MONGODB_MIN_POOL_SIZE` | `50` / `10` | MongoDB pool per replica                           |
-| `METRICS_PORT`               | `9090`                  | `/metrics`, `/healthz`, `/readyz` (`off` disables) |
+| Variable                                                                             | Default                 | Description                                                    |
+| ------------------------------------------------------------------------------------ | ----------------------- | -------------------------------------------------------------- |
+| `POSTGRES_DSN`                                                                       | -                       | PostgreSQL connection string for relational writes             |
+| `MONGODB_URI`                                                                        | -                       | MongoDB connection string for live step buffering              |
+| `NATS_URL`                                                                           | `nats://localhost:4222` | NATS server URL                                                |
+| `NATS_STREAM`                                                                        | `tests_events`          | JetStream stream name                                          |
+| `NATS_CONSUMER`                                                                      | `processor`             | Durable name prefix (`<name>-pNN` per partition)               |
+| `NATS_PARTITIONS`                                                                    | `64`                    | Partition count (`1`-`1024`), fixed per stream                 |
+| `PROCESSOR_WORKERS`                                                                  | `8`                     | Concurrent handlers per replica                                |
+| `PROCESSOR_HANDLER_TIMEOUT`                                                          | `1m`                    | Per-event handler timeout                                      |
+| `NATS_ACK_WAIT`                                                                      | `15s`                   | Redelivery timeout                                             |
+| `NATS_NAK_SCHEDULE`                                                                  | `250ms,1s,5s,15s`       | Retry delays for failed events                                 |
+| `NATS_LEGACY_DRAIN`                                                                  | `true`                  | Also drain the pre-partition consumer; `false` after migration |
+| `PROCESSOR_SHUTDOWN_TIMEOUT`                                                         | `25s`                   | Drain time after SIGTERM                                       |
+| `STATS_DEBOUNCE`                                                                     | `1s`                    | `run_stats` recompute interval                                 |
+| `RUN_END_BARRIER_TIMEOUT`                                                            | `2m`                    | Partial finalization of run-end barriers                       |
+| `HEAVY_FLUSH_CONCURRENCY`                                                            | `2`                     | Concurrent large live-step flushes                             |
+| `MONGO_STEP_BUFFER_TTL`                                                              | `15m`                   | Expiry backstop of `live_steps` documents                      |
+| `POSTGRES_MAX_OPEN_CONNS` / `POSTGRES_MAX_IDLE_CONNS` / `POSTGRES_CONN_MAX_LIFETIME` | `25` / `5` / `30m`      | PostgreSQL pool per replica                                    |
+| `MONGODB_MAX_POOL_SIZE` / `MONGODB_MIN_POOL_SIZE`                                    | `50` / `10`             | MongoDB pool per replica                                       |
+| `METRICS_PORT`                                                                       | `9090`                  | `/metrics`, `/healthz`, `/readyz` (`off` disables)             |
 
 Deprecated no-ops (log a warning): `-batch-size`, `-max-wait`, `-defer-max-attempts`/`DEFER_QUEUE_MAX_ATTEMPTS`, `-defer-ttl`/`DEFER_QUEUE_TTL`, `-retain-messages`/`RETAIN_MESSAGES`. In the AIO image the metrics ports are `PROCESSOR_METRICS_PORT` (9090), `INGESTION_METRICS_PORT` (9091) and `API_METRICS_PORT` (9092).
 
 ### API Service
 
-| Variable           | Default        | Description                                   |
-| ------------------ | -------------- | --------------------------------------------- |
-| `PORT`             | `8080`         | HTTP listening port                           |
-| `POSTGRES_DSN`     | -              | PostgreSQL connection string (required)       |
-| `NATS_URL`         | -              | NATS server URL (optional, for WebSocket)     |
-| `NATS_STREAM`      | `tests_events` | JetStream stream name for WebSocket relay     |
-| `NATS_WS_CONSUMER` | `websocket`    | Consumer name for WebSocket NATS subscription |
+| Variable           | Default        | Description                                        |
+| ------------------ | -------------- | -------------------------------------------------- |
+| `PORT`             | `8080`         | HTTP listening port                                |
+| `POSTGRES_DSN`     | -              | PostgreSQL connection string (required)            |
+| `NATS_URL`         | -              | NATS server URL (optional, for WebSocket)          |
+| `NATS_STREAM`      | `tests_events` | JetStream stream name for WebSocket relay          |
+| `NATS_WS_CONSUMER` | `websocket`    | Consumer name for WebSocket NATS subscription      |
 | `METRICS_PORT`     | `9090`         | `/metrics`, `/healthz`, `/readyz` (`off` disables) |
 
 ### MongoDB Configuration

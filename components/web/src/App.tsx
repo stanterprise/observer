@@ -5,7 +5,6 @@ import {
   TestRunDetailPage,
   TestRunTimelinePage,
   TestDetailPage,
-  TestRunsPage,
   TestTrendsPage,
   MarkerStatsPage,
   FiltersPage,
@@ -14,6 +13,11 @@ import {
   RawMessagesRunsPage,
   StyleGuidePage,
   ExplorePage,
+  ProjectsPage,
+  ProjectDetailPage,
+  MetricDetailPage,
+  ScorecardsPage,
+  DashboardPage,
 } from "./pages";
 
 function App() {
@@ -21,10 +25,10 @@ function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<Layout />}>
-          <Route index element={<TestRunsPage />} />
+          <Route index element={<DashboardPage />} />
           <Route path="explore" element={<ExplorePage />} />
           <Route path="runs">
-            <Route index element={<TestRunsPage />} />
+            <Route index element={<Navigate to="/explore" replace />} />
             <Route path="raw-messages" element={<RawMessagesRunsPage />} />
             <Route path=":runId" element={<TestRunDetailPage />} />
             <Route path=":runId/timeline" element={<TestRunTimelinePage />} />
@@ -34,6 +38,10 @@ function App() {
           </Route>
           <Route path="tests/:testId/trends" element={<TestTrendsPage />} />
           <Route path="filters" element={<FiltersPage />} />
+          <Route path="projects" element={<ProjectsPage />} />
+          <Route path="projects/:projectId" element={<ProjectDetailPage />} />
+          <Route path="metrics/:metricId" element={<MetricDetailPage />} />
+          <Route path="scorecards" element={<ScorecardsPage />} />
           <Route path="markers" element={<Navigate to="/filters" replace />} />
           <Route path="style-guide" element={<StyleGuidePage />} />
           <Route path="markers/stats" element={<MarkerStatsPage />} />

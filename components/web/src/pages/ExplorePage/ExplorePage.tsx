@@ -20,11 +20,14 @@ import {
   Trash2,
 } from "lucide-react";
 import { apiUrl } from "@/lib/config";
+import { Badge } from "@/components/Badge";
 import { Card, CardContent } from "@/components/Card";
 import { MarkerChips, MarkerEditor } from "@/components/Markers";
 import Dialog from "@/components/Dialog";
 import { FilterDialog } from "@/components/FilterDialog";
 import { PageTitle } from "@/components/PageTitle";
+import { humanizeMilliseconds } from "@/utils/duration";
+import type { TestStatus } from "@/types/common";
 import type { TestRun } from "@/types/testRun";
 import {
   createFilter,
@@ -63,6 +66,26 @@ const OQL_EXAMPLES = [
   "SELECT runs WHERE marker.env = 'prod' AND started_at >= NOW() - INTERVAL '7 days' ORDER BY started_at DESC LIMIT 50",
   "SELECT runs WHERE name ILIKE 'checkout%' AND NOT marker IN ('flaky', 'quarantine') ORDER BY started_at DESC LIMIT 50",
 ];
+
+function getRunLifecycleStatus(status?: string): TestStatus | "COMPLETED" {
+  switch (status) {
+    case "RUNNING":
+      return "RUNNING";
+    case "NOT_RUN":
+      return "PENDING";
+    case "INTERRUPTED":
+      return "INTERRUPTED";
+    case "PASSED":
+    case "FAILED":
+    case "FLAKY":
+    case "SKIPPED":
+    case "BROKEN":
+    case "TIMEDOUT":
+      return "COMPLETED";
+    default:
+      return "UNKNOWN";
+  }
+}
 
 export default function ExplorePage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -527,7 +550,7 @@ export default function ExplorePage() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] table-auto divide-y divide-(--stitch-outline)">
+              <table className="w-full min-w-[1160px] table-auto divide-y divide-(--stitch-outline)">
                 <thead className="bg-(--stitch-surface-card)">
                   <tr>
                     <th scope="col" className="w-12 px-6 py-3 text-left">
@@ -543,11 +566,20 @@ export default function ExplorePage() {
                     <th scope="col" className={headerCell}>
                       Run Name
                     </th>
+                    <th scope="col" className={`${headerCell} w-36`}>
+                      Status
+                    </th>
                     <th scope="col" className={`${headerCell} min-w-72`}>
                       <div className="flex items-center">
                         <Tag className="mr-1 h-4 w-4 text-(--stitch-primary)" />
                         Markers
                       </div>
+                    </th>
+                    <th scope="col" className={`${headerCell} w-32`}>
+                      Duration
+                    </th>
+                    <th scope="col" className={`${headerCell} w-64`}>
+                      Breakdown
                     </th>
                     <th scope="col" className={`${headerCell} w-56`}>
                       <div className="flex items-center">
@@ -584,8 +616,60 @@ export default function ExplorePage() {
                           {run.id}
                         </p>
                       </td>
+                      <td className="whitespace-nowrap px-6 py-4">
+                        <Badge status={getRunLifecycleStatus(run.status)} />
+                      </td>
                       <td className="min-w-72 max-w-xl whitespace-normal wrap-break-word px-6 py-4">
                         <MarkerChips markers={run.markers} />
+                      </td>
+                      <td className="whitespace-nowrap px-6 py-4 text-sm text-(--stitch-on-surface-muted)">
+                        {run.statistics
+                          ? humanizeMilliseconds(run.statistics.duration ?? 0)
+                          : "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-6 py-4 text-sm">
+                        {run.statistics ? (
+                          <span aria-label="Test breakdown">
+                            <span
+                              className="font-semibold text-(--status-success)"
+                              title="Passed"
+                            >
+                              {run.statistics.passed}
+                            </span>
+                            {" + "}
+                            <span
+                              className="font-semibold text-(--status-warning)"
+                              title="Flaky"
+                            >
+                              {run.statistics.flaky ?? 0}
+                            </span>
+                            {" + "}
+                            <span
+                              className="font-semibold text-(--status-failure)"
+                              title="Failed, broken, timed out or interrupted"
+                            >
+                              {(run.statistics.failed ?? 0) +
+                                (run.statistics.broken ?? 0) +
+                                (run.statistics.timedout ?? 0) +
+                                (run.statistics.interrupted ?? 0)}
+                            </span>
+                            {" + "}
+                            <span
+                              className="font-semibold text-(--stitch-on-surface-muted)"
+                              title="Skipped"
+                            >
+                              {run.statistics.skipped}
+                            </span>
+                            {" / "}
+                            <span className="font-semibold text-(--stitch-primary)">
+                              {run.statistics.total}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-(--stitch-on-surface-subtle)">
+                            —
+                          </span>
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-6 py-4 text-sm text-(--stitch-on-surface-muted)">
                         {run.startTime ? (

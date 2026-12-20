@@ -260,18 +260,18 @@ func latestExecutionAttemptSet(attempts []m.TestAttempt) ([]m.TestAttempt, strin
 		executionID string
 		attempts    []m.TestAttempt
 		latestAt    time.Time
+		minIndex    int32
 	}
 
 	windows := make(map[string]*executionWindow, len(attempts))
-	order := make([]string, 0, len(attempts))
 	for _, attempt := range attempts {
 		executionID := attempt.ExecutionID
 		window, ok := windows[executionID]
 		if !ok {
-			window = &executionWindow{executionID: executionID}
+			window = &executionWindow{executionID: executionID, minIndex: attempt.AttemptIndex}
 			windows[executionID] = window
-			order = append(order, executionID)
 		}
+		window.minIndex = min(window.minIndex, attempt.AttemptIndex)
 		window.attempts = append(window.attempts, attempt)
 
 		candidate := latestAttemptTimestamp(attempt)
@@ -280,10 +280,11 @@ func latestExecutionAttemptSet(attempts []m.TestAttempt) ([]m.TestAttempt, strin
 		}
 	}
 
-	selected := windows[order[0]]
-	for _, executionID := range order[1:] {
-		window := windows[executionID]
-		if window.latestAt.After(selected.latestAt) {
+	var selected *executionWindow
+	for _, window := range windows {
+		if selected == nil || window.latestAt.After(selected.latestAt) ||
+			(window.latestAt.Equal(selected.latestAt) && (window.minIndex < selected.minIndex ||
+				(window.minIndex == selected.minIndex && window.executionID < selected.executionID))) {
 			selected = window
 		}
 	}

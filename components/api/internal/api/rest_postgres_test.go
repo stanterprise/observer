@@ -331,6 +331,60 @@ func TestPostgresHandleRuns(t *testing.T) {
 	}
 }
 
+func TestPostgresHandleRunsStatusAndUpdatedSinceFilters(t *testing.T) {
+	handler, db := setupPostgresHandler(t)
+	now := time.Date(2026, 4, 18, 11, 0, 0, 0, time.UTC)
+	seedRuns(t, db,
+		m.TestRun{ID: "active", Status: "RUNNING", CreatedAt: now, UpdatedAt: now},
+		m.TestRun{ID: "abandoned", Status: "RUNNING", CreatedAt: now.Add(-72 * time.Hour), UpdatedAt: now.Add(-72 * time.Hour)},
+		m.TestRun{ID: "done", Status: "PASSED", CreatedAt: now, UpdatedAt: now},
+	)
+	seedRunStats(t, db,
+		m.RunStat{RunID: "active", CreatedAt: now, UpdatedAt: now},
+		m.RunStat{RunID: "abandoned", Total: 1, Running: 1, CreatedAt: now.Add(-72 * time.Hour), UpdatedAt: now.Add(-72 * time.Hour)},
+		m.RunStat{RunID: "done", Total: 1, Passed: 1, CreatedAt: now, UpdatedAt: now},
+	)
+
+	list := func(query string) []string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		handler.handleRuns(rec, httptest.NewRequest(http.MethodGet, "/api/runs?"+query, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d body=%s", query, rec.Code, rec.Body)
+		}
+		var response struct {
+			Runs []struct {
+				ID     string `json:"id"`
+				Status string `json:"status"`
+			} `json:"runs"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		ids := []string{}
+		for _, run := range response.Runs {
+			if run.Status != "RUNNING" {
+				t.Errorf("run %s: status = %q, want RUNNING", run.ID, run.Status)
+			}
+			ids = append(ids, run.ID)
+		}
+		return ids
+	}
+
+	if got := list("status=running"); strings.Join(got, ",") != "active,abandoned" {
+		t.Fatalf("status filter = %v", got)
+	}
+	since := now.Add(-24 * time.Hour).Format(time.RFC3339)
+	if got := list("status=RUNNING&updatedSince=" + since); strings.Join(got, ",") != "active" {
+		t.Fatalf("status+updatedSince filter = %v", got)
+	}
+	rec := httptest.NewRecorder()
+	handler.handleRuns(rec, httptest.NewRequest(http.MethodGet, "/api/runs?updatedSince=yesterday", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid updatedSince status = %d", rec.Code)
+	}
+}
+
 func TestPostgresHandleRuns_LogicalRunWithMultipleExecutionsReturnsSingleRow(t *testing.T) {
 	handler, db := setupPostgresHandler(t)
 	now := time.Date(2026, 4, 18, 11, 30, 0, 0, time.UTC)
@@ -872,6 +926,10 @@ func modelsForPostgresHandlerTests() []interface{} {
 		&m.Attachment{},
 		&m.RunStat{},
 		&m.SavedFilter{},
+		&m.Project{},
+		&m.Metric{},
+		&m.MetricThresholdVersion{},
+		&m.MetricResult{},
 	}
 }
 

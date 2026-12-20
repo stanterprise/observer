@@ -31,9 +31,26 @@ type runPageRow struct {
 	ID        string     `gorm:"column:id"`
 	IDBytes   int64      `gorm:"column:id_bytes"`
 	NameBytes int64      `gorm:"column:name_bytes"`
+	Status    string     `gorm:"column:status"`
 	StartTime *time.Time `gorm:"column:started_at"`
 	CreatedAt time.Time  `gorm:"column:created_at"`
 	UpdatedAt time.Time  `gorm:"column:updated_at"`
+}
+
+type runStatisticsRow struct {
+	RunID       string `gorm:"column:run_id"`
+	Total       int32  `gorm:"column:total"`
+	Passed      int32  `gorm:"column:passed"`
+	Failed      int32  `gorm:"column:failed"`
+	Flaky       int32  `gorm:"column:flaky"`
+	Skipped     int32  `gorm:"column:skipped"`
+	Broken      int32  `gorm:"column:broken"`
+	TimedOut    int32  `gorm:"column:timedout"`
+	Interrupted int32  `gorm:"column:interrupted"`
+	Unknown     int32  `gorm:"column:unknown"`
+	NotRun      int32  `gorm:"column:not_run"`
+	Running     int32  `gorm:"column:running"`
+	Duration    int64  `gorm:"column:duration"`
 }
 
 type runNameRow struct {
@@ -157,15 +174,26 @@ func (e *Engine) Search(ctx context.Context, request Request, constraints Constr
 		}
 		return Response{}, err
 	}
+	statisticsByRun, err := e.fetchRunStatistics(searchCtx, runIDs)
+	if err != nil {
+		if searchCtx.Err() != nil {
+			return Response{}, searchCtx.Err()
+		}
+		return Response{}, err
+	}
 
 	resultRuns := make([]RunSummary, 0, len(pageRows))
 	for _, row := range pageRows {
 		run := RunSummary{
 			ID:        row.ID,
 			Name:      names[row.ID],
+			Status:    row.Status,
 			CreatedAt: row.CreatedAt.UTC().Format(time.RFC3339Nano),
 			UpdatedAt: row.UpdatedAt.UTC().Format(time.RFC3339Nano),
 			Markers:   markersByRun[row.ID],
+		}
+		if statistics, ok := statisticsByRun[row.ID]; ok {
+			run.Statistics = &statistics
 		}
 		if row.StartTime != nil {
 			formatted := row.StartTime.UTC().Format(time.RFC3339Nano)
@@ -191,6 +219,27 @@ func (e *Engine) Search(ctx context.Context, request Request, constraints Constr
 		return Response{}, ErrResponseTooLarge
 	}
 	return response, nil
+}
+
+func (e *Engine) fetchRunStatistics(ctx context.Context, runIDs []string) (map[string]RunStatistics, error) {
+	var rows []runStatisticsRow
+	if err := e.db.WithContext(ctx).
+		Table("run_stats").
+		Select("run_id, total, passed, failed, flaky, skipped, broken, timedout, interrupted, unknown, not_run, running, duration").
+		Where("run_id IN ?", runIDs).
+		Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("load run statistics for search results: %w", err)
+	}
+	statistics := make(map[string]RunStatistics, len(rows))
+	for _, row := range rows {
+		statistics[row.RunID] = RunStatistics{
+			Total: row.Total, Passed: row.Passed, Failed: row.Failed, Flaky: row.Flaky,
+			Skipped: row.Skipped, Broken: row.Broken, TimedOut: row.TimedOut,
+			Interrupted: row.Interrupted, Unknown: row.Unknown, NotRun: row.NotRun,
+			Running: row.Running, Duration: row.Duration,
+		}
+	}
+	return statistics, nil
 }
 
 func asOfResponse(relative bool, asOf time.Time) string {
@@ -270,7 +319,7 @@ func (e *Engine) fetchPage(ctx context.Context, predicate, trusted *Expression, 
 		nameLength = "COALESCE(length(CAST(name AS BLOB)), 0)"
 	}
 	query := e.db.WithContext(ctx).Table("runs").
-		Select("SUBSTR(id, 1, 1025) AS id, " + idLength + " AS id_bytes, " + nameLength + " AS name_bytes, started_at, created_at, updated_at")
+		Select("SUBSTR(id, 1, 1025) AS id, " + idLength + " AS id_bytes, " + nameLength + " AS name_bytes, status, started_at, created_at, updated_at")
 	if predicate != nil {
 		sql, args, err := compileExpression(predicate, dialect)
 		if err != nil {

@@ -312,7 +312,7 @@ func runSyntheticScaleCheck(t *testing.T, ctx context.Context, db *gorm.DB, engi
 	for i := range oldStats {
 		oldIDs[i] = oldStats[i].RunID
 	}
-	metadataByRun, err := repository.GetRunMetadataByIDs(ctx, oldIDs)
+	fieldsByRun, err := repository.GetRunListFieldsByIDs(ctx, oldIDs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +324,7 @@ func runSyntheticScaleCheck(t *testing.T, ctx context.Context, db *gorm.DB, engi
 	oldQueries := queryCount.Load()
 	oldRuns := make([]map[string]any, 0, len(oldStats))
 	for _, stat := range oldStats {
-		metadata := metadataByRun[stat.RunID]
+		metadata := fieldsByRun[stat.RunID].Metadata
 		if metadata == nil {
 			metadata = map[string]any{}
 		}

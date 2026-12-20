@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -139,6 +140,40 @@ func TestQueryPostgresReadinessAndReadOnlyPool(t *testing.T) {
 	}
 	if err := checkSchema(ctx, db); err != nil {
 		t.Fatal(err)
+	}
+	admin, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := admin.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if _, err := admin.ExecContext(ctx, `CREATE ROLE search_reader LOGIN PASSWORD 'search_test';
+		GRANT SELECT ON runs, run_markers TO search_reader`); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := sql.Open("pgx", fmt.Sprintf("postgres://search_reader:search_test@%s:%s/query?sslmode=disable", host, port.Port()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := reader.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := reader.PingContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkSchema(ctx, reader); err == nil {
+		t.Fatal("Query was ready without the run_stats grant")
+	}
+	if _, err := admin.ExecContext(ctx, `GRANT SELECT ON run_stats TO search_reader`); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkSchema(ctx, reader); err != nil {
+		t.Fatalf("Query was not ready with the Search grants: %v", err)
 	}
 	_, err = db.ExecContext(ctx, `INSERT INTO runs (id, name) VALUES ('unexpected', 'Query must not write')`)
 	var pgErr *pgconn.PgError

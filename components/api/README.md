@@ -74,16 +74,32 @@ GraphQL (`/api/graphql`, `/api/playground`) and authentication/OIDC are not curr
 | ---------------------------------- | ------ | ---------------------------------------- |
 | `/api/tests`                       | GET    | List tests with filtering and pagination |
 | `/api/tests/{testId}/trends`       | GET    | Test outcome and duration history        |
-| `/api/search`                      | POST   | Search run summaries with a structured query or OQL |
+| `/api/search`                      | POST   | Search run summaries, including lifecycle status and per-run test statistics, with a structured query or OQL |
 | `/api/search/complete`             | POST   | Suggest OQL completions and diagnostics at a cursor |
 | `/api/search/scopes/{scope}`       | GET    | Describe searchable fields and operators |
-| `/api/runs`                        | GET    | List runs                                |
+| `/api/runs`                        | GET    | List runs; optional `status` (e.g. `RUNNING`) and `updatedSince` (RFC 3339) filters |
 | `/api/runs/stats`                  | GET    | List run statistics                      |
 | `/api/runs/{runId}`                | GET    | Get run statistics and tests             |
 | `/api/runs/{runId}/tests/{testId}` | GET    | Get test data without attachment bodies  |
 | `/api/runs/{runId}/tests/{testId}/attachments` | GET | List test attachment metadata |
 | `/api/runs/{runId}/tests/{testId}/attachments/{attachmentId}/content` | GET | Retrieve one test attachment |
 | `/api/attachments/{storageKey}`    | GET    | Retrieve an attachment or redirect to its signed storage URL |
+| `/api/projects`                    | GET, POST | List or create Projects (nested via `parentId`) |
+| `/api/projects/{projectId}`        | GET, PATCH, DELETE | Project with ancestors, children and Metrics; PATCH accepts `name`, `description`, `parentId` and `favorite`; delete returns `409 project_not_empty` while it has children or Metrics |
+| `/api/projects/{projectId}/metrics` | GET, POST | List or create Metrics in a Project |
+| `/api/metrics/types`               | GET    | Metric Type registry and window presets |
+| `/api/metrics/{metricId}`          | GET, PATCH, DELETE | Metric definition; PATCH can move it with `projectId` |
+| `/api/metrics/{metricId}/thresholds` | GET, POST | Threshold version history; POST appends a version effective now or at an optional `effectiveFrom` after the latest version (future dates schedule it; an undated POST returns `409 threshold_effective_conflict` while a version is scheduled) |
+| `/api/metrics/{metricId}/thresholds/{versionId}` | DELETE | Delete a threshold version; the previous version covers its period |
+| `/api/metrics/{metricId}/evaluation` | GET  | Graded summary and series (`preset`, `anchor`); `202`/`503` with `Retry-After` while pending or busy |
+| `/api/metrics/{metricId}/evaluation/refresh` | POST | Request recalculation of a result at least one minute old |
+
+Metric evaluations are calculated by the Query service (`QUERY_BACKEND_URL`);
+API resolves the saved Metric, Filter and threshold history and admits at most
+16 concurrent evaluations per replica with a 10-second deadline. Filters used by
+Metrics cannot be deleted or changed to an incompatible query (`409
+filter_in_use` with `dependents`). See
+[Projects and Metrics](../../docs/projects-metrics-contract.md).
 
 Test and run detail responses omit attachment bodies. Fetch attachment
 metadata from the test attachments endpoint; each item includes a `content_url`

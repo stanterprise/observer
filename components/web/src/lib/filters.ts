@@ -18,14 +18,50 @@ export type FilterDiagnostic = {
   end?: number;
 };
 
+/** A Metric that references a Filter, returned when a change would break it. */
+export type FilterDependent = {
+  metricId: string;
+  metricName: string;
+  projectId: string;
+  projectName: string;
+};
+
 export class FilterRequestError extends Error {
   readonly diagnostics: FilterDiagnostic[];
+  readonly code?: string;
+  readonly dependents: FilterDependent[];
 
-  constructor(message: string, diagnostics: FilterDiagnostic[] = []) {
-    super(message);
+  constructor(
+    message: string,
+    diagnostics: FilterDiagnostic[] = [],
+    code?: string,
+    dependents: FilterDependent[] = [],
+    totalDependents = dependents.length,
+  ) {
+    super(
+      dependents.length
+        ? withDependents(message, dependents, totalDependents)
+        : message,
+    );
     this.name = "FilterRequestError";
     this.diagnostics = diagnostics;
+    this.code = code;
+    this.dependents = dependents;
   }
+}
+
+function withDependents(
+  message: string,
+  dependents: FilterDependent[],
+  total: number,
+) {
+  const shown = dependents
+    .slice(0, 5)
+    .map(
+      (dependent) => `“${dependent.metricName}” in ${dependent.projectName}`,
+    );
+  const more = total > shown.length ? ` and ${total - shown.length} more` : "";
+  return `${message.replace(/\.$/, "")}. Used by ${shown.join(", ")}${more}.`;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -36,11 +72,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const failure = (await response.json().catch(() => null)) as {
       error?: string;
+      code?: string;
       diagnostics?: FilterDiagnostic[];
+      dependents?: FilterDependent[];
+      totalDependents?: number;
     } | null;
     throw new FilterRequestError(
       failure?.error ?? `Filter request failed (${response.status})`,
       failure?.diagnostics ?? [],
+      failure?.code,
+      failure?.dependents ?? [],
+      failure?.totalDependents,
     );
   }
   if (response.status === 204) return undefined as T;

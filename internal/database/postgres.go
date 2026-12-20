@@ -226,6 +226,17 @@ func ConnectPostgresWithPool(dsn string, pool PostgresPoolConfig, logger *slog.L
 // OpenPostgresReadPool opens a lazy PostgreSQL pool for read-only workloads that
 // probe connectivity separately. It never consults auto-migration settings.
 func OpenPostgresReadPool(dsn string, pool PostgresPoolConfig, logger *slog.Logger) (*PostgresConnection, error) {
+	return openLazyPostgresPool(dsn, pool, true, logger)
+}
+
+// OpenPostgresWritePool opens a lazy, writable PostgreSQL pool for a narrowly scoped writer (the
+// Query metric result cache). Like OpenPostgresReadPool it never runs migrations; the privileges
+// of the connecting role are the only bound on what it may write.
+func OpenPostgresWritePool(dsn string, pool PostgresPoolConfig, logger *slog.Logger) (*PostgresConnection, error) {
+	return openLazyPostgresPool(dsn, pool, false, logger)
+}
+
+func openLazyPostgresPool(dsn string, pool PostgresPoolConfig, readOnly bool, logger *slog.Logger) (*PostgresConnection, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -238,7 +249,9 @@ func OpenPostgresReadPool(dsn string, pool PostgresPoolConfig, logger *slog.Logg
 		// The driver may include the input DSN in parse errors.
 		return nil, errors.New("invalid PostgreSQL connection configuration")
 	}
-	cfg.RuntimeParams["default_transaction_read_only"] = "on"
+	if readOnly {
+		cfg.RuntimeParams["default_transaction_read_only"] = "on"
+	}
 	sqlDB := stdlib.OpenDB(*cfg)
 	configurePostgresPool(sqlDB, pool)
 	db, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), &gorm.Config{
@@ -249,9 +262,13 @@ func OpenPostgresReadPool(dsn string, pool PostgresPoolConfig, logger *slog.Logg
 		if closeErr := sqlDB.Close(); closeErr != nil {
 			logger.Warn("failed to close postgres pool", "error", closeErr)
 		}
-		return nil, fmt.Errorf("initialize postgres read pool: %w", err)
+		return nil, fmt.Errorf("initialize postgres pool: %w", err)
 	}
-	logPostgresPool(logger, "configured PostgreSQL read pool", pool)
+	message := "configured PostgreSQL write pool"
+	if readOnly {
+		message = "configured PostgreSQL read pool"
+	}
+	logPostgresPool(logger, message, pool)
 	return &PostgresConnection{DB: db, logger: logger}, nil
 }
 

@@ -8,6 +8,8 @@ type ListRunsFilter struct {
 	ProjectName string
 	MarkerKey   string
 	MarkerValue *string
+	// UpdatedSince bounds run-stat listings to runs with recent activity.
+	UpdatedSince *time.Time
 }
 
 type TestTrendItem struct {

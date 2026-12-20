@@ -293,6 +293,74 @@ func (SavedFilter) TableName() string {
 	return "saved_filters"
 }
 
+// Project maps to projects: an organizational vessel for Metrics. Nesting is organizational only.
+type Project struct {
+	ID          string    `gorm:"column:id;type:text;primaryKey" json:"id"`
+	ParentID    *string   `gorm:"column:parent_id;type:text;index:idx_projects_parent,priority:1" json:"parentId"`
+	Name        string    `gorm:"column:name;type:text;not null;index:idx_projects_parent,priority:2" json:"name"`
+	Description *string   `gorm:"column:description;type:text" json:"description"`
+	Favorite    bool      `gorm:"column:favorite;not null;default:false" json:"favorite"`
+	CreatedAt   time.Time `gorm:"column:created_at;not null" json:"createdAt"`
+	UpdatedAt   time.Time `gorm:"column:updated_at;not null" json:"updatedAt"`
+}
+
+func (Project) TableName() string {
+	return "projects"
+}
+
+// Metric maps to metrics: one predefined Metric Type measured over the population of one saved
+// Filter. CalculationRevision increments whenever a calculation-affecting field changes.
+type Metric struct {
+	ID                  string    `gorm:"column:id;type:text;primaryKey" json:"id"`
+	ProjectID           string    `gorm:"column:project_id;type:text;not null;index:idx_metrics_project,priority:1" json:"projectId"`
+	FilterID            string    `gorm:"column:filter_id;type:text;not null;index:idx_metrics_filter" json:"filterId"`
+	Type                string    `gorm:"column:type;type:text;not null" json:"type"`
+	Name                string    `gorm:"column:name;type:text;not null" json:"name"`
+	Description         *string   `gorm:"column:description;type:text" json:"description"`
+	CalculationRevision int       `gorm:"column:calculation_revision;not null;default:1" json:"calculationRevision"`
+	SortOrder           int       `gorm:"column:sort_order;not null;default:0;index:idx_metrics_project,priority:2" json:"sortOrder"`
+	CreatedAt           time.Time `gorm:"column:created_at;not null" json:"createdAt"`
+	UpdatedAt           time.Time `gorm:"column:updated_at;not null" json:"updatedAt"`
+}
+
+func (Metric) TableName() string {
+	return "metrics"
+}
+
+// MetricThresholdVersion maps to metric_threshold_versions: an immutable threshold policy.
+type MetricThresholdVersion struct {
+	ID            string    `gorm:"column:id;type:text;primaryKey" json:"id"`
+	MetricID      string    `gorm:"column:metric_id;type:text;not null;uniqueIndex:metric_threshold_versions_sequence,priority:1" json:"metricId"`
+	Sequence      int       `gorm:"column:sequence;not null;uniqueIndex:metric_threshold_versions_sequence,priority:2" json:"sequence"`
+	EffectiveFrom time.Time `gorm:"column:effective_from;not null" json:"effectiveFrom"`
+	Disabled      bool      `gorm:"column:disabled;not null;default:false" json:"disabled"`
+	Direction     *string   `gorm:"column:direction;type:text" json:"direction"`
+	CutoffA       *float64  `gorm:"column:cutoff_a" json:"a"`
+	CutoffB       *float64  `gorm:"column:cutoff_b" json:"b"`
+	CutoffC       *float64  `gorm:"column:cutoff_c" json:"c"`
+	CreatedAt     time.Time `gorm:"column:created_at;not null" json:"createdAt"`
+}
+
+func (MetricThresholdVersion) TableName() string {
+	return "metric_threshold_versions"
+}
+
+// MetricResult maps to metric_results: a disposable cached calculation written only by Query.
+type MetricResult struct {
+	CacheKey       string    `gorm:"column:cache_key;type:text;primaryKey"`
+	MetricID       string    `gorm:"column:metric_id;type:text;not null;index:idx_metric_results_metric,priority:1"`
+	Identity       []byte    `gorm:"column:identity;type:jsonb;not null"`
+	Payload        []byte    `gorm:"column:payload;type:jsonb;not null"`
+	CalculatedAt   time.Time `gorm:"column:calculated_at;not null"`
+	FreshUntil     time.Time `gorm:"column:fresh_until;not null"`
+	UsableUntil    time.Time `gorm:"column:usable_until;not null;index:idx_metric_results_usable_until"`
+	LastAccessedAt time.Time `gorm:"column:last_accessed_at;not null;index:idx_metric_results_metric,priority:2,sort:desc"`
+}
+
+func (MetricResult) TableName() string {
+	return "metric_results"
+}
+
 // ModelsForMigration lists models in schema creation order.
 func ModelsForMigration() []interface{} {
 	return []interface{}{
@@ -307,5 +375,9 @@ func ModelsForMigration() []interface{} {
 		&RunEndBarrier{},
 		&RunEndBarrierArrival{},
 		&SavedFilter{},
+		&Project{},
+		&Metric{},
+		&MetricThresholdVersion{},
+		&MetricResult{},
 	}
 }

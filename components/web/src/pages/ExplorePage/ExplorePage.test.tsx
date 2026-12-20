@@ -36,9 +36,18 @@ it("keeps selection page-scoped and reports OQL diagnostics", async () => {
       {
         id: "run-one",
         name: "Run One",
+        status: "RUNNING",
         createdAt: "2026-12-01T00:00:00Z",
         updatedAt: "2026-12-01T00:00:00Z",
         markers: [{ key: "trigger", value: "nightly" }],
+        statistics: {
+          total: 4,
+          passed: 1,
+          failed: 1,
+          flaky: 1,
+          skipped: 1,
+          duration: 2500,
+        },
       },
     ],
     pagination: { limit: 50, hasMore: true, nextCursor: "next-page" },
@@ -88,6 +97,13 @@ it("keeps selection page-scoped and reports OQL diagnostics", async () => {
   );
 
   await screen.findByRole("link", { name: "Run One" });
+  expect(
+    screen.getByRole("status", { name: "Test status: running" }),
+  ).toBeVisible();
+  expect(screen.getByText("2s 500ms")).toBeVisible();
+  expect(screen.getByLabelText("Test breakdown")).toHaveTextContent(
+    "1 + 1 + 1 + 1 / 4",
+  );
   fireEvent.click(screen.getByRole("checkbox", { name: "Select run Run One" }));
   expect(screen.getByRole("button", { name: "Manage Markers" })).toBeVisible();
 
