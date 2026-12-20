@@ -62,12 +62,29 @@ type Request struct {
 }
 
 type RunSummary struct {
-	ID        string          `json:"id"`
-	Name      string          `json:"name,omitempty"`
-	StartTime *string         `json:"startTime,omitempty"`
-	CreatedAt string          `json:"createdAt"`
-	UpdatedAt string          `json:"updatedAt"`
-	Markers   []MarkerSummary `json:"markers"`
+	ID         string          `json:"id"`
+	Name       string          `json:"name,omitempty"`
+	Status     string          `json:"status,omitempty"`
+	StartTime  *string         `json:"startTime,omitempty"`
+	CreatedAt  string          `json:"createdAt"`
+	UpdatedAt  string          `json:"updatedAt"`
+	Markers    []MarkerSummary `json:"markers"`
+	Statistics *RunStatistics  `json:"statistics,omitempty"`
+}
+
+type RunStatistics struct {
+	Total       int32 `json:"total"`
+	Passed      int32 `json:"passed"`
+	Failed      int32 `json:"failed"`
+	Flaky       int32 `json:"flaky"`
+	Skipped     int32 `json:"skipped"`
+	Broken      int32 `json:"broken"`
+	TimedOut    int32 `json:"timedout"`
+	Interrupted int32 `json:"interrupted"`
+	Unknown     int32 `json:"unknown"`
+	NotRun      int32 `json:"notRun"`
+	Running     int32 `json:"running"`
+	Duration    int64 `json:"duration"`
 }
 
 type MarkerSummary struct {

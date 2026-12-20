@@ -21,8 +21,13 @@ func TestSearchHandlerStructuredAndOQLRequestsShareEngine(t *testing.T) {
 	db := setupSearchDB(t)
 	startedAt := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	if err := db.Create(&[]m.TestRun{
-		{ID: "match", Name: "Nightly Listing", StartTime: &startedAt},
+		{ID: "match", Name: "Nightly Listing", Status: "RUNNING", StartTime: &startedAt},
 		{ID: "other", Name: "Weekly Listing", StartTime: &startedAt},
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&m.RunStat{
+		RunID: "match", Total: 3, Passed: 1, Failed: 1, Flaky: 1, Duration: 2500,
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -43,6 +48,10 @@ func TestSearchHandlerStructuredAndOQLRequestsShareEngine(t *testing.T) {
 	}
 	if len(result.Runs) != 1 || result.Runs[0].ID != "match" || len(result.Runs[0].Markers) != 1 {
 		t.Fatalf("structured response = %#v", result)
+	}
+	if result.Runs[0].Status != "RUNNING" || result.Runs[0].Statistics == nil ||
+		result.Runs[0].Statistics.Total != 3 || result.Runs[0].Statistics.Duration != 2500 {
+		t.Fatalf("structured run status/statistics = %#v", result.Runs[0])
 	}
 
 	oqlResponse := serveSearchRequest(router, http.MethodPost, "/api/search", `{"oql":"SELECT runs WHERE marker.trigger = 'nightly'","page":{"limit":1}}`)
@@ -167,7 +176,7 @@ func setupSearchDB(t *testing.T) *gorm.DB {
 			t.Error(err)
 		}
 	})
-	if err := db.AutoMigrate(&m.TestRun{}, &m.RunMarker{}); err != nil {
+	if err := db.AutoMigrate(&m.TestRun{}, &m.RunMarker{}, &m.RunStat{}); err != nil {
 		t.Fatal(err)
 	}
 	return db

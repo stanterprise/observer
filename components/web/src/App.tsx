@@ -5,7 +5,6 @@ import {
   TestRunDetailPage,
   TestRunTimelinePage,
   TestDetailPage,
-  TestRunsPage,
   TestTrendsPage,
   MarkerStatsPage,
   FiltersPage,
@@ -29,7 +28,7 @@ function App() {
           <Route index element={<DashboardPage />} />
           <Route path="explore" element={<ExplorePage />} />
           <Route path="runs">
-            <Route index element={<TestRunsPage />} />
+            <Route index element={<Navigate to="/explore" replace />} />
             <Route path="raw-messages" element={<RawMessagesRunsPage />} />
             <Route path=":runId" element={<TestRunDetailPage />} />
             <Route path=":runId/timeline" element={<TestRunTimelinePage />} />

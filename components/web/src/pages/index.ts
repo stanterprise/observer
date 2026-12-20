@@ -1,5 +1,4 @@
 import TestDetailPage from "./TestDetailPage";
-import TestRunsPage from "./TestRunsPage";
 import TestRunDetailPage from "./TestRunDetailPage";
 import TestRunTimelinePage from "./TestRunTimelinePage";
 import TestTrendsPage from "./TestTrendsPage";
@@ -20,7 +19,6 @@ import {
 
 export {
   TestDetailPage,
-  TestRunsPage,
   TestRunDetailPage,
   TestRunTimelinePage,
   TestTrendsPage,

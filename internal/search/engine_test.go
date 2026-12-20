@@ -15,12 +15,31 @@ import (
 type searchTestRun struct {
 	ID        string `gorm:"primaryKey"`
 	Name      string
+	Status    string
 	StartedAt *time.Time
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
 
 func (searchTestRun) TableName() string { return "runs" }
+
+type searchTestRunStat struct {
+	RunID       string `gorm:"primaryKey"`
+	Total       int32
+	Passed      int32
+	Failed      int32
+	Flaky       int32
+	Skipped     int32
+	Broken      int32
+	TimedOut    int32 `gorm:"column:timedout"`
+	Interrupted int32
+	Unknown     int32
+	NotRun      int32 `gorm:"column:not_run"`
+	Running     int32
+	Duration    int64
+}
+
+func (searchTestRunStat) TableName() string { return "run_stats" }
 
 type searchTestMarker struct {
 	ID    int64 `gorm:"primaryKey;autoIncrement"`
@@ -37,7 +56,7 @@ func newTestEngine(t *testing.T, runs ...searchTestRun) (*Engine, *gorm.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&searchTestRun{}, &searchTestMarker{}); err != nil {
+	if err := db.AutoMigrate(&searchTestRun{}, &searchTestMarker{}, &searchTestRunStat{}); err != nil {
 		t.Fatal(err)
 	}
 	if len(runs) > 0 {
@@ -78,10 +97,16 @@ func structuredRequest(predicate *Expression, limit int) Request {
 func TestSearchUsesMarkerMembershipAndNullSafeNegation(t *testing.T) {
 	started := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	engine, db := newTestEngine(t,
-		searchTestRun{ID: "one", Name: "One", StartedAt: &started},
+		searchTestRun{ID: "one", Name: "One", Status: "RUNNING", StartedAt: &started},
 		searchTestRun{ID: "two", Name: "Two"},
 		searchTestRun{ID: "three", Name: "Three", StartedAt: &started},
 	)
+	if err := db.Create(&searchTestRunStat{
+		RunID: "one", Total: 5, Passed: 2, Failed: 1, Flaky: 1, Skipped: 1,
+		Duration: 1250,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Create([]searchTestMarker{
 		{RunID: "one", Key: "product", Value: "listings"},
 		{RunID: "one", Key: "product", Value: "search"},
@@ -104,6 +129,12 @@ func TestSearchUsesMarkerMembershipAndNullSafeNegation(t *testing.T) {
 	}
 	if len(result.Runs[0].Markers) != 3 {
 		t.Fatalf("markers = %#v, want all three associations", result.Runs[0].Markers)
+	}
+	if result.Runs[0].Status != "RUNNING" || result.Runs[0].Statistics == nil {
+		t.Fatalf("run status/statistics = %q/%#v", result.Runs[0].Status, result.Runs[0].Statistics)
+	}
+	if stats := result.Runs[0].Statistics; stats.Total != 5 || stats.Failed != 1 || stats.Flaky != 1 || stats.Duration != 1250 {
+		t.Fatalf("run statistics = %#v", stats)
 	}
 
 	negated := &Expression{Kind: "not", Child: comparison("startedAt", "gte", stringOperand("2026-12-01T00:00:00Z"))}
