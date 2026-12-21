@@ -99,8 +99,9 @@ func (h *PostgresHandler) handleRuns(w http.ResponseWriter, r *http.Request) {
 
 	limit, offset := parseLimitOffset(r, 50)
 	filter := pgRepo.ListRunsFilter{
-		MarkerKey: r.URL.Query().Get("markerKey"),
-		Status:    strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("status"))),
+		MarkerKey:     r.URL.Query().Get("markerKey"),
+		Status:        strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("status"))),
+		ExcludeStatus: strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("excludeStatus"))),
 	}
 	if r.URL.Query().Has("markerValue") {
 		value := r.URL.Query().Get("markerValue")
@@ -146,7 +147,7 @@ func (h *PostgresHandler) handleRuns(w http.ResponseWriter, r *http.Request) {
 	runs := make([]map[string]interface{}, 0, len(stats))
 	for _, stat := range stats {
 		run, ok := runFields[stat.RunID]
-		if !ok || (filter.Status != "" && run.Status != filter.Status) {
+		if !ok || (filter.Status != "" && run.Status != filter.Status) || (filter.ExcludeStatus != "" && run.Status == filter.ExcludeStatus) {
 			continue
 		}
 

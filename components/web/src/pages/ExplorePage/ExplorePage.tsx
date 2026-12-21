@@ -27,8 +27,8 @@ import Dialog from "@/components/Dialog";
 import { FilterDialog } from "@/components/FilterDialog";
 import { PageTitle } from "@/components/PageTitle";
 import { humanizeMilliseconds } from "@/utils/duration";
-import type { TestStatus } from "@/types/common";
 import type { TestRun } from "@/types/testRun";
+import { getRunLifecycleStatus } from "@/utils/runStatus";
 import {
   createFilter,
   filterDisplayName,
@@ -66,26 +66,6 @@ const OQL_EXAMPLES = [
   "SELECT runs WHERE marker.env = 'prod' AND started_at >= NOW() - INTERVAL '7 days' ORDER BY started_at DESC LIMIT 50",
   "SELECT runs WHERE name ILIKE 'checkout%' AND NOT marker IN ('flaky', 'quarantine') ORDER BY started_at DESC LIMIT 50",
 ];
-
-function getRunLifecycleStatus(status?: string): TestStatus | "COMPLETED" {
-  switch (status) {
-    case "RUNNING":
-      return "RUNNING";
-    case "NOT_RUN":
-      return "PENDING";
-    case "INTERRUPTED":
-      return "INTERRUPTED";
-    case "PASSED":
-    case "FAILED":
-    case "FLAKY":
-    case "SKIPPED":
-    case "BROKEN":
-    case "TIMEDOUT":
-      return "COMPLETED";
-    default:
-      return "UNKNOWN";
-  }
-}
 
 export default function ExplorePage() {
   const [searchParams, setSearchParams] = useSearchParams();

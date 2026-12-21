@@ -337,15 +337,22 @@ func TestPostgresHandleRunsStatusAndUpdatedSinceFilters(t *testing.T) {
 	seedRuns(t, db,
 		m.TestRun{ID: "active", Status: "RUNNING", CreatedAt: now, UpdatedAt: now},
 		m.TestRun{ID: "abandoned", Status: "RUNNING", CreatedAt: now.Add(-72 * time.Hour), UpdatedAt: now.Add(-72 * time.Hour)},
-		m.TestRun{ID: "done", Status: "PASSED", CreatedAt: now, UpdatedAt: now},
+		m.TestRun{ID: "done", Status: "PASSED", CreatedAt: now.Add(-time.Hour), UpdatedAt: now},
+		m.TestRun{ID: "older-failure", Status: "FAILED", CreatedAt: now.Add(-2 * time.Hour), UpdatedAt: now},
+		m.TestRun{ID: "unknown-status", CreatedAt: now.Add(-3 * time.Hour), UpdatedAt: now},
 	)
+	if err := db.Exec("UPDATE runs SET status = NULL WHERE id = ?", "unknown-status").Error; err != nil {
+		t.Fatalf("set unknown run status to NULL: %v", err)
+	}
 	seedRunStats(t, db,
 		m.RunStat{RunID: "active", CreatedAt: now, UpdatedAt: now},
 		m.RunStat{RunID: "abandoned", Total: 1, Running: 1, CreatedAt: now.Add(-72 * time.Hour), UpdatedAt: now.Add(-72 * time.Hour)},
-		m.RunStat{RunID: "done", Total: 1, Passed: 1, CreatedAt: now, UpdatedAt: now},
+		m.RunStat{RunID: "done", Total: 1, Passed: 1, CreatedAt: now.Add(-time.Hour), UpdatedAt: now},
+		m.RunStat{RunID: "older-failure", Total: 1, Failed: 1, CreatedAt: now.Add(-2 * time.Hour), UpdatedAt: now},
+		m.RunStat{RunID: "unknown-status", CreatedAt: now.Add(-3 * time.Hour), UpdatedAt: now},
 	)
 
-	list := func(query string) []string {
+	list := func(query string, expectedStatuses ...string) []string {
 		t.Helper()
 		rec := httptest.NewRecorder()
 		handler.handleRuns(rec, httptest.NewRequest(http.MethodGet, "/api/runs?"+query, nil))
@@ -362,21 +369,27 @@ func TestPostgresHandleRunsStatusAndUpdatedSinceFilters(t *testing.T) {
 			t.Fatalf("decode response: %v", err)
 		}
 		ids := []string{}
-		for _, run := range response.Runs {
-			if run.Status != "RUNNING" {
-				t.Errorf("run %s: status = %q, want RUNNING", run.ID, run.Status)
+		for i, run := range response.Runs {
+			if i < len(expectedStatuses) && run.Status != expectedStatuses[i] {
+				t.Errorf("run %s: status = %q, want %s", run.ID, run.Status, expectedStatuses[i])
 			}
 			ids = append(ids, run.ID)
 		}
 		return ids
 	}
 
-	if got := list("status=running"); strings.Join(got, ",") != "active,abandoned" {
+	if got := list("status=running", "RUNNING", "RUNNING"); strings.Join(got, ",") != "active,abandoned" {
 		t.Fatalf("status filter = %v", got)
 	}
 	since := now.Add(-24 * time.Hour).Format(time.RFC3339)
-	if got := list("status=RUNNING&updatedSince=" + since); strings.Join(got, ",") != "active" {
+	if got := list("status=RUNNING&updatedSince="+since, "RUNNING"); strings.Join(got, ",") != "active" {
 		t.Fatalf("status+updatedSince filter = %v", got)
+	}
+	if got := list("excludeStatus=running", "PASSED", "FAILED", ""); strings.Join(got, ",") != "done,older-failure,unknown-status" {
+		t.Fatalf("excludeStatus filter = %v", got)
+	}
+	if got := list("excludeStatus=RUNNING&limit=1"); strings.Join(got, ",") != "done" {
+		t.Fatalf("excludeStatus filter with limit = %v", got)
 	}
 	rec := httptest.NewRecorder()
 	handler.handleRuns(rec, httptest.NewRequest(http.MethodGet, "/api/runs?updatedSince=yesterday", nil))

@@ -77,7 +77,7 @@ GraphQL (`/api/graphql`, `/api/playground`) and authentication/OIDC are not curr
 | `/api/search`                      | POST   | Search run summaries, including lifecycle status and per-run test statistics, with a structured query or OQL |
 | `/api/search/complete`             | POST   | Suggest OQL completions and diagnostics at a cursor |
 | `/api/search/scopes/{scope}`       | GET    | Describe searchable fields and operators |
-| `/api/runs`                        | GET    | List runs; optional `status` (e.g. `RUNNING`) and `updatedSince` (RFC 3339) filters |
+| `/api/runs`                        | GET    | List runs; optional `status`, `excludeStatus` (exclude runs with that persisted lifecycle status; runs with NULL status are included), and `updatedSince` (RFC 3339) filters |
 | `/api/runs/stats`                  | GET    | List run statistics                      |
 | `/api/runs/{runId}`                | GET    | Get run statistics and tests             |
 | `/api/runs/{runId}/tests/{testId}` | GET    | Get test data without attachment bodies  |

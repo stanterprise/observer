@@ -12,7 +12,7 @@ import {
   type ProjectSummary,
 } from "@/lib/projects";
 import { useScorecardControls } from "@/lib/useMetricEvaluation";
-import { ActiveRuns } from "./ActiveRuns";
+import { RecentRuns } from "./RecentRuns";
 
 export function DashboardPage() {
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
@@ -63,7 +63,7 @@ export function DashboardPage() {
               </h1>
             </div>
             <p className="text-(--stitch-on-surface-muted)">
-              Favorite projects and the runs happening right now.
+              Favorite projects, runs in progress, and recent test runs.
             </p>
           </div>
           {controls.catalog && favorites.length > 0 && (
@@ -131,7 +131,7 @@ export function DashboardPage() {
         )}
       </section>
 
-      <ActiveRuns />
+      <RecentRuns />
     </div>
   );
 }
