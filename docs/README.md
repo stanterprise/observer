@@ -22,6 +22,10 @@ This folder contains contributor and implementation documentation for Observer. 
 - Roadmap / next steps: [architecture/10-next-steps.md](architecture/10-next-steps.md)
 - Projects, Metrics and Scorecards contract, deployment and rollback: [projects-metrics-contract.md](projects-metrics-contract.md)
 
+## Extending Observer
+
+- Plugin development guide (reporters, storage drivers, API handlers, interceptors, event handlers): [PLUGIN_DEVELOPMENT.md](PLUGIN_DEVELOPMENT.md)
+
 ## Integrations
 
 - Playwright reporter integration (user configuration): [observer.stanterprise.com/docs/integrations/playwright-reporter](https://observer.stanterprise.com/docs/integrations/playwright-reporter/)
