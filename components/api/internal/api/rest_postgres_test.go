@@ -339,12 +339,17 @@ func TestPostgresHandleRunsStatusAndUpdatedSinceFilters(t *testing.T) {
 		m.TestRun{ID: "abandoned", Status: "RUNNING", CreatedAt: now.Add(-72 * time.Hour), UpdatedAt: now.Add(-72 * time.Hour)},
 		m.TestRun{ID: "done", Status: "PASSED", CreatedAt: now.Add(-time.Hour), UpdatedAt: now},
 		m.TestRun{ID: "older-failure", Status: "FAILED", CreatedAt: now.Add(-2 * time.Hour), UpdatedAt: now},
+		m.TestRun{ID: "unknown-status", CreatedAt: now.Add(-3 * time.Hour), UpdatedAt: now},
 	)
+	if err := db.Exec("UPDATE runs SET status = NULL WHERE id = ?", "unknown-status").Error; err != nil {
+		t.Fatalf("set unknown run status to NULL: %v", err)
+	}
 	seedRunStats(t, db,
 		m.RunStat{RunID: "active", CreatedAt: now, UpdatedAt: now},
 		m.RunStat{RunID: "abandoned", Total: 1, Running: 1, CreatedAt: now.Add(-72 * time.Hour), UpdatedAt: now.Add(-72 * time.Hour)},
 		m.RunStat{RunID: "done", Total: 1, Passed: 1, CreatedAt: now.Add(-time.Hour), UpdatedAt: now},
 		m.RunStat{RunID: "older-failure", Total: 1, Failed: 1, CreatedAt: now.Add(-2 * time.Hour), UpdatedAt: now},
+		m.RunStat{RunID: "unknown-status", CreatedAt: now.Add(-3 * time.Hour), UpdatedAt: now},
 	)
 
 	list := func(query string, expectedStatuses ...string) []string {
@@ -380,7 +385,7 @@ func TestPostgresHandleRunsStatusAndUpdatedSinceFilters(t *testing.T) {
 	if got := list("status=RUNNING&updatedSince="+since, "RUNNING"); strings.Join(got, ",") != "active" {
 		t.Fatalf("status+updatedSince filter = %v", got)
 	}
-	if got := list("excludeStatus=running", "PASSED", "FAILED"); strings.Join(got, ",") != "done,older-failure" {
+	if got := list("excludeStatus=running", "PASSED", "FAILED", ""); strings.Join(got, ",") != "done,older-failure,unknown-status" {
 		t.Fatalf("excludeStatus filter = %v", got)
 	}
 	if got := list("excludeStatus=RUNNING&limit=1"); strings.Join(got, ",") != "done" {

@@ -27,7 +27,7 @@ func (r *PostgresRepository) GetFilteredRunStats(ctx context.Context, filter Lis
 		query = query.Where("run_stats.run_id IN (?)", r.db.WithContext(ctx).Model(&m.TestRun{}).Select("id").Where("status = ?", filter.Status))
 	}
 	if filter.ExcludeStatus != "" {
-		query = query.Where("run_stats.run_id IN (?)", r.db.WithContext(ctx).Model(&m.TestRun{}).Select("id").Where("status <> ?", filter.ExcludeStatus))
+		query = query.Where("run_stats.run_id IN (?)", r.db.WithContext(ctx).Model(&m.TestRun{}).Select("id").Where("status IS NULL OR status <> ?", filter.ExcludeStatus))
 	}
 	if filter.UpdatedSince != nil {
 		query = query.Where("run_stats.updated_at >= ?", *filter.UpdatedSince)
