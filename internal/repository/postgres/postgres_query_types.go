@@ -10,6 +10,8 @@ type ListRunsFilter struct {
 	MarkerValue *string
 	// UpdatedSince bounds run-stat listings to runs with recent activity.
 	UpdatedSince *time.Time
+	// ExcludeStatus filters run-stat listings by persisted run status.
+	ExcludeStatus string
 }
 
 type TestTrendItem struct {
