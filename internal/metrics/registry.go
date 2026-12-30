@@ -38,32 +38,32 @@ type TypeDefinition struct {
 var registry = []TypeDefinition{
 	{
 		ID: TypePassRate, DisplayName: "Pass rate", Unit: UnitPercent, Scope: search.ScopeRuns,
-		DefaultDirection: DirectionHigher, AlgorithmVersion: 1, TestBased: true,
+		DefaultDirection: DirectionHigher, AlgorithmVersion: 2, TestBased: true,
 		Description: "Eventually successful logical tests (PASSED or FLAKY) divided by tests with a terminal outcome (PASSED, FLAKY, FAILED, BROKEN, TIMEDOUT), as a percentage.",
 	},
 	{
 		ID: TypeTotalTestCount, DisplayName: "Total test executions", Unit: UnitCount, Scope: search.ScopeRuns,
-		DefaultDirection: DirectionNone, AlgorithmVersion: 1, TestBased: true,
+		DefaultDirection: DirectionNone, AlgorithmVersion: 2, TestBased: true,
 		Description: "Logical test executions in eligible finalized runs, including skipped tests but excluding planned NOT_RUN tests. Retries are not counted separately.",
 	},
 	{
 		ID: TypeFlakyTestCount, DisplayName: "Flaky test executions", Unit: UnitCount, Scope: search.ScopeRuns,
-		DefaultDirection: DirectionLower, AlgorithmVersion: 1, TestBased: true,
+		DefaultDirection: DirectionLower, AlgorithmVersion: 2, TestBased: true,
 		Description: "Logical test executions that Observer classifies as FLAKY.",
 	},
 	{
 		ID: TypeFlakyTestRate, DisplayName: "Flaky test rate", Unit: UnitPercent, Scope: search.ScopeRuns,
-		DefaultDirection: DirectionLower, AlgorithmVersion: 1, TestBased: true,
+		DefaultDirection: DirectionLower, AlgorithmVersion: 2, TestBased: true,
 		Description: "FLAKY logical tests divided by tests with a terminal outcome, as a percentage.",
 	},
 	{
 		ID: TypeRunDurationAvg, DisplayName: "Mean run duration", Unit: UnitMilliseconds, Scope: search.ScopeRuns,
-		DefaultDirection: DirectionLower, AlgorithmVersion: 1,
+		DefaultDirection: DirectionLower, AlgorithmVersion: 2,
 		Description: "Mean wall-clock duration (finish minus start) of eligible finalized runs.",
 	},
 	{
 		ID: TypeRunDurationP95, DisplayName: "P95 run duration", Unit: UnitMilliseconds, Scope: search.ScopeRuns,
-		DefaultDirection: DirectionLower, AlgorithmVersion: 1,
+		DefaultDirection: DirectionLower, AlgorithmVersion: 2,
 		Description: "Continuous 95th percentile (linear interpolation, PostgreSQL percentile_cont) of wall-clock durations of eligible finalized runs.",
 	},
 }

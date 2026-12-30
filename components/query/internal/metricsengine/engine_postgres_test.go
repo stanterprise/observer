@@ -103,7 +103,7 @@ func TestEnginePostgresContract(t *testing.T) {
 	seedRun(t, db, "r2", "FAILED", day(2, 0), ptr(day(2, 0)), map[string]string{"suite": "contract"},
 		map[string][]string{"pass": {"BROKEN"}, "flaky": {"TIMEDOUT"}}, nil)
 	// Run r3 matches through two markers but contributes one duration observation and no tests.
-	seedRun(t, db, "r3", "PASSED", day(2, 12), ptr(day(2, 12).Add(200*time.Millisecond)), map[string]string{"suite": "contract", "team": "a"}, nil, nil)
+	seedRun(t, db, "r3", "PASSED", day(2, 12), ptr(day(2, 12).Add(300*time.Millisecond)), map[string]string{"suite": "contract", "team": "a"}, nil, nil)
 	// Ineligible: active, exactly at the window end, unmatched, and reversed endpoints never count.
 	seedRun(t, db, "active", "RUNNING", day(1, 11), nil, map[string]string{"suite": "contract"}, map[string][]string{"x": {"PASSED"}}, nil)
 	seedRun(t, db, "at-end", "PASSED", day(3, 0), ptr(day(3, 1)), map[string]string{"suite": "contract"}, map[string][]string{"x": {"FAILED"}}, nil)
@@ -143,12 +143,12 @@ func TestEnginePostgresContract(t *testing.T) {
 		summary    float64
 		buckets    []float64
 	}{
-		{metrics.TypePassRate, 40, []float64{200.0 / 3, 0}},
-		{metrics.TypeTotalTestCount, 7, []float64{5, 2}},
-		{metrics.TypeFlakyTestCount, 1, []float64{1, 0}},
-		{metrics.TypeFlakyTestRate, 20, []float64{100.0 / 3, 0}},
-		{metrics.TypeRunDurationAvg, 100, []float64{100, 100}},
-		{metrics.TypeRunDurationP95, 190, []float64{100, 190}},
+		{metrics.TypePassRate, 100.0 / 3, []float64{200.0 / 3, 0}},
+		{metrics.TypeTotalTestCount, 3.5, []float64{5, 2}},
+		{metrics.TypeFlakyTestCount, 0.5, []float64{1, 0}},
+		{metrics.TypeFlakyTestRate, 50.0 / 3, []float64{100.0 / 3, 0}},
+		{metrics.TypeRunDurationAvg, 125, []float64{100, 150}},
+		{metrics.TypeRunDurationP95, 192.5, []float64{100, 285}},
 	}
 	for _, want := range expect {
 		outcome := evaluate(want.metricType)
@@ -156,8 +156,10 @@ func TestEnginePostgresContract(t *testing.T) {
 		if outcome.Status != http.StatusOK || response.Calculation.State != metrics.CalculationReady || response.Calculation.Freshness != metrics.FreshnessFresh {
 			t.Fatalf("%s: status %d calculation %+v", want.metricType, outcome.Status, response.Calculation)
 		}
-		if response.Summary.MatchedRunCount != 3 || response.Summary.Value == nil || math.Abs(*response.Summary.Value-want.summary) > 1e-9 {
-			t.Errorf("%s summary = %+v, want %v over 3 runs", want.metricType, response.Summary.Observation, want.summary)
+		summary := response.Summary
+		if summary == nil || summary.MatchedRunCount != 3 || summary.SampleCount != 2 || summary.Value == nil ||
+			math.Abs(*summary.Value-want.summary) > 1e-9 || summary.Numerator != nil || summary.Denominator != nil {
+			t.Errorf("%s summary = %+v, want %v (mean of 2 readings over 3 runs)", want.metricType, summary, want.summary)
 		}
 		if len(response.Series) != len(want.buckets) {
 			t.Fatalf("%s series has %d points", want.metricType, len(response.Series))
@@ -177,7 +179,7 @@ func TestEnginePostgresContract(t *testing.T) {
 	exec(t, db, `DELETE FROM tests`)
 	exec(t, db, `DELETE FROM runs`)
 	cached := evaluate(metrics.TypePassRate).Response
-	if !cached.Calculation.CalculatedAt.Equal(*first.Calculation.CalculatedAt) || *cached.Summary.Value != 40 {
+	if !cached.Calculation.CalculatedAt.Equal(*first.Calculation.CalculatedAt) || *cached.Summary.Value != *first.Summary.Value {
 		t.Fatalf("cache hit recalculated: %+v", cached.Calculation)
 	}
 
@@ -195,7 +197,7 @@ func TestEnginePostgresContract(t *testing.T) {
 	offset.Store(int64(6 * time.Minute))
 	stale := evaluate(metrics.TypePassRate)
 	if stale.Status != http.StatusOK || stale.Response.Calculation.Freshness != metrics.FreshnessStale ||
-		stale.Response.Calculation.State != metrics.CalculationRefreshing || *stale.Response.Summary.Value != 40 {
+		stale.Response.Calculation.State != metrics.CalculationRefreshing || *stale.Response.Summary.Value != *first.Summary.Value {
 		t.Fatalf("stale = %d %+v", stale.Status, stale.Response.Calculation)
 	}
 	deadline := time.Now().Add(10 * time.Second)

@@ -23,8 +23,8 @@ const (
 	successfulStatuses = "'PASSED', 'FLAKY'"
 )
 
-// aggregateSQL builds one statement returning a row per bucket plus a whole-window row
-// (whole = 1). Test statistics are joined only for test-based types and duration percentiles
+// aggregateSQL builds one statement returning a row per populated bucket.
+// Test statistics are joined only for test-based types and duration percentiles
 // are computed only for the P95 type. predicate is a compiled Search condition over runs.
 func aggregateSQL(definition metrics.TypeDefinition, predicate string) string {
 	where := "runs.finished_at IS NOT NULL AND runs.started_at IS NOT NULL" +
@@ -40,31 +40,31 @@ func aggregateSQL(definition metrics.TypeDefinition, predicate string) string {
 	var b strings.Builder
 	b.WriteString("WITH eligible AS MATERIALIZED (SELECT runs.id, date_trunc(?, runs.started_at, 'UTC') AS bucket," +
 		" EXTRACT(EPOCH FROM (runs.finished_at - runs.started_at))::double precision * 1000 AS duration_ms FROM runs WHERE " + where + "),\n")
-	b.WriteString("run_aggregate AS (SELECT GROUPING(e.bucket) AS whole, e.bucket, count(*) AS matched_runs," +
+	b.WriteString("run_aggregate AS (SELECT e.bucket, count(*) AS matched_runs," +
 		" count(*) FILTER (WHERE e.duration_ms >= 0) AS duration_count," +
 		" COALESCE(sum(e.duration_ms) FILTER (WHERE e.duration_ms >= 0), 0) AS duration_sum, " + p95 + " AS duration_p95" +
-		" FROM eligible e GROUP BY GROUPING SETS ((e.bucket), ()))")
+		" FROM eligible e GROUP BY e.bucket)")
 	if definition.TestBased {
 		b.WriteString(",\ntest_status AS (SELECT e.bucket, " + postgres.CanonicalTestStatusSQL("t") + " AS status" +
 			" FROM eligible e JOIN tests t ON t.run_id = e.id),\n")
-		b.WriteString("test_aggregate AS (SELECT GROUPING(s.bucket) AS whole, s.bucket," +
+		b.WriteString("test_aggregate AS (SELECT s.bucket," +
 			" count(*) FILTER (WHERE s.status NOT IN ('NOT_RUN', '')) AS total_tests," +
 			" count(*) FILTER (WHERE s.status IN (" + outcomeStatuses + ")) AS outcome_tests," +
 			" count(*) FILTER (WHERE s.status IN (" + successfulStatuses + ")) AS successful_tests," +
 			" count(*) FILTER (WHERE s.status = 'FLAKY') AS flaky_tests" +
-			" FROM test_status s GROUP BY GROUPING SETS ((s.bucket), ()))")
+			" FROM test_status s GROUP BY s.bucket)")
 	} else {
-		b.WriteString(",\ntest_aggregate AS (SELECT 1 AS whole, NULL::timestamptz AS bucket, 0::bigint AS total_tests," +
+		b.WriteString(",\ntest_aggregate AS (SELECT NULL::timestamptz AS bucket, 0::bigint AS total_tests," +
 			" 0::bigint AS outcome_tests, 0::bigint AS successful_tests, 0::bigint AS flaky_tests WHERE FALSE)")
 	}
-	b.WriteString("\nSELECT r.whole, r.bucket, r.matched_runs, r.duration_count, r.duration_sum, r.duration_p95," +
+	b.WriteString("\nSELECT r.bucket, r.matched_runs, r.duration_count, r.duration_sum, r.duration_p95," +
 		" COALESCE(t.total_tests, 0), COALESCE(t.outcome_tests, 0), COALESCE(t.successful_tests, 0), COALESCE(t.flaky_tests, 0)" +
-		" FROM run_aggregate r LEFT JOIN test_aggregate t ON t.whole = r.whole AND t.bucket IS NOT DISTINCT FROM r.bucket")
+		" FROM run_aggregate r LEFT JOIN test_aggregate t USING (bucket)")
 	return b.String()
 }
 
-// calculate runs the aggregation inside tx and returns sufficient statistics for the window
-// and every bucket (empty buckets are zero-filled).
+// calculate runs the aggregation inside tx and returns sufficient statistics for every bucket
+// (empty buckets are zero-filled).
 func calculate(ctx context.Context, tx *gorm.DB, definition metrics.TypeDefinition, population search.Population, window metrics.Window) (metrics.Result, error) {
 	predicate, predicateArgs, err := search.CompilePredicate(population.Query, tx.Name())
 	if err != nil {
@@ -82,11 +82,10 @@ func calculate(ctx context.Context, tx *gorm.DB, definition metrics.TypeDefiniti
 	result := metrics.Result{}
 	byStart := map[int64]metrics.Stats{}
 	for rows.Next() {
-		var whole int
-		var bucket sql.NullTime
+		var bucket time.Time
 		var stats metrics.Stats
 		var p95 sql.NullFloat64
-		if err := rows.Scan(&whole, &bucket, &stats.MatchedRuns, &stats.DurationCount, &stats.DurationSumMs, &p95,
+		if err := rows.Scan(&bucket, &stats.MatchedRuns, &stats.DurationCount, &stats.DurationSumMs, &p95,
 			&stats.TotalTests, &stats.OutcomeTests, &stats.SuccessfulTests, &stats.FlakyTests); err != nil {
 			return metrics.Result{}, err
 		}
@@ -94,11 +93,7 @@ func calculate(ctx context.Context, tx *gorm.DB, definition metrics.TypeDefiniti
 			value := p95.Float64
 			stats.DurationP95Ms = &value
 		}
-		if whole == 1 {
-			result.Summary = stats
-		} else if bucket.Valid {
-			byStart[bucket.Time.UTC().Unix()] = stats
-		}
+		byStart[bucket.UTC().Unix()] = stats
 	}
 	if err := rows.Err(); err != nil {
 		return metrics.Result{}, err

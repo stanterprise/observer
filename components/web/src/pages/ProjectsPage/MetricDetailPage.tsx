@@ -28,7 +28,6 @@ import {
   ApiError,
   deleteMetric,
   errorMessage,
-  formatMetricValue,
   getMetric,
   listThresholds,
   updateMetric,
@@ -224,7 +223,18 @@ export function MetricDetailPage() {
         <CardContent className="space-y-4 py-5">
           <div className="flex flex-wrap items-center gap-4">
             <GradeBadge evaluation={summary?.evaluation} />
-            <MetricValue evaluation={shown} unit={unit} className="text-4xl" />
+            <div className="flex flex-col">
+              {summary?.status === "ok" && (
+                <span className="text-xs text-(--stitch-on-surface-muted)">
+                  Average of chart readings
+                </span>
+              )}
+              <MetricValue
+                evaluation={shown}
+                unit={unit}
+                className="text-4xl"
+              />
+            </div>
             {summary?.status === "ok" && (
               <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-(--stitch-on-surface-muted)">
                 <div>
@@ -234,29 +244,18 @@ export function MetricDetailPage() {
                   </dd>
                 </div>
                 <div>
-                  <dt className="inline">Samples: </dt>
+                  <dt className="inline">Readings: </dt>
                   <dd className="inline tabular-nums text-(--stitch-on-surface)">
                     {summary.sampleCount.toLocaleString()}
                   </dd>
                 </div>
-                {summary.numerator !== undefined &&
-                  summary.denominator !== undefined &&
-                  unit === "percent" && (
-                    <div>
-                      <dt className="inline">Ratio: </dt>
-                      <dd className="inline tabular-nums text-(--stitch-on-surface)">
-                        {formatMetricValue(summary.numerator, "count")} /{" "}
-                        {formatMetricValue(summary.denominator, "count")}
-                      </dd>
-                    </div>
-                  )}
               </dl>
             )}
           </div>
           {summary?.status === "no_data" && (
             <p className="text-sm text-(--stitch-on-surface-muted)">
-              No eligible finalized runs matched this filter in the window. This
-              is not graded.
+              No metric readings are available in this window. This is not
+              graded.
             </p>
           )}
           {summary?.status === "ok" && !summary.evaluation.grade && (

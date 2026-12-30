@@ -10,7 +10,7 @@ import {
 } from "@/lib/projects";
 import { deleteProjectMessage } from "@/pages/ProjectsPage/shared";
 import { segmentBands } from "./format";
-import { LiveMetricCard } from "./MetricStatus";
+import { LiveMetricCard, MetricCard } from "./MetricStatus";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -41,12 +41,12 @@ function evaluation(summary: MetricEvaluation["summary"]): MetricEvaluation {
     type: "pass_rate",
     unit: "percent",
     calculationRevision: 1,
-    algorithmVersion: 1,
+    algorithmVersion: 2,
     window: {
       preset: "7d",
       start: "2026-12-11T00:00:00Z",
       end: "2026-12-18T00:00:00Z",
-      resolution: "1d",
+      resolution: "day",
       anchor: "2026-12-18T00:00:00Z",
       cutoff: "2026-12-18T00:00:00Z",
       open: true,
@@ -78,10 +78,8 @@ it("retries a pending calculation and then shows the graded value", async () => 
   const ready = evaluation({
     status: "ok",
     value: 97.5,
-    sampleCount: 40,
+    sampleCount: 2,
     matchedRunCount: 4,
-    numerator: 39,
-    denominator: 40,
     evaluation: { grade: "B", state: "okay", asOf: "2026-12-18T00:00:00Z" },
   });
   const fetchMock = vi
@@ -106,6 +104,33 @@ it("retries a pending calculation and then shows the graded value", async () => 
   ).toBeInTheDocument();
   expect(screen.getByText("97.5%")).toBeInTheDocument();
   expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it("labels the average and preserves fractional counts on the badge", () => {
+  const ready = {
+    ...evaluation({
+      status: "ok",
+      value: 2.1,
+      sampleCount: 10,
+      matchedRunCount: 18,
+      evaluation: { grade: "B", state: "okay", asOf: "2026-12-18T00:00:00Z" },
+    }),
+    type: "flaky_test_count",
+    unit: "count" as const,
+  };
+  render(
+    <MemoryRouter>
+      <MetricCard
+        metric={{ ...metric, type: ready.type, name: "Flakies" }}
+        state={{ evaluation: ready, loading: false }}
+      />
+    </MemoryRouter>,
+  );
+  expect(screen.getByText("Average")).toBeInTheDocument();
+  expect(screen.getByText("2.1")).toBeInTheDocument();
+  expect(
+    screen.getByRole("img", { name: "Grade B: Okay" }),
+  ).toBeInTheDocument();
 });
 
 it("shows no data instead of a zero rate for an empty population", async () => {

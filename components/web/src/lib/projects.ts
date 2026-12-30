@@ -402,10 +402,14 @@ export function currentAnchor(granularitySeconds = 300, now = Date.now()) {
 export function formatMetricValue(
   value: number | null | undefined,
   unit: MetricTypeDefinition["unit"],
+  countFractionDigits = 0,
 ): string {
   if (value === null || value === undefined) return "—";
   if (unit === "percent") return `${value.toFixed(1)}%`;
-  if (unit === "count") return Math.round(value).toLocaleString();
+  if (unit === "count")
+    return value.toLocaleString(undefined, {
+      maximumFractionDigits: countFractionDigits,
+    });
   return formatDuration(value);
 }
 
