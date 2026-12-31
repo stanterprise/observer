@@ -194,7 +194,7 @@ func TestEnginePostgresContract(t *testing.T) {
 	}
 
 	// After the fresh TTL the old value is served as stale while a bounded refresh replaces it.
-	offset.Store(int64(6 * time.Minute))
+	offset.Store(int64(61 * time.Minute))
 	stale := evaluate(metrics.TypePassRate)
 	if stale.Status != http.StatusOK || stale.Response.Calculation.Freshness != metrics.FreshnessStale ||
 		stale.Response.Calculation.State != metrics.CalculationRefreshing || *stale.Response.Summary.Value != *first.Summary.Value {
@@ -259,6 +259,118 @@ func TestEnginePostgresContract(t *testing.T) {
 	}
 }
 
+// TestRunStatsPostgres proves settled canonical run_stats counters replace per-test status
+// derivation, and that runs without them or computed for an older finalization fall back to the
+// canonical test status.
+func TestRunStatsPostgres(t *testing.T) {
+	_, db := startPostgres(t)
+	tests := map[string][]string{"pass": {"PASSED"}, "fail": {"FAILED"}, "busy": {"RUNNING"}}
+	seedRun(t, db, "settled", "PASSED", day(1, 10), ptr(day(1, 11)), map[string]string{"suite": "s"}, tests, nil)
+	seedRun(t, db, "refinalized", "PASSED", day(2, 10), ptr(day(2, 11)), map[string]string{"suite": "s"}, tests, nil)
+	seedRun(t, db, "pending", "PASSED", day(3, 10), ptr(day(3, 11)), map[string]string{"suite": "s"}, tests, nil)
+	// Counters deliberately differ from the tests so the source of each bucket is observable.
+	stats := `INSERT INTO run_stats (run_id, name, total, updated_at, canonical_executed, canonical_passed, canonical_flaky,
+		canonical_failed, canonical_broken, canonical_timedout, canonical_finished_at) VALUES (?, ?, 10, now(), 10, 3, 1, 2, 0, 0, ?)`
+	exec(t, db, stats, "settled", "settled", day(1, 11))
+	exec(t, db, stats, "refinalized", "refinalized", day(2, 11).Add(-time.Second))
+	exec(t, db, `INSERT INTO run_stats (run_id, name, total, passed, updated_at) VALUES ('pending', 'pending', 10, 10, now())`)
+	exec(t, db, `INSERT INTO projects (id, name) VALUES ('p', 'Project')`)
+	exec(t, db, `INSERT INTO saved_filters (id, name, scope, oql, created_at, updated_at) VALUES ('f', 'S', 'runs', ?, now(), now())`, "SELECT runs WHERE marker.suite = 's'")
+
+	engine := New(db, Config{RetryAfter: time.Second}, nil, nil)
+	start, end := day(1, 0), day(4, 0)
+	for metricType, want := range map[string][]float64{
+		metrics.TypeTotalTestCount: {10, 2, 2},
+		metrics.TypePassRate:       {4 * 100.0 / 6, 50, 50},
+	} {
+		exec(t, db, `INSERT INTO metrics (id, project_id, filter_id, type, name) VALUES (?, 'p', 'f', ?, ?)`, metricType, metricType, metricType)
+		outcome := engine.Evaluate(t.Context(), metrics.EvaluationRequest{
+			Metric: metrics.MetricSnapshot{ID: metricType, Type: metricType, CalculationRevision: 1},
+			Filter: metrics.FilterSnapshot{ID: "f", Scope: "runs", OQL: "SELECT runs WHERE marker.suite = 's'"},
+			Window: metrics.WindowRequest{Start: &start, End: &end, Resolution: metrics.ResolutionDay},
+		})
+		if outcome.Response == nil || len(outcome.Response.Series) != len(want) {
+			t.Fatalf("%s: %+v", metricType, outcome)
+		}
+		for i, value := range want {
+			if got := outcome.Response.Series[i].Value; got == nil || math.Abs(*got-value) > 1e-9 {
+				t.Errorf("%s bucket %d = %v, want %v", metricType, i, got, value)
+			}
+		}
+	}
+}
+
+// TestRollingReusePostgres proves a rolling preset reuses the latest result across anchor slots,
+// reporting it stale, and refreshes the current anchor in the background only once it is due.
+func TestRollingReusePostgres(t *testing.T) {
+	_, db := startPostgres(t)
+	base := metrics.AnchorAt(time.Now()).Add(time.Minute)
+	seedRun(t, db, "r1", "PASSED", base.Add(-2*time.Hour), ptr(base.Add(-time.Hour)), map[string]string{"suite": "s"},
+		map[string][]string{"pass": {"PASSED"}}, nil)
+	exec(t, db, `INSERT INTO projects (id, name) VALUES ('p', 'Project')`)
+	exec(t, db, `INSERT INTO saved_filters (id, name, scope, oql, created_at, updated_at) VALUES ('f', 'S', 'runs', ?, now(), now())`, "SELECT runs WHERE marker.suite = 's'")
+	exec(t, db, `INSERT INTO metrics (id, project_id, filter_id, type, name) VALUES ('m', 'p', 'f', 'total_test_count', 'Total')`)
+
+	var offset atomic.Int64
+	engine := New(db, Config{RetryAfter: time.Second}, nil, nil)
+	engine.now = func() time.Time { return base.Add(time.Duration(offset.Load())) }
+	engine.Start(t.Context())
+	t.Cleanup(engine.Close)
+	evaluate := func() *metrics.EvaluationResponse {
+		t.Helper()
+		outcome := engine.Evaluate(t.Context(), metrics.EvaluationRequest{
+			Metric: metrics.MetricSnapshot{ID: "m", Type: metrics.TypeTotalTestCount, CalculationRevision: 1},
+			Filter: metrics.FilterSnapshot{ID: "f", Scope: "runs", OQL: "SELECT runs WHERE marker.suite = 's'"},
+			Window: metrics.WindowRequest{Preset: "24h"},
+		})
+		if outcome.Status != http.StatusOK || outcome.Response == nil || outcome.Response.Summary == nil {
+			t.Fatalf("evaluate: %+v", outcome)
+		}
+		return outcome.Response
+	}
+
+	first := evaluate()
+	firstAnchor := metrics.AnchorAt(base)
+	if !first.Window.Anchor.Equal(firstAnchor) || first.Calculation.Freshness != metrics.FreshnessFresh {
+		t.Fatalf("first = %+v %+v", first.Window, first.Calculation)
+	}
+	// A later anchor slot serves the earlier result as stale without recalculating before it is due,
+	// so a new run is not visible yet.
+	seedRun(t, db, "r2", "PASSED", base.Add(-30*time.Minute), ptr(base.Add(5*time.Minute)), map[string]string{"suite": "s"},
+		map[string][]string{"pass": {"PASSED"}}, nil)
+	offset.Store(int64(10 * time.Minute))
+	reused := evaluate()
+	if !reused.Calculation.CalculatedAt.Equal(*first.Calculation.CalculatedAt) || !reused.Window.Anchor.Equal(firstAnchor) ||
+		reused.Calculation.Freshness != metrics.FreshnessStale || reused.Calculation.State != metrics.CalculationReady ||
+		*reused.Summary.Value != 1 {
+		t.Fatalf("reused = %+v %+v %+v", reused.Window, reused.Calculation, reused.Summary)
+	}
+	time.Sleep(200 * time.Millisecond)
+	assertCount(t, db, `SELECT count(*) FROM metric_results`, 1)
+
+	offset.Store(int64(61 * time.Minute))
+	stale := evaluate()
+	if !stale.Window.Anchor.Equal(firstAnchor) || stale.Calculation.Freshness != metrics.FreshnessStale ||
+		stale.Calculation.State != metrics.CalculationRefreshing {
+		t.Fatalf("stale = %+v %+v", stale.Window, stale.Calculation)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		refreshed := evaluate()
+		if refreshed.Window.Anchor.Equal(metrics.AnchorAt(base.Add(61 * time.Minute))) {
+			if refreshed.Calculation.Freshness != metrics.FreshnessFresh || refreshed.Summary.Value == nil || *refreshed.Summary.Value != 1 ||
+				refreshed.Summary.MatchedRunCount != 2 {
+				t.Fatalf("refreshed = %+v %+v", refreshed.Calculation, refreshed.Summary)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("stale rolling result was not refreshed")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 func assertCount(t *testing.T, db *gorm.DB, query string, want int64, args ...any) {
 	t.Helper()
 	var got int64
@@ -310,7 +422,7 @@ func TestRestrictedRolePostgres(t *testing.T) {
 	dsn, db := startPostgres(t)
 	exec(t, db, `CREATE ROLE observer_metrics LOGIN PASSWORD 'metrics'`)
 	exec(t, db, `GRANT USAGE ON SCHEMA public TO observer_metrics`)
-	exec(t, db, `GRANT SELECT ON runs, run_markers, tests, test_attempts TO observer_metrics`)
+	exec(t, db, `GRANT SELECT ON runs, run_markers, tests, test_attempts, run_stats TO observer_metrics`)
 	exec(t, db, `GRANT SELECT, INSERT, UPDATE, DELETE ON metric_results TO observer_metrics`)
 
 	seedRun(t, db, "r1", "PASSED", day(1, 10), ptr(day(1, 11)), map[string]string{"suite": "a"},

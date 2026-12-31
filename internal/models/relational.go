@@ -243,6 +243,15 @@ type RunStat struct {
 	Duration    int64     `gorm:"column:duration" json:"duration"`
 	CreatedAt   time.Time `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
 	UpdatedAt   time.Time `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
+	// Canonical (read-path) outcome counts for metrics, maintained by the PostgreSQL recompute;
+	// nil until computed. CanonicalFinishedAt is the runs.finished_at they were computed against.
+	CanonicalExecuted   *int32     `gorm:"column:canonical_executed" json:"-"`
+	CanonicalPassed     *int32     `gorm:"column:canonical_passed" json:"-"`
+	CanonicalFlaky      *int32     `gorm:"column:canonical_flaky" json:"-"`
+	CanonicalFailed     *int32     `gorm:"column:canonical_failed" json:"-"`
+	CanonicalBroken     *int32     `gorm:"column:canonical_broken" json:"-"`
+	CanonicalTimedOut   *int32     `gorm:"column:canonical_timedout" json:"-"`
+	CanonicalFinishedAt *time.Time `gorm:"column:canonical_finished_at" json:"-"`
 }
 
 func (RunStat) TableName() string {

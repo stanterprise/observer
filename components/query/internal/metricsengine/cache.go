@@ -38,6 +38,56 @@ func (c *cachedResult) decode() (metrics.Result, error) {
 	return result, err
 }
 
+// lineageCandidates bounds how many earlier results loadLineage inspects.
+const lineageCandidates = 5
+
+// lineageResult is a cached result together with its stored identity.
+type lineageResult struct {
+	cachedResult
+	Identity []byte
+}
+
+// lineageRow is the flat scan target of loadLineage.
+type lineageRow struct {
+	CacheKey       string
+	MetricID       string
+	Identity       []byte
+	Payload        []byte
+	CalculatedAt   time.Time
+	FreshUntil     time.Time
+	UsableUntil    time.Time
+	LastAccessedAt time.Time
+}
+
+// loadLineage returns the newest usable results that share identity's calculation inputs except
+// for the window and anchor. Callers validate each candidate's window.
+func loadLineage(ctx context.Context, db *gorm.DB, identity metrics.Identity, now time.Time) ([]*lineageResult, error) {
+	lineage, err := json.Marshal(map[string]any{
+		"metricId": identity.MetricID, "calculationRevision": identity.CalculationRevision, "type": identity.Type,
+		"algorithmVersion": identity.AlgorithmVersion, "filterScope": identity.FilterScope,
+		"populationDigest": identity.PopulationDigest, "resolution": identity.Resolution,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var rows []lineageRow
+	err = db.WithContext(ctx).Raw(`SELECT cache_key, metric_id, identity::text AS identity, payload::text AS payload,
+			calculated_at, fresh_until, usable_until, last_accessed_at
+		FROM metric_results WHERE metric_id = ? AND usable_until > ? AND identity @> ?::jsonb
+		ORDER BY calculated_at DESC LIMIT ?`, identity.MetricID, now, string(lineage), lineageCandidates).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	results := make([]*lineageResult, 0, len(rows))
+	for _, row := range rows {
+		results = append(results, &lineageResult{Identity: row.Identity, cachedResult: cachedResult{
+			CacheKey: row.CacheKey, MetricID: row.MetricID, Payload: row.Payload, CalculatedAt: row.CalculatedAt,
+			FreshUntil: row.FreshUntil, UsableUntil: row.UsableUntil, LastAccessedAt: row.LastAccessedAt,
+		}})
+	}
+	return results, nil
+}
+
 // storeResult upserts a successful calculation. An existing row is replaced only by a newer
 // calculation, so a slow, older computation never overwrites a fresher one.
 func storeResult(ctx context.Context, tx *gorm.DB, key string, identity metrics.Identity, result metrics.Result, calculatedAt time.Time, fresh, usable time.Duration) (bool, error) {

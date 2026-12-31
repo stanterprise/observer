@@ -61,6 +61,7 @@ type runSnapshot struct {
 	runEnded  bool
 	execs     map[string]string // execution id -> status|duration|ended
 	stats     m.RunStat
+	canonical string // canonical counters of stats, whose pointer fields are cleared
 }
 
 func snapshotRun(t testing.TB, db *gorm.DB, runID string) runSnapshot {
@@ -86,6 +87,10 @@ func snapshotRun(t testing.TB, db *gorm.DB, runID string) runSnapshot {
 	}
 	snap.stats.RunID, snap.stats.Name, snap.stats.Duration = "", "", 0
 	snap.stats.CreatedAt, snap.stats.UpdatedAt = time.Time{}, time.Time{}
+	snap.canonical = canonicalCounters(&snap.stats)
+	snap.stats.CanonicalExecuted, snap.stats.CanonicalPassed, snap.stats.CanonicalFlaky = nil, nil, nil
+	snap.stats.CanonicalFailed, snap.stats.CanonicalBroken, snap.stats.CanonicalTimedOut = nil, nil, nil
+	snap.stats.CanonicalFinishedAt = nil
 	return snap
 }
 

@@ -10,6 +10,7 @@ The processor service handles:
 2. Writing structured run, suite, test, attempt, and attachment data to PostgreSQL
 3. Buffering in-flight steps in MongoDB, one document per step (`live_steps`), until test completion
 4. Finalizing runs with the run-end barrier (and a sweeper for stale barriers) and recomputing `run_stats` with a debounce
+   (including the canonical outcome counts used by Projects metrics; at startup each replica backfills, in paced batches, the `run_stats` rows written before migration 000009)
 5. Dead-lettering failed events to `tests.events.v1.dlq`
 6. Serving `/metrics`, `/healthz` and `/readyz` (default port 9090) and optional OTLP metrics
 
