@@ -40,10 +40,9 @@ type BucketStats struct {
 	Stats Stats     `json:"stats"`
 }
 
-// Result is the raw cached calculation: whole-window statistics plus the series.
+// Result is the raw cached calculation: statistics for each bucket.
 type Result struct {
-	Summary Stats         `json:"summary"`
-	Series  []BucketStats `json:"series"`
+	Series []BucketStats `json:"series"`
 }
 
 // Identity is the server-derived calculation identity of a cached result. Threshold policies,
@@ -119,18 +118,27 @@ type EvaluationResponse struct {
 	Thresholds          []ThresholdSegment `json:"thresholds"`
 }
 
-// Build grades a raw result for definition. The summary is graded at the window cutoff and each
-// bucket at its own end, using the policy effective strictly before that time.
+// Build grades each bucket at its end and the mean of measured buckets at the window cutoff.
 func Build(definition TypeDefinition, result Result, thresholds []ThresholdVersion, window Window) (*GradedObservation, []SeriesPoint) {
-	summaryObservation := Observe(definition.ID, result.Summary)
-	summary := &GradedObservation{Observation: summaryObservation, Evaluation: Grade(summaryObservation, thresholds, window.Cutoff)}
+	summaryObservation := Observation{Status: ObservationNoData}
+	var sum float64
 	series := make([]SeriesPoint, 0, len(result.Series))
 	for _, bucket := range result.Series {
 		observation := Observe(definition.ID, bucket.Stats)
+		summaryObservation.MatchedRunCount += observation.MatchedRunCount
+		if observation.Status == ObservationOK && observation.Value != nil {
+			summaryObservation.SampleCount++
+			sum += *observation.Value
+		}
 		series = append(series, SeriesPoint{
 			Start: bucket.Start, End: bucket.End,
 			GradedObservation: GradedObservation{Observation: observation, Evaluation: Grade(observation, thresholds, bucket.End)},
 		})
 	}
+	if summaryObservation.SampleCount > 0 {
+		summaryObservation.Status = ObservationOK
+		summaryObservation.Value = float(sum / float64(summaryObservation.SampleCount))
+	}
+	summary := &GradedObservation{Observation: summaryObservation, Evaluation: Grade(summaryObservation, thresholds, window.Cutoff)}
 	return summary, series
 }

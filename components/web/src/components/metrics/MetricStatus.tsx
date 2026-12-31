@@ -164,7 +164,7 @@ export function MetricValue({
         ? "—"
         : summary.status === "no_data"
           ? "No data"
-          : formatMetricValue(summary.value, unit)}
+          : formatMetricValue(summary.value, unit, 2)}
     </span>
   );
 }
@@ -240,6 +240,7 @@ function GradeBlock({
     : "Not calculated yet";
   const title = [
     label,
+    summary?.status === "ok" && "Average of chart readings",
     summary?.status === "ok" &&
       `${summary.matchedRunCount.toLocaleString()} runs`,
     evaluation && calculationDetail(evaluation),
@@ -276,11 +277,16 @@ function GradeBlock({
           </span>
         )}
       </div>
-      <div className="flex flex-1 items-center justify-center border-t border-current/20 bg-(--stitch-surface-card)/60 px-1">
+      <div className="flex flex-1 flex-col items-center justify-center border-t border-current/20 bg-(--stitch-surface-card)/60 px-1">
+        {summary?.status === "ok" && (
+          <span className="text-[11px] leading-none font-medium text-(--stitch-on-surface-muted)">
+            Average
+          </span>
+        )}
         <MetricValue
           evaluation={evaluation}
           unit={unit}
-          className="truncate text-sm"
+          className="max-w-full truncate text-sm"
         />
       </div>
     </div>

@@ -16,10 +16,9 @@ func ts(value string) time.Time {
 	return t
 }
 
-func TestObserveRecombinesSufficientStatistics(t *testing.T) {
-	// Buckets 1/2 and 99/100 merge to 100/102, not the 74.5% mean of bucket rates.
-	merged := Stats{MatchedRuns: 2, TotalTests: 102, OutcomeTests: 102, SuccessfulTests: 100}
-	observation := Observe(TypePassRate, merged)
+func TestObserveDerivesMetricValues(t *testing.T) {
+	bucket := Stats{MatchedRuns: 2, TotalTests: 102, OutcomeTests: 102, SuccessfulTests: 100}
+	observation := Observe(TypePassRate, bucket)
 	if observation.Status != ObservationOK || math.Abs(*observation.Value-100.0/102*100) > 1e-9 {
 		t.Fatalf("pass rate = %+v", observation)
 	}
@@ -65,6 +64,61 @@ func TestObserveDistinguishesNoDataFromValidZero(t *testing.T) {
 	}
 	if got := Grade(count, versions, ts("2026-02-01T00:00:00Z")); got.State != StateNoData || got.Grade != "" {
 		t.Fatalf("no data grade = %+v", got)
+	}
+}
+
+func TestBuildAveragesMeasuredBucketsWithoutRounding(t *testing.T) {
+	definition, _ := LookupType(TypeFlakyTestCount)
+	start := ts("2026-01-01T00:00:00Z")
+	cutoff := start.AddDate(0, 0, 4)
+	thresholds := []ThresholdVersion{
+		{ID: "v1", EffectiveFrom: start, Direction: DirectionLower, A: ptr(2), B: ptr(5), C: ptr(10)},
+	}
+	result := Result{Series: []BucketStats{
+		{Stats: Stats{MatchedRuns: 2, OutcomeTests: 80, FlakyTests: 3}},
+		{Stats: Stats{MatchedRuns: 1}},
+		{Stats: Stats{MatchedRuns: 1, OutcomeTests: 12, FlakyTests: 0}},
+		{Stats: Stats{MatchedRuns: 1, OutcomeTests: 4, FlakyTests: 4}},
+	}}
+	for i := range result.Series {
+		result.Series[i].Start = start.AddDate(0, 0, i)
+		result.Series[i].End = start.AddDate(0, 0, i+1)
+	}
+
+	summary, series := Build(definition, result, thresholds, Window{Cutoff: cutoff})
+	if summary.Status != ObservationOK || summary.Value == nil || math.Abs(*summary.Value-7.0/3) > 1e-9 ||
+		summary.SampleCount != 3 || summary.MatchedRunCount != 5 || summary.Evaluation.Grade != GradeB {
+		t.Fatalf("summary = %+v, want 7/3 (B) over 3 readings and 5 runs", summary)
+	}
+	if series[1].Status != ObservationNoData || series[2].Value == nil || *series[2].Value != 0 || series[2].Evaluation.Grade != GradeA {
+		t.Fatalf("missing and zero readings were not preserved: %+v / %+v", series[1], series[2])
+	}
+
+	summary, _ = Build(definition, Result{Series: result.Series[1:2]}, thresholds, Window{Cutoff: cutoff})
+	if summary.Status != ObservationNoData || summary.Value != nil || summary.SampleCount != 0 ||
+		summary.MatchedRunCount != 1 || summary.Evaluation.State != StateNoData || summary.Evaluation.Grade != "" {
+		t.Fatalf("summary without readings = %+v, want ungraded no_data despite a matched run", summary)
+	}
+}
+
+func TestBuildGradesCountAverageAtInclusiveCutoff(t *testing.T) {
+	definition, _ := LookupType(TypeFlakyTestCount)
+	start := ts("2026-01-01T00:00:00Z")
+	values := []int64{0, 4, 3, 4, 0, 2, 1}
+	result := Result{Series: make([]BucketStats, 0, len(values))}
+	for i, value := range values {
+		result.Series = append(result.Series, BucketStats{
+			Start: start.AddDate(0, 0, i),
+			End:   start.AddDate(0, 0, i+1),
+			Stats: Stats{MatchedRuns: 1, OutcomeTests: 4, FlakyTests: value},
+		})
+	}
+	thresholds := []ThresholdVersion{
+		{ID: "v1", EffectiveFrom: start, Direction: DirectionLower, A: ptr(2), B: ptr(5), C: ptr(10)},
+	}
+	summary, _ := Build(definition, result, thresholds, Window{Cutoff: start.AddDate(0, 0, len(values))})
+	if summary.Value == nil || *summary.Value != 2 || summary.Evaluation.Grade != GradeA {
+		t.Fatalf("summary = %+v, want exactly 2 (A)", summary)
 	}
 }
 

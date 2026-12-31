@@ -94,6 +94,9 @@ GraphQL (`/api/graphql`, `/api/playground`) and authentication/OIDC are not curr
 | `/api/metrics/{metricId}/evaluation` | GET  | Graded summary and series (`preset`, `anchor`); `202`/`503` with `Retry-After` while pending or busy |
 | `/api/metrics/{metricId}/evaluation/refresh` | POST | Request recalculation of a result at least one minute old |
 
+The evaluation summary grades the unweighted average of the series readings
+with data; `summary.sampleCount` is the number of readings averaged.
+
 Metric evaluations are calculated by the Query service (`QUERY_BACKEND_URL`);
 API resolves the saved Metric, Filter and threshold history and admits at most
 16 concurrent evaluations per replica with a 10-second deadline. Filters used by

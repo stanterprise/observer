@@ -22,8 +22,9 @@ type Stats struct {
 type Observation struct {
 	Status string   `json:"status"`
 	Value  *float64 `json:"value"`
-	// SampleCount is the number of observations behind Value: the outcome denominator for rates
-	// and flaky counts, logical tests for total count, and valid run durations for duration types.
+	// SampleCount is the number of observations behind Value: measured buckets for the summary,
+	// otherwise the outcome denominator for rates and flaky counts, logical tests for total count,
+	// or valid run durations for duration types.
 	SampleCount int64 `json:"sampleCount"`
 	// MatchedRunCount is the number of eligible finalized runs matched by the Filter in the interval.
 	MatchedRunCount int64    `json:"matchedRunCount"`
