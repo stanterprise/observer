@@ -253,6 +253,19 @@ func (c *NATSConsumer) Start(ctx context.Context) error {
 		}
 	}()
 
+	if c.pgRepo != nil && c.pgRepo.IsConfigured() {
+		backfillCtx, stopBackfill := context.WithCancel(ctx)
+		backfillDone := make(chan struct{})
+		go func() {
+			defer close(backfillDone)
+			backfillCanonicalRunStats(backfillCtx, c.pgRepo, c.logger)
+		}()
+		defer func() {
+			stopBackfill()
+			<-backfillDone
+		}()
+	}
+
 	if heavy, ok := c.bufferRepo.(heavyFlushStats); ok {
 		heavyCtx, stopHeavy := context.WithCancel(ctx)
 		heavyDone := make(chan struct{})

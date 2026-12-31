@@ -71,7 +71,7 @@ The Search pool stays read-only. If the Query DSN is a read-only role, set
 
 ```sql
 GRANT USAGE ON SCHEMA public TO observer_metrics;
-GRANT SELECT ON runs, run_markers, tests, test_attempts, run_stats, run_executions TO observer_metrics;
+GRANT SELECT ON runs, run_markers, tests, test_attempts, run_stats TO observer_metrics;
 GRANT SELECT, INSERT, UPDATE, DELETE ON metric_results TO observer_metrics;
 ```
 

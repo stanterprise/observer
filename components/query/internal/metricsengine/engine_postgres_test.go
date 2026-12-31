@@ -259,28 +259,29 @@ func TestEnginePostgresContract(t *testing.T) {
 	}
 }
 
-// TestRunStatsPostgres proves settled run_stats counters replace per-test status derivation, and
-// that unsettled or multi-execution runs fall back to the canonical test status.
+// TestRunStatsPostgres proves settled canonical run_stats counters replace per-test status
+// derivation, and that runs without them or computed for an older finalization fall back to the
+// canonical test status.
 func TestRunStatsPostgres(t *testing.T) {
 	_, db := startPostgres(t)
 	tests := map[string][]string{"pass": {"PASSED"}, "fail": {"FAILED"}, "busy": {"RUNNING"}}
 	seedRun(t, db, "settled", "PASSED", day(1, 10), ptr(day(1, 11)), map[string]string{"suite": "s"}, tests, nil)
-	seedRun(t, db, "unsettled", "PASSED", day(2, 10), ptr(day(2, 11)), map[string]string{"suite": "s"}, tests, nil)
-	seedRun(t, db, "reexecuted", "PASSED", day(3, 10), ptr(day(3, 11)), map[string]string{"suite": "s"}, tests, nil)
+	seedRun(t, db, "refinalized", "PASSED", day(2, 10), ptr(day(2, 11)), map[string]string{"suite": "s"}, tests, nil)
+	seedRun(t, db, "pending", "PASSED", day(3, 10), ptr(day(3, 11)), map[string]string{"suite": "s"}, tests, nil)
 	// Counters deliberately differ from the tests so the source of each bucket is observable.
-	stats := `INSERT INTO run_stats (run_id, name, total, passed, failed, flaky, not_run, running, updated_at) VALUES (?, ?, 10, 3, 2, 1, 1, 1, ?)`
-	exec(t, db, stats, "settled", "settled", day(1, 12))
-	exec(t, db, stats, "unsettled", "unsettled", day(2, 11).Add(-time.Second))
-	exec(t, db, stats, "reexecuted", "reexecuted", day(3, 12))
-	exec(t, db, `INSERT INTO run_executions (id, run_id) VALUES ('e1', 'reexecuted'), ('e2', 'reexecuted')`)
+	stats := `INSERT INTO run_stats (run_id, name, total, updated_at, canonical_executed, canonical_passed, canonical_flaky,
+		canonical_failed, canonical_broken, canonical_timedout, canonical_finished_at) VALUES (?, ?, 10, now(), 10, 3, 1, 2, 0, 0, ?)`
+	exec(t, db, stats, "settled", "settled", day(1, 11))
+	exec(t, db, stats, "refinalized", "refinalized", day(2, 11).Add(-time.Second))
+	exec(t, db, `INSERT INTO run_stats (run_id, name, total, passed, updated_at) VALUES ('pending', 'pending', 10, 10, now())`)
 	exec(t, db, `INSERT INTO projects (id, name) VALUES ('p', 'Project')`)
 	exec(t, db, `INSERT INTO saved_filters (id, name, scope, oql, created_at, updated_at) VALUES ('f', 'S', 'runs', ?, now(), now())`, "SELECT runs WHERE marker.suite = 's'")
 
 	engine := New(db, Config{RetryAfter: time.Second}, nil, nil)
 	start, end := day(1, 0), day(4, 0)
 	for metricType, want := range map[string][]float64{
-		metrics.TypeTotalTestCount: {8, 2, 2},
-		metrics.TypePassRate:       {200.0 / 3, 50, 50},
+		metrics.TypeTotalTestCount: {10, 2, 2},
+		metrics.TypePassRate:       {4 * 100.0 / 6, 50, 50},
 	} {
 		exec(t, db, `INSERT INTO metrics (id, project_id, filter_id, type, name) VALUES (?, 'p', 'f', ?, ?)`, metricType, metricType, metricType)
 		outcome := engine.Evaluate(t.Context(), metrics.EvaluationRequest{
@@ -421,7 +422,7 @@ func TestRestrictedRolePostgres(t *testing.T) {
 	dsn, db := startPostgres(t)
 	exec(t, db, `CREATE ROLE observer_metrics LOGIN PASSWORD 'metrics'`)
 	exec(t, db, `GRANT USAGE ON SCHEMA public TO observer_metrics`)
-	exec(t, db, `GRANT SELECT ON runs, run_markers, tests, test_attempts, run_stats, run_executions TO observer_metrics`)
+	exec(t, db, `GRANT SELECT ON runs, run_markers, tests, test_attempts, run_stats TO observer_metrics`)
 	exec(t, db, `GRANT SELECT, INSERT, UPDATE, DELETE ON metric_results TO observer_metrics`)
 
 	seedRun(t, db, "r1", "PASSED", day(1, 10), ptr(day(1, 11)), map[string]string{"suite": "a"},

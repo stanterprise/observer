@@ -23,19 +23,17 @@ const (
 	successfulStatuses = "'PASSED', 'FLAKY'"
 )
 
-// settledRunStats matches the run_stats row of eligible run e when its counters equal the canonical
-// test outcomes: the row was recomputed after the run finished, and the run has at most one
-// execution. With several executions a late event of an older execution can make the canonical
-// read path select that execution while tests.status keeps the newer one.
-const settledRunStats = "rs.run_id = e.id AND rs.updated_at >= e.finished_at" +
-	" AND (SELECT count(*) FROM (SELECT 1 FROM run_executions x WHERE x.run_id = e.id LIMIT 2) executions) < 2"
+// settledRunStats matches the run_stats row of eligible run e whose canonical outcome counts were
+// computed against the run's current finalization. Late events after run.end are folded in by the
+// debounced stats recompute; a re-finalized run (new finished_at) falls back until it recomputes.
+const settledRunStats = "rs.run_id = e.id AND rs.canonical_executed IS NOT NULL AND rs.canonical_finished_at = e.finished_at"
 
 // aggregateSQL builds one statement returning a row per populated bucket.
 // Test statistics are joined only for test-based types and duration percentiles
 // are computed only for the P95 type. predicate is a compiled Search condition over runs.
 //
-// Test statistics come from the per-run run_stats counters when they are settled, so the cost
-// scales with runs rather than tests. Other runs derive the canonical status of each test.
+// Test statistics come from the per-run canonical run_stats counters when they are settled, so the
+// cost scales with runs rather than tests. Other runs derive the canonical status of each test.
 func aggregateSQL(definition metrics.TypeDefinition, predicate string) string {
 	where := "runs.finished_at IS NOT NULL AND runs.started_at IS NOT NULL" +
 		" AND runs.status IN ('" + strings.Join(eligibleRunStatuses, "', '") + "')" +
@@ -58,10 +56,9 @@ func aggregateSQL(definition metrics.TypeDefinition, predicate string) string {
 		b.WriteString(",\ntest_status AS (SELECT e.bucket, " + postgres.CanonicalTestStatusSQL("t") + " AS status" +
 			" FROM eligible e JOIN tests t ON t.run_id = e.id" +
 			" WHERE NOT EXISTS (SELECT 1 FROM run_stats rs WHERE " + settledRunStats + ")),\n")
-		// run_stats.running counts RUNNING and empty statuses; both paths exclude them from totals.
-		b.WriteString("test_counts AS (SELECT e.bucket, (rs.total - rs.not_run - rs.running)::bigint AS total_tests," +
-			" (rs.passed + rs.flaky + rs.failed + rs.broken + rs.timedout)::bigint AS outcome_tests," +
-			" (rs.passed + rs.flaky)::bigint AS successful_tests, rs.flaky::bigint AS flaky_tests" +
+		b.WriteString("test_counts AS (SELECT e.bucket, rs.canonical_executed::bigint AS total_tests," +
+			" (rs.canonical_passed + rs.canonical_flaky + rs.canonical_failed + rs.canonical_broken + rs.canonical_timedout)::bigint AS outcome_tests," +
+			" (rs.canonical_passed + rs.canonical_flaky)::bigint AS successful_tests, rs.canonical_flaky::bigint AS flaky_tests" +
 			" FROM eligible e JOIN run_stats rs ON " + settledRunStats +
 			"\nUNION ALL SELECT s.bucket," +
 			" count(*) FILTER (WHERE s.status NOT IN ('NOT_RUN', 'RUNNING', '')) AS total_tests," +
