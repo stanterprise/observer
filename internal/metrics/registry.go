@@ -43,8 +43,8 @@ var registry = []TypeDefinition{
 	},
 	{
 		ID: TypeTotalTestCount, DisplayName: "Total test executions", Unit: UnitCount, Scope: search.ScopeRuns,
-		DefaultDirection: DirectionNone, AlgorithmVersion: 2, TestBased: true,
-		Description: "Logical test executions in eligible finalized runs, including skipped tests but excluding planned NOT_RUN tests. Retries are not counted separately.",
+		DefaultDirection: DirectionNone, AlgorithmVersion: 3, TestBased: true,
+		Description: "Logical test executions in eligible finalized runs, including skipped tests but excluding planned NOT_RUN and still-running tests. Retries are not counted separately.",
 	},
 	{
 		ID: TypeFlakyTestCount, DisplayName: "Flaky test executions", Unit: UnitCount, Scope: search.ScopeRuns,

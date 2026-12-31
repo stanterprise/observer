@@ -5,6 +5,7 @@ package metricsengine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -49,7 +50,7 @@ type Config struct {
 // DefaultConfig returns the documented starting policy.
 func DefaultConfig() Config {
 	return Config{
-		FreshTTL:            5 * time.Minute,
+		FreshTTL:            time.Hour,
 		StaleTTL:            24 * time.Hour,
 		StatementTimeout:    5 * time.Second,
 		MaxInFlight:         2,
@@ -252,11 +253,14 @@ func (e *Engine) Evaluate(ctx context.Context, request metrics.EvaluationRequest
 	thresholds := append([]metrics.ThresholdVersion(nil), request.Thresholds...)
 	sort.SliceStable(thresholds, func(i, j int) bool { return thresholds[i].Sequence < thresholds[j].Sequence })
 	work := job{definition: definition, population: population, window: window, identity: identity, key: identity.Key()}
-	base := metrics.EvaluationResponse{
-		MetricID: request.Metric.ID, Type: definition.ID, Unit: definition.Unit, CalculationRevision: request.Metric.CalculationRevision,
-		AlgorithmVersion: definition.AlgorithmVersion, Window: window, RelativeFilter: population.Relative,
-		Thresholds: metrics.Segments(thresholds, window.Start, window.Cutoff),
+	baseFor := func(window metrics.Window) metrics.EvaluationResponse {
+		return metrics.EvaluationResponse{
+			MetricID: request.Metric.ID, Type: definition.ID, Unit: definition.Unit, CalculationRevision: request.Metric.CalculationRevision,
+			AlgorithmVersion: definition.AlgorithmVersion, Window: window, RelativeFilter: population.Relative,
+			Thresholds: metrics.Segments(thresholds, window.Start, window.Cutoff),
+		}
 	}
+	base := baseFor(window)
 
 	cached, err := loadResult(ctx, e.db, work.key)
 	if err != nil {
@@ -265,26 +269,75 @@ func (e *Engine) Evaluate(ctx context.Context, request metrics.EvaluationRequest
 	if cached != nil && now.Before(cached.UsableUntil) {
 		result, decodeErr := cached.decode()
 		if decodeErr == nil {
-			return e.serveCached(ctx, base, work, cached, result, thresholds, request.Refresh, now)
+			return e.serveCached(ctx, base, work, work, cached, result, thresholds, request.Refresh, now)
 		}
 		e.logger.Warn("discarding undecodable cached metric result", "metric_id", identity.MetricID, "error", decodeErr)
+	}
+	if window.Preset != "" {
+		previous, err := e.latestRolling(ctx, work, now)
+		if err != nil {
+			return e.failed(ctx, base, err)
+		}
+		if previous != nil {
+			return e.serveCached(ctx, baseFor(previous.work.window), previous.work, work, previous.cached, previous.result, thresholds, request.Refresh, now)
+		}
 	}
 	return e.calculateNow(ctx, base, work, thresholds)
 }
 
-func (e *Engine) serveCached(ctx context.Context, base metrics.EvaluationResponse, work job, cached *cachedResult, result metrics.Result, thresholds []metrics.ThresholdVersion, refresh bool, now time.Time) Outcome {
+// rollingResult is a cached result of the same rolling preset at an earlier anchor.
+type rollingResult struct {
+	work   job
+	cached *cachedResult
+	result metrics.Result
+}
+
+// latestRolling returns the newest usable result of work's Metric calculation and preset at an
+// earlier anchor, so moving to a new anchor serves it (marked stale) instead of recalculating the
+// whole window on every anchor slot; serveCached refreshes it once its fresh period has passed.
+func (e *Engine) latestRolling(ctx context.Context, work job, now time.Time) (*rollingResult, error) {
+	candidates, err := loadLineage(ctx, e.db, work.identity, now)
+	if err != nil {
+		return nil, err
+	}
+	for _, candidate := range candidates {
+		var identity metrics.Identity
+		if json.Unmarshal(candidate.Identity, &identity) != nil || identity.Anchor == nil || !identity.Anchor.Before(work.window.Anchor) {
+			continue
+		}
+		window, err := metrics.NormalizeWindow(metrics.WindowRequest{Preset: work.window.Preset}, *identity.Anchor)
+		if err != nil || !window.Start.Equal(identity.WindowStart) || !window.End.Equal(identity.WindowEnd) ||
+			!window.Cutoff.Equal(identity.Cutoff) || window.Resolution != identity.Resolution || identity.Key() != candidate.CacheKey {
+			continue
+		}
+		result, err := candidate.decode()
+		if err != nil {
+			continue
+		}
+		previous := work
+		previous.window, previous.identity, previous.key = window, identity, candidate.CacheKey
+		return &rollingResult{work: previous, cached: &candidate.cachedResult, result: result}, nil
+	}
+	return nil, nil
+}
+
+// serveCached serves cached, calculated for work. next is work itself or, when cached belongs to an
+// earlier anchor, the current anchor's job; such a result is always reported stale. A background
+// calculation of next is queued only once cached is past its fresh period (or on an accepted
+// manual refresh), so reuse across anchors recalculates at most once per FreshTTL.
+func (e *Engine) serveCached(ctx context.Context, base metrics.EvaluationResponse, work, next job, cached *cachedResult, result metrics.Result, thresholds []metrics.ThresholdVersion, refresh bool, now time.Time) Outcome {
 	calculatedAt, freshUntil, usableUntil := cached.CalculatedAt.UTC(), cached.FreshUntil.UTC(), cached.UsableUntil.UTC()
 	calculation := metrics.Calculation{State: metrics.CalculationReady, Freshness: metrics.FreshnessFresh,
 		CalculatedAt: &calculatedAt, FreshUntil: &freshUntil, UsableUntil: &usableUntil}
-	stale := !now.Before(freshUntil)
-	if stale {
+	due := !now.Before(freshUntil)
+	if due || next.key != work.key {
 		calculation.Freshness = metrics.FreshnessStale
 	}
-	if stale || (refresh && now.Sub(calculatedAt) >= e.cfg.ManualRefreshMinAge) {
-		work.after = calculatedAt
-		if e.enqueue(work) || e.isInflight(work.key) {
+	if due || (refresh && now.Sub(calculatedAt) >= e.cfg.ManualRefreshMinAge) {
+		next.after = calculatedAt
+		if e.enqueue(next) || e.isInflight(next.key) {
 			calculation.State = metrics.CalculationRefreshing
-		} else if failed, ok := e.failureSince(work.key, calculatedAt); ok {
+		} else if failed, ok := e.failureSince(next.key, calculatedAt); ok {
 			calculation.State = metrics.CalculationError
 			calculation.Error = failed.message
 		}
