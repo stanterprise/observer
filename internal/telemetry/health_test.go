@@ -284,13 +284,11 @@ func TestReadinessPanickingCheck(t *testing.T) {
 	r.add("boom", func(context.Context) error { panic("kaboom") })
 	r.add("fine", pass)
 
-	failures := readinessStatus(t, r)
-	if len(failures) != 1 || !strings.Contains(failures["boom"], "kaboom") {
-		t.Errorf("failures = %v, want the panic reported for boom only", failures)
-	}
-	// The panic must not break later evaluations.
-	if again := readinessStatus(t, r); len(again) != 1 {
-		t.Errorf("second evaluation: %v", again)
+	for i := range 2 {
+		failures := readinessStatus(t, r)
+		if len(failures) != 1 || !strings.Contains(failures["boom"], "kaboom") {
+			t.Errorf("evaluation %d: failures = %v, want the panic reported for boom only", i+1, failures)
+		}
 	}
 }
 

@@ -18,9 +18,10 @@ import (
 )
 
 type PostgresHandler struct {
-	repo        *pgRepo.PostgresRepository
-	liveRunRepo liveRunRepository
-	logger      *slog.Logger
+	repo              *pgRepo.PostgresRepository
+	liveRunRepo       liveRunRepository
+	runInspectionRepo runInspectionRepository
+	logger            *slog.Logger
 }
 
 type liveRunRepository interface {
@@ -31,7 +32,7 @@ func NewPostgresHandler(repo *pgRepo.PostgresRepository, logger *slog.Logger) *P
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &PostgresHandler{repo: repo, logger: logger}
+	return &PostgresHandler{repo: repo, runInspectionRepo: repo, logger: logger}
 }
 
 func (h *PostgresHandler) RegisterRoutes(r chi.Router) {
