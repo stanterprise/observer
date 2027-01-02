@@ -331,6 +331,107 @@ func TestPostgresHandleRuns(t *testing.T) {
 	}
 }
 
+type runInspectionStub struct {
+	overview func(runID string)
+	tests    func(runID, after, status string, limit int) []m.Test
+}
+
+func (s runInspectionStub) GetRunOverview(_ context.Context, runID string) (*m.TestRun, *m.RunStat, error) {
+	s.overview(runID)
+	return nil, nil, nil
+}
+
+func (s runInspectionStub) ListRunTestSummaries(_ context.Context, runID, after, status string, limit int) ([]m.Test, error) {
+	return s.tests(runID, after, status, limit), nil
+}
+
+func TestPostgresRunInspectionInvalidRequestsAndMissingRuns(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, message string
+		wantStatus          int
+	}{
+		{"invalid limit", "/api/runs/r/tests?limit=1.5", "limit must be an integer", http.StatusBadRequest},
+		{"out of range", "/api/runs/r/tests?limit=101", "limit must be an integer", http.StatusBadRequest},
+		{"invalid status", "/api/runs/r/tests?status=bogus", "unknown test outcome", http.StatusBadRequest},
+		{"invalid cursor", "/api/runs/r/tests?after=%00", "invalid after cursor", http.StatusBadRequest},
+		{"oversized cursor", "/api/runs/r/tests?after=" + strings.Repeat("a", 1025), "invalid after cursor", http.StatusBadRequest},
+		{"missing test page", "/api/runs/missing/tests", "Run not found", http.StatusNotFound},
+		{"missing overview", "/api/runs/missing/overview", "Run not found", http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := NewPostgresHandler(nil, nil)
+			h.runInspectionRepo = runInspectionStub{
+				overview: func(runID string) {
+					if tc.name != "missing overview" || runID != "missing" {
+						t.Fatalf("unexpected overview lookup: %q", runID)
+					}
+				},
+				tests: func(runID, after, status string, limit int) []m.Test {
+					if tc.name != "missing test page" || runID != "missing" || after != "" || status != "" || limit != 21 {
+						t.Fatalf("unexpected test page lookup: %q, %q, %q, %d", runID, after, status, limit)
+					}
+					return nil
+				},
+			}
+			router := chi.NewRouter()
+			h.RegisterRoutes(router)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+			if rec.Code != tc.wantStatus || !strings.Contains(rec.Body.String(), tc.message) {
+				t.Fatalf("response = %d %s, want %d with %q", rec.Code, rec.Body, tc.wantStatus, tc.message)
+			}
+		})
+	}
+}
+
+func TestPostgresRunTestPageCursor(t *testing.T) {
+	h := NewPostgresHandler(nil, nil)
+	h.runInspectionRepo = runInspectionStub{tests: func(runID, after, status string, limit int) []m.Test {
+		if runID != "r" || status != "FLAKY" || limit != 2 {
+			t.Fatalf("unexpected repository call: %q, %q, %q, %d", runID, after, status, limit)
+		}
+		switch after {
+		case "":
+			return []m.Test{{ID: "a", Status: "FLAKY"}, {ID: "b", Status: "FLAKY"}}
+		case "a":
+			return []m.Test{{ID: "b", Status: "FLAKY"}}
+		default:
+			t.Fatalf("unexpected cursor %q", after)
+			return nil
+		}
+	}}
+	router := chi.NewRouter()
+	h.RegisterRoutes(router)
+	type page struct {
+		RunID      string   `json:"runId"`
+		Tests      []m.Test `json:"tests"`
+		Pagination struct {
+			Limit      int             `json:"limit"`
+			NextCursor json.RawMessage `json:"nextCursor"`
+		} `json:"pagination"`
+	}
+	get := func(after string) page {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/runs/r/tests?limit=1&status=flaky&after="+url.QueryEscape(after), nil))
+		var result page
+		if err := json.Unmarshal(rec.Body.Bytes(), &result); rec.Code != http.StatusOK || err != nil ||
+			result.RunID != "r" || result.Pagination.Limit != 1 || len(result.Tests) != 1 {
+			t.Fatalf("response = %d %s, decode error = %v", rec.Code, rec.Body, err)
+		}
+		return result
+	}
+	first := get("")
+	var cursor string
+	if err := json.Unmarshal(first.Pagination.NextCursor, &cursor); err != nil || first.Tests[0].ID != "a" || cursor != "a" {
+		t.Fatalf("first page = %+v, want test a and cursor a", first)
+	}
+	last := get(cursor)
+	if last.Tests[0].ID != "b" || last.Pagination.NextCursor != nil {
+		t.Fatalf("last page = %+v, want test b without a cursor", last)
+	}
+}
+
 func TestPostgresHandleRunsStatusAndUpdatedSinceFilters(t *testing.T) {
 	handler, db := setupPostgresHandler(t)
 	now := time.Date(2026, 4, 18, 11, 0, 0, 0, time.UTC)

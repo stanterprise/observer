@@ -11,8 +11,13 @@ import (
 	m "github.com/stanterprise/observer/internal/models"
 )
 
+type runInspectionRepository interface {
+	GetRunOverview(ctx context.Context, runID string) (*m.TestRun, *m.RunStat, error)
+	ListRunTestSummaries(ctx context.Context, runID, after, status string, limit int) ([]m.Test, error)
+}
+
 func (h *PostgresHandler) handleRunOverview(w http.ResponseWriter, r *http.Request) {
-	run, stats, err := h.repo.GetRunOverview(r.Context(), chi.URLParam(r, "runId"))
+	run, stats, err := h.runInspectionRepo.GetRunOverview(r.Context(), chi.URLParam(r, "runId"))
 	if err != nil {
 		h.logger.Error("failed to fetch run overview", "error", err)
 		h.internalError(w)
@@ -54,7 +59,7 @@ func (h *PostgresHandler) handleRunTestPage(w http.ResponseWriter, r *http.Reque
 	runID := chi.URLParam(r, "runId")
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	tests, err := h.repo.ListRunTestSummaries(ctx, runID, after, status, limit+1)
+	tests, err := h.runInspectionRepo.ListRunTestSummaries(ctx, runID, after, status, limit+1)
 	if err != nil {
 		h.logger.Error("failed to fetch run test page", "error", err)
 		h.internalError(w)

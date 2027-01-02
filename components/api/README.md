@@ -102,6 +102,9 @@ It returns `{runId, tests, pagination: {limit, nextCursor?}}` in ascending test-
 order. For the next page, keep the same run and status and send `nextCursor` as
 `after`. Paging is not a snapshot: in-flight outcomes can change between
 requests. Both the test list and overview return `404` for unknown run IDs.
+The run and logical-test `duration` fields use nanoseconds, as do test-detail
+durations for attempts and steps. Persisted run statistics use milliseconds
+for `statistics.duration`.
 
 The evaluation summary grades the unweighted average of the series readings
 with data; `summary.sampleCount` is the number of readings averaged.
