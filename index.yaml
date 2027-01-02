@@ -2,8 +2,43 @@ apiVersion: v1
 entries:
   observer:
   - apiVersion: v2
+    appVersion: v0.22.1
+    created: "2027-01-02T07:07:14.944554635Z"
+    dependencies:
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: https://charts.bitnami.com/bitnami
+      version: ~16.7.0
+    - condition: mongodb.enabled
+      name: mongodb
+      repository: https://charts.bitnami.com/bitnami
+      version: ~16.3.0
+    - condition: nats.enabled
+      name: nats
+      repository: https://nats-io.github.io/k8s/helm/charts/
+      version: ~1.2.0
+    description: A Helm chart for Observer - Test Observability System
+    digest: e41c5b215f5406577ab422794d462058b170c92ab7d8dbeaa7461fa6fc30ab56
+    home: https://github.com/stanterprise/observer
+    icon: https://raw.githubusercontent.com/stanterprise/observer/master/components/web/public/favicon.svg
+    keywords:
+    - testing
+    - observability
+    - grpc
+    - nats
+    maintainers:
+    - name: Stanterprise Team
+      url: https://github.com/stanterprise
+    name: observer
+    sources:
+    - https://github.com/stanterprise/observer
+    type: application
+    urls:
+    - https://stanterprise.github.io/observer/observer-0.22.1.tgz
+    version: 0.22.1
+  - apiVersion: v2
     appVersion: sha-76096ad
-    created: "2027-01-02T07:06:33.778855666Z"
+    created: "2027-01-02T07:07:14.928939756Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -38,7 +73,7 @@ entries:
     version: 0.22.1-76096ad
   - apiVersion: v2
     appVersion: v0.22.0
-    created: "2027-01-02T07:06:33.757615342Z"
+    created: "2027-01-02T07:07:14.914975905Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -73,7 +108,7 @@ entries:
     version: 0.22.0
   - apiVersion: v2
     appVersion: sha-90a4a06
-    created: "2027-01-02T07:06:33.741460608Z"
+    created: "2027-01-02T07:07:14.900537147Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -108,7 +143,7 @@ entries:
     version: 0.22.0-90a4a06
   - apiVersion: v2
     appVersion: v0.21.3
-    created: "2027-01-02T07:06:33.720846868Z"
+    created: "2027-01-02T07:07:14.886247579Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -143,7 +178,7 @@ entries:
     version: 0.21.3
   - apiVersion: v2
     appVersion: sha-8dc691e
-    created: "2027-01-02T07:06:33.697550339Z"
+    created: "2027-01-02T07:07:14.871905564Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -178,7 +213,7 @@ entries:
     version: 0.21.3-8dc691e
   - apiVersion: v2
     appVersion: v0.21.1
-    created: "2027-01-02T07:06:33.680127199Z"
+    created: "2027-01-02T07:07:14.855826045Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -213,7 +248,7 @@ entries:
     version: 0.21.1
   - apiVersion: v2
     appVersion: sha-294af9d
-    created: "2027-01-02T07:06:33.663275394Z"
+    created: "2027-01-02T07:07:14.841433114Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -248,7 +283,7 @@ entries:
     version: 0.21.1-294af9d
   - apiVersion: v2
     appVersion: v0.21.0
-    created: "2027-01-02T07:06:33.639632064Z"
+    created: "2027-01-02T07:07:14.826153389Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -283,7 +318,7 @@ entries:
     version: 0.21.0
   - apiVersion: v2
     appVersion: sha-ee7650f
-    created: "2027-01-02T07:06:33.611611695Z"
+    created: "2027-01-02T07:07:14.803825288Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -318,7 +353,7 @@ entries:
     version: 0.21.0-ee7650f
   - apiVersion: v2
     appVersion: v0.20.1
-    created: "2027-01-02T07:06:33.587826693Z"
+    created: "2027-01-02T07:07:14.790015607Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -353,7 +388,7 @@ entries:
     version: 0.20.1
   - apiVersion: v2
     appVersion: sha-0dbe2d5
-    created: "2027-01-02T07:06:33.562381112Z"
+    created: "2027-01-02T07:07:14.76914671Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -388,7 +423,7 @@ entries:
     version: 0.20.1-0dbe2d5
   - apiVersion: v2
     appVersion: v0.20.0
-    created: "2027-01-02T07:06:33.542519038Z"
+    created: "2027-01-02T07:07:14.754865265Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -423,7 +458,7 @@ entries:
     version: 0.20.0
   - apiVersion: v2
     appVersion: sha-fad698b
-    created: "2027-01-02T07:06:33.527608677Z"
+    created: "2027-01-02T07:07:14.739754907Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -458,7 +493,7 @@ entries:
     version: 0.20.0-fad698b
   - apiVersion: v2
     appVersion: sha-ac2c628
-    created: "2027-01-02T07:06:33.513018123Z"
+    created: "2027-01-02T07:07:14.725119492Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -493,7 +528,7 @@ entries:
     version: 0.19.0-ac2c628
   - apiVersion: v2
     appVersion: sha-31bb4ab
-    created: "2027-01-02T07:06:33.493565279Z"
+    created: "2027-01-02T07:07:14.711493923Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -528,7 +563,7 @@ entries:
     version: 0.19.0-31bb4ab
   - apiVersion: v2
     appVersion: sha-2e46d14
-    created: "2027-01-02T07:06:33.478416946Z"
+    created: "2027-01-02T07:07:14.696211263Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -561,4 +596,4 @@ entries:
     urls:
     - https://stanterprise.github.io/observer/observer-0.18.0-mise-rc-2e46d14.tgz
     version: 0.18.0-mise-rc-2e46d14
-generated: "2027-01-02T07:06:33.461860542Z"
+generated: "2027-01-02T07:07:14.680570702Z"
