@@ -61,6 +61,13 @@ type readinessCheck struct {
 	running atomic.Bool
 }
 
+func (c *readinessCheck) evaluate(timeout time.Duration) error {
+	defer c.running.Store(false)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return callCheck(ctx, c.fn)
+}
+
 // readinessRun is an evaluation in progress, shared by concurrent probes.
 type readinessRun struct {
 	done     chan struct{}
@@ -174,10 +181,8 @@ func (r *readiness) run(checks map[string]*readinessCheck) map[string]string {
 			continue
 		}
 		go func() {
-			defer c.running.Store(false)
-			ctx, cancel := context.WithTimeout(context.Background(), r.timeout)
-			defer cancel()
-			results <- result{name, callCheck(ctx, c.fn)}
+			// Release the running flag before the next probe can observe this result.
+			results <- result{name, c.evaluate(r.timeout)}
 		}()
 	}
 
