@@ -80,6 +80,8 @@ GraphQL (`/api/graphql`, `/api/playground`) and authentication/OIDC are not curr
 | `/api/runs`                        | GET    | List runs; optional `status`, `excludeStatus` (exclude runs with that persisted lifecycle status; runs with NULL status are included), and `updatedSince` (RFC 3339) filters |
 | `/api/runs/stats`                  | GET    | List run statistics                      |
 | `/api/runs/{runId}`                | GET    | Get run statistics and tests             |
+| `/api/runs/{runId}/overview`       | GET    | `{run, statistics}` without loading suites, attempts, or tests. `statistics` is the persisted counter snapshot (or `null` before it exists). |
+| `/api/runs/{runId}/tests`          | GET    | List logical test summaries for one run, without attempts or attachments. |
 | `/api/runs/{runId}/tests/{testId}` | GET    | Get test data without attachment bodies  |
 | `/api/runs/{runId}/tests/{testId}/attachments` | GET | List test attachment metadata |
 | `/api/runs/{runId}/tests/{testId}/attachments/{attachmentId}/content` | GET | Retrieve one test attachment |
@@ -93,6 +95,13 @@ GraphQL (`/api/graphql`, `/api/playground`) and authentication/OIDC are not curr
 | `/api/metrics/{metricId}/thresholds/{versionId}` | DELETE | Delete a threshold version; the previous version covers its period |
 | `/api/metrics/{metricId}/evaluation` | GET  | Graded summary and series (`preset`, `anchor`); `202`/`503` with `Retry-After` while pending or busy |
 | `/api/metrics/{metricId}/evaluation/refresh` | POST | Request recalculation of a result at least one minute old |
+
+The logical-test list accepts `limit` (default 20, max 100), optional `status`
+(case insensitive, using the canonical attempt-derived outcome), and `after`.
+It returns `{runId, tests, pagination: {limit, nextCursor?}}` in ascending test-ID
+order. For the next page, keep the same run and status and send `nextCursor` as
+`after`. Paging is not a snapshot: in-flight outcomes can change between
+requests. Both the test list and overview return `404` for unknown run IDs.
 
 The evaluation summary grades the unweighted average of the series readings
 with data; `summary.sampleCount` is the number of readings averaged.

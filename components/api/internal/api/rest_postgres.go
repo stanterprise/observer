@@ -39,8 +39,10 @@ func (h *PostgresHandler) RegisterRoutes(r chi.Router) {
 	r.Get("/api/tests/{testId}/trends", h.handleTestTrends)
 	r.Get("/api/runs", h.handleRuns)
 	r.Get("/api/runs/stats", h.handleRunsStats)
+	r.Get("/api/runs/{runId}/overview", h.handleRunOverview)
 	r.Get("/api/runs/{runId}/summary", h.handleRunSummary)
 	r.Get("/api/runs/{runId}", h.handleRunDetail)
+	r.Get("/api/runs/{runId}/tests", h.handleRunTestPage)
 	r.Get("/api/runs/{runId}/tests/{testId}", h.handleTestDetailByRunAndTest)
 	r.Delete("/api/runs/delete", h.handleDeleteRuns)
 	r.Post("/api/runs/markers", h.handleUpdateMarker)
@@ -159,6 +161,9 @@ func (h *PostgresHandler) handleRuns(w http.ResponseWriter, r *http.Request) {
 		runs = append(runs, map[string]interface{}{
 			"id":         stat.RunID,
 			"name":       stat.Name,
+			"startTime":  run.StartTime,
+			"endTime":    run.EndTime,
+			"duration":   run.Duration,
 			"createdAt":  stat.CreatedAt,
 			"updatedAt":  stat.UpdatedAt,
 			"totalTests": stat.Total,
