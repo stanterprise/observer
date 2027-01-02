@@ -195,7 +195,9 @@ Opening a shared link evaluates relative times at that visit. Pagination keeps
 the current evaluation through the API's `asOf` field; refreshing or reopening
 the link starts a fresh evaluation.
 
-Capabilities are discoverable at `GET /api/search/scopes/runs`. Query errors
+Capabilities are discoverable at `GET /api/search/scopes/runs`. Each field
+reports its structured API `name` and its OQL spelling in `oql`; they differ
+for `startedAt` (`started_at` in OQL) and `markers` (`marker`). Query errors
 return HTTP 400 with diagnostics containing a code, message, and OQL source
 span in UTF-8 byte offsets when available.
 

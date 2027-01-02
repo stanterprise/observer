@@ -437,6 +437,27 @@ func TestSearchOQLLimitAndRelativeCursorAnchor(t *testing.T) {
 	}
 }
 
+func TestDescribedOQLFieldNamesParse(t *testing.T) {
+	description, err := DescribeScope(ScopeRuns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range description.Fields {
+		oql := strings.Replace(field.OQL, "<key>", "env", 1)
+		value := "'x'"
+		if field.Type == "timestamp" {
+			value = "'2026-12-01T00:00:00Z'"
+		}
+		query, err := Parse(ScopeRuns, oql+" = "+value)
+		if err != nil {
+			t.Fatalf("described OQL field %q (API %q) did not parse: %v", field.OQL, field.Name, err)
+		}
+		if want := strings.Replace(field.Name, "<key>", "env", 1); query.Predicate == nil || query.Predicate.Field != want {
+			t.Fatalf("OQL field %q compiled to %#v, want API field %q", field.OQL, query.Predicate, want)
+		}
+	}
+}
+
 func TestParseOQLDiagnostics(t *testing.T) {
 	cases := map[string]string{
 		`started_at >= '2026-12-01T00:00:00'`: "invalid_timestamp",
