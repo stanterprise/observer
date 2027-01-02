@@ -81,3 +81,51 @@ func summarizeAttempts(attempts []m.TestAttempt) []string {
 	}
 	return summary
 }
+
+func TestRunInspectionPagesCanonicalOutcomesWithoutHydration(t *testing.T) {
+	fx := newPostgresFixture(t)
+	const runID = "inspection-run"
+	seedRunSuite(t, fx.db, runID, "suite")
+	seedRunSuite(t, fx.db, "another-run", "suite")
+	if err := fx.db.Exec(`INSERT INTO tests (run_id, id, suite_id, title, status, created_at, updated_at) VALUES
+			(?, 'a', 'suite', 'First', 'FAILED', now(), now()), (?, 'b', 'suite', 'Retried', 'PASSED', now(), now()),
+			(?, 'c', 'suite', 'Third', 'NOT_RUN', now(), now()), ('another-run', 'z', 'suite', 'Other', 'FAILED', now(), now())`, runID, runID, runID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.db.Exec(`INSERT INTO test_attempts (id, run_id, test_id, attempt_index, status, outcome, created_at, updated_at)
+			VALUES ('b-attempt-0', ?, 'b', 0, 'FAILED', 'unexpected', now(), now()),
+			       ('b-attempt-1', ?, 'b', 1, 'PASSED', 'flaky', now(), now())`, runID, runID).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := t.Context()
+	first, err := fx.repo.ListRunTestSummaries(ctx, runID, "", "", 2)
+	if err != nil || len(first) != 2 || first[0].ID != "a" || first[1].ID != "b" ||
+		first[1].Status != "FLAKY" || len(first[1].Attempts) != 0 {
+		t.Fatalf("first page = %#v, err = %v", first, err)
+	}
+	next, err := fx.repo.ListRunTestSummaries(ctx, runID, first[1].ID, "", 2)
+	if err != nil || len(next) != 1 || next[0].ID != "c" {
+		t.Fatalf("next page = %#v, err = %v", next, err)
+	}
+	flaky, err := fx.repo.ListRunTestSummaries(ctx, runID, "", "FLAKY", 2)
+	if err != nil || len(flaky) != 1 || flaky[0].ID != "b" || flaky[0].Status != first[1].Status {
+		t.Fatalf("flaky page = %#v, err = %v", flaky, err)
+	}
+	empty, err := fx.repo.ListRunTestSummaries(ctx, runID, first[1].ID, "FLAKY", 2)
+	if err != nil || empty == nil || len(empty) != 0 {
+		t.Fatalf("empty page = %#v, err = %v", empty, err)
+	}
+	missing, err := fx.repo.ListRunTestSummaries(ctx, "missing", "", "", 2)
+	if err != nil || missing != nil {
+		t.Fatalf("missing run page = %#v, err = %v", missing, err)
+	}
+	if err := fx.db.Create(&m.RunStat{RunID: runID, Total: 3, Flaky: 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	run, stats, err := fx.repo.GetRunOverview(ctx, runID)
+	if err != nil || run == nil || run.ID != runID || len(run.Tests) != 0 || len(run.Suites) != 0 ||
+		stats == nil || stats.Total != 3 || stats.Flaky != 1 {
+		t.Fatalf("overview = %+v, stats = %+v, err = %v", run, stats, err)
+	}
+}

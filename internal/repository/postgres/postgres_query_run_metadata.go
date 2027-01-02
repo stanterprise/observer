@@ -19,7 +19,7 @@ func (r *PostgresRepository) GetRunListFieldsByIDs(ctx context.Context, runIDs [
 	var runs []m.TestRun
 	if err := r.db.WithContext(ctx).
 		Model(&m.TestRun{}).
-		Select("id", "status", "metadata").
+		Select("id", "status", "metadata", "started_at", "finished_at", "duration").
 		Where("id IN ?", runIDs).
 		Find(&runs).Error; err != nil {
 		return nil, fmt.Errorf("load run list fields: %w", err)
